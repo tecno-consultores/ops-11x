@@ -1,0 +1,11 @@
+# Code ownership for tecno-consultores/ops-11x
+* @tecno-consultores
+/.agents/ @tecno-consultores
+/.github/ @tecno-consultores
+/architecture/ @tecno-consultores
+/docs/specs/ @tecno-consultores
+/schemas/ @tecno-consultores
+/packaging/ @tecno-consultores
+/blueprints/ @tecno-consultores
+/engine/ @tecno-consultores
+/mcp-server/ @tecno-consultores

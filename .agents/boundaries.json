@@ -1,0 +1,42 @@
+{
+  "rules_sets": [
+    {
+      "kind": "layers",
+      "root": ".",
+      "layers": [
+        "mcp-server",
+        "engine",
+        "schemas"
+      ]
+    },
+    {
+      "kind": "independence",
+      "root": ".",
+      "modules": [
+        "engine",
+        "blueprints",
+        "packaging"
+      ]
+    },
+    {
+      "kind": "forbidden",
+      "rules": [
+        {
+          "from": "schemas",
+          "to": "engine",
+          "reason": "Versioned JSON Schemas must remain pure declarative contracts with zero runtime dependencies."
+        },
+        {
+          "from": "schemas",
+          "to": "mcp-server",
+          "reason": "Versioned JSON Schemas must remain independent of MCP server transport code."
+        },
+        {
+          "from": "engine",
+          "to": "mcp-server",
+          "reason": "Python 3.15 stdlib engine must stay CLI-invocable and decoupled from the TypeScript MCP wrapper."
+        }
+      ]
+    }
+  ]
+}

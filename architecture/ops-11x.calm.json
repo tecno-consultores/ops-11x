@@ -1,0 +1,307 @@
+{
+  "unique-id": "ops-11x-architecture",
+  "name": "ops-11x Sovereign Infrastructure & Secure Delivery Architecture (FINOS CALM)",
+  "description": "Declarative trust-boundary architecture for tecno-consultores/ops-11x separating untrusted app repositories from isolated build runners, manual deployment gates, Semaphore Vault / SSH forced-command custody, and hardened production target hosts.",
+  "nodes": [
+    {
+      "unique-id": "gitlab-app-repo",
+      "node-type": "system",
+      "name": "GitLab App Repository",
+      "description": "Developer-writable application repository consuming protected ops-11x-templates via include: with zero SSH keys or production credentials."
+    },
+    {
+      "unique-id": "gitlab-ops-control-repos",
+      "node-type": "system",
+      "name": "Protected ops-11x-templates & Client Ops Repository",
+      "description": "Read-only CI/CD component group (ops-11x-templates) and Ops-only central repository (<client>-ops) storing Ansible inventories, SOPS+age encrypted secrets, and GitLab Managed State."
+    },
+    {
+      "unique-id": "isolated-runner-node",
+      "node-type": "service",
+      "name": "Isolated Runner Host (ops-11x-runner-host)",
+      "description": "Dedicated runner VM/LXC executing GitLab Docker executor with BuildKit cache and zstd packaging; zero shell executor and zero /var/run/docker.sock mounts in build jobs."
+    },
+    {
+      "unique-id": "ops-11x-mcp-engine",
+      "node-type": "service",
+      "name": "ops-11x Read-Only MCP Server & Python 3.15 Engine",
+      "description": "Offline verification engine (@sinfallas/mcp-ops-11x + pure Python 3.15 stdlib) performing topology inspection, SARIF 2.1.0 hardening audits, deploy gate evaluation, and deterministic runbook generation with zero live mutation capability."
+    },
+    {
+      "unique-id": "deploy-gate-control",
+      "node-type": "service",
+      "name": "Manual Deploy Gate & Semaphore Control Plane",
+      "description": "Protected-branch when: manual trigger invoking Semaphore API (Vault-custodied SSH/SOPS keys) or restricted SSH forced-command ops-11x-deploy-gate accepting strictly deploy|rollback <app> <sha256>."
+    },
+    {
+      "unique-id": "target-host-proxy",
+      "node-type": "service",
+      "name": "Target Host Reverse Proxy (Traefik / Optional Nginx)",
+      "description": "Hardened production host (ops-11x-target-host, Conflicts: gitlab-runner) exposing only TLS + OSHP endpoints via Traefik (read-only socket-proxy POST=0 or per-app file provider) or optional Nginx."
+    },
+    {
+      "unique-id": "target-host-app",
+      "node-type": "service",
+      "name": "Immutable Application Containers (@sha256)",
+      "description": "Non-root, read-only application containers pinned by @sha256 digest with N-1 digest retained locally for deterministic < 15s rollback."
+    },
+    {
+      "unique-id": "target-host-datastore",
+      "node-type": "database",
+      "name": "Isolated Production Datastore (PostgreSQL 17 / KeyDB)",
+      "description": "Stateful databases isolated on Docker internal: true networks with zero 0.0.0.0 port exposure."
+    },
+    {
+      "unique-id": "restic-backup-vault",
+      "node-type": "database",
+      "name": "Encrypted Restic Backup Repository",
+      "description": "Off-host encrypted Restic target (SFTP/S3/Azure/R2) receiving pre-deploy consistent logical dumps (pg_dump/mysqldump) before stateful mutations."
+    }
+  ],
+  "relationships": [
+    {
+      "unique-id": "rel-app-includes-templates",
+      "description": "App repository includes read-only CI/CD templates from protected ops-11x-templates.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "gitlab-app-repo"
+          },
+          "destination": {
+            "node": "gitlab-ops-control-repos"
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-app-to-runner",
+      "description": "GitLab dispatches isolated Docker executor build jobs to ops-11x-runner-host.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "gitlab-app-repo"
+          },
+          "destination": {
+            "node": "isolated-runner-node"
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-engine-audits-ops-repos",
+      "description": "Offline ops-11x engine & MCP inspect topology, harden configs, evaluate qa-11x attestations, and generate operator runbooks without live mutations.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "ops-11x-mcp-engine"
+          },
+          "destination": {
+            "node": "gitlab-ops-control-repos"
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-runner-to-deploy-gate",
+      "description": "Protected when: manual job sends only app name, commit SHA, and @sha256 digest (or zstd archive) to Semaphore API or SSH forced-command gate.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "isolated-runner-node"
+          },
+          "destination": {
+            "node": "deploy-gate-control"
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-ops-repo-to-semaphore",
+      "description": "Semaphore pulls audited Ansible playbooks and SOPS-encrypted variables from Ops-only <client>-ops.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "gitlab-ops-control-repos"
+          },
+          "destination": {
+            "node": "deploy-gate-control"
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-gate-backups-before-mutate",
+      "description": "Deploy workflow performs encrypted Restic backup + consistent logical dump before mutating stateful services.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "deploy-gate-control"
+          },
+          "destination": {
+            "node": "restic-backup-vault"
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-gate-deploys-target-app",
+      "description": "Audited Ansible playbook or ops-11x-deploy-gate deploys pinned @sha256 container to target host retaining N-1 digest.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "deploy-gate-control"
+          },
+          "destination": {
+            "node": "target-host-app"
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-proxy-routes-to-app",
+      "description": "Hardened Traefik (socket-proxy RO or file provider) or Nginx routes TLS + OSHP requests to immutable app containers.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "target-host-proxy"
+          },
+          "destination": {
+            "node": "target-host-app"
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-app-to-isolated-datastore",
+      "description": "Application containers connect to PostgreSQL 17 / KeyDB strictly over Docker internal: true network.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "target-host-app"
+          },
+          "destination": {
+            "node": "target-host-datastore"
+          }
+        }
+      }
+    }
+  ],
+  "controls": {
+    "ops-rule-zero": {
+      "enabled": true,
+      "description": "All audits, linting, .deb packaging, and lab execution run in serialized non-root ephemeral Docker containers (--rm --restart=no --cap-drop=ALL --network none) with zero /var/run/docker.sock mounts.",
+      "requirements": [
+        {
+          "requirement-url": "https://owasp.org/www-project-application-security-verification-standard/",
+          "config": {
+            "control-id": "OPS-RULE-ZERO",
+            "name": "Ephemeral Non-Root Execution & Zero Socket Exposure",
+            "description": "Enforce non-root ephemeral containers and forbid docker.sock exposure inside agent or CI build containers."
+          }
+        }
+      ],
+      "nodes": [
+        "isolated-runner-node",
+        "ops-11x-mcp-engine"
+      ],
+      "relationships": [
+        "rel-app-to-runner",
+        "rel-engine-audits-ops-repos"
+      ]
+    },
+    "ops-deploy-gate-01": {
+      "enabled": true,
+      "description": "AI agents and @sinfallas/mcp-ops-11x never mutate live infrastructure; deployments require protected branch when: manual gate and Semaphore API or SSH forced-command ops-11x-deploy-gate.",
+      "requirements": [
+        {
+          "requirement-url": "https://owasp.org/www-project-application-security-verification-standard/",
+          "config": {
+            "control-id": "OPS-DEPLOY-GATE-01",
+            "name": "Human-Approved Read-Only Agent Gate",
+            "description": "Guarantee MCP/engine read-only surface and strict manual/forced-command execution boundaries."
+          }
+        }
+      ],
+      "nodes": [
+        "ops-11x-mcp-engine",
+        "deploy-gate-control"
+      ],
+      "relationships": [
+        "rel-runner-to-deploy-gate",
+        "rel-gate-deploys-target-app"
+      ]
+    },
+    "ops-backup-before-mutate-01": {
+      "enabled": true,
+      "description": "Require encrypted Restic backup + consistent logical dump and retained N-1 @sha256 digest before stateful deployment approval.",
+      "requirements": [
+        {
+          "requirement-url": "https://owasp.org/www-project-application-security-verification-standard/",
+          "config": {
+            "control-id": "OPS-BACKUP-BEFORE-MUTATE-01",
+            "name": "Pre-Mutate Encrypted Backup & Deterministic Rollback",
+            "description": "Verify Restic backup policy and N-1 @sha256 rollback readiness before stateful releases."
+          }
+        }
+      ],
+      "nodes": [
+        "deploy-gate-control",
+        "target-host-app",
+        "target-host-datastore",
+        "restic-backup-vault"
+      ],
+      "relationships": [
+        "rel-gate-backups-before-mutate",
+        "rel-gate-deploys-target-app"
+      ]
+    },
+    "ops-zero-cleartext-secrets-01": {
+      "enabled": true,
+      "description": "Zero cleartext .env or private keys in Git or logs; use SOPS + age in Git, Semaphore Vault for execution keys, and SEC-06 redaction on SARIF 2.1.0 exports.",
+      "requirements": [
+        {
+          "requirement-url": "https://owasp.org/www-project-application-security-verification-standard/",
+          "config": {
+            "control-id": "OPS-ZERO-CLEARTEXT-SECRETS-01",
+            "name": "Zero Cleartext Secrets & SEC-06 SARIF Redaction",
+            "description": "Enforce SOPS+age encryption, Vault key custody, and SEC-06 redaction across exported SARIF artifacts."
+          }
+        }
+      ],
+      "nodes": [
+        "gitlab-app-repo",
+        "gitlab-ops-control-repos",
+        "ops-11x-mcp-engine",
+        "deploy-gate-control"
+      ],
+      "relationships": [
+        "rel-app-includes-templates",
+        "rel-ops-repo-to-semaphore",
+        "rel-engine-audits-ops-repos"
+      ]
+    },
+    "ops-zero-exposure-01": {
+      "enabled": true,
+      "description": "Datastores and admin sockets never bind to 0.0.0.0; public ingress passes through hardened Traefik (socket-proxy RO or file provider) or Nginx with TLS + OSHP headers and deny-by-default firewall.",
+      "requirements": [
+        {
+          "requirement-url": "https://owasp.org/www-project-secure-headers/",
+          "config": {
+            "control-id": "OPS-ZERO-EXPOSURE-01",
+            "name": "Zero Direct Datastore Exposure & Hardened Ingress",
+            "description": "Enforce Docker internal: true datastore isolation, TLS + OSHP reverse proxy, and deny-by-default firewall."
+          }
+        }
+      ],
+      "nodes": [
+        "target-host-proxy",
+        "target-host-app",
+        "target-host-datastore"
+      ],
+      "relationships": [
+        "rel-proxy-routes-to-app",
+        "rel-app-to-isolated-datastore"
+      ]
+    }
+  }
+}

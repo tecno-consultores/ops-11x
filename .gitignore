@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: MIT
+# QA-11X Ephemeral Governance & Local Cache Hygiene
+.agents/ACTIVE_TASK.md
+.agents/.qa-evidence.json
+.agents/.qa-11x-version
+.agents/.cache/
+.agents/backups/
+.agents/proposals/
+.agents/artifacts/
+.agents/tmp/
+.agents/mcp_config.json
+graphify-out/
+*.11x-backup
+*.11x-incoming
+.agents/**/*.bak
+
+# OPS-ZERO-CLEARTEXT-SECRETS-01: Never commit cleartext secrets or keys
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*age.key
+*.agekey
+id_rsa
+id_ed25519
+secrets.dec.*
+
+# Python (engine/)
+__pycache__/
+*.py[cod]
+*$py.class
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+.venv/
+
+# Node / TypeScript (mcp-server/)
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+
+# Debian Packaging & Artifact Builds (packaging/deb/)
+packaging/deb/dist/
+packaging/deb/build/
+*.deb
+*.changes
+*.buildinfo
+*.tar.zst
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
