@@ -11,7 +11,7 @@
 
 | Milestone | Name | Specification / Blueprint | Status | Progress |
 | :--- | :--- | :--- | :---: | :---: |
-| **Milestone 3** | `v0.3.0` — `Greenmask` (`Prod -> Staging` PII-Free) & `observability-lite/` (`< 1 GB RAM`) | [ops-11x-blueprint.md](docs/architecture/ops-11x-blueprint.md) | ⏳ Pending | 0% |
+| **Milestone 3** | `v0.3.0` — `Greenmask` (`Prod -> Staging` PII-Free) & `observability-lite/` (`< 1 GB RAM`) | [v030-greenmask-and-observability-lite.spec.md](docs/specs/features/v030-greenmask-and-observability-lite.spec.md) | ⏳ Pending | 0% |
 | **Milestone 4** | `v0.4.0–v1.0.0` — `k8s-helm/`, Sovereign `ai-gateway/` (`Ollama`+`Bifrost`), Fleet Sync & `v1.0.0` Freeze | [ops-11x-blueprint.md](docs/architecture/ops-11x-blueprint.md) | ⏳ Pending | 0% |
 
 ---
