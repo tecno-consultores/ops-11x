@@ -11,7 +11,7 @@
 
 | Milestone | Name | Specification / Blueprint | Status | Progress |
 | :--- | :--- | :--- | :---: | :---: |
-| **Milestone 4** | `v0.4.0–v1.0.0` — `k8s-helm/`, Sovereign `ai-gateway/` (`Ollama`+`Bifrost`), Fleet Sync & `v1.0.0` Freeze | [ops-11x-blueprint.md](docs/architecture/ops-11x-blueprint.md) | ⏳ Pending | 0% |
+| **Milestone 4** | `v0.4.0–v1.0.0` — `k8s-helm/`, Sovereign `ai-gateway/` (`Ollama`+`Bifrost`), Fleet Sync & `v1.0.0` Freeze | [v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md](docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md) | ⏳ Pending | 0% |
 
 ---
 

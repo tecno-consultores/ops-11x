@@ -11,7 +11,7 @@
 
 | Hito | Nombre | Especificación / Blueprint | Estado | Progreso |
 | :--- | :--- | :--- | :---: | :---: |
-| **Hito 4** | `v0.4.0–v1.0.0` — `k8s-helm/`, `ai-gateway/` Soberano (`Ollama`+`Bifrost`), Fleet Sync y Congelación `v1.0.0` | [ops-11x-blueprint.es.md](docs/architecture/ops-11x-blueprint.es.md) | ⏳ Pendiente | 0% |
+| **Hito 4** | `v0.4.0–v1.0.0` — `k8s-helm/`, `ai-gateway/` Soberano (`Ollama`+`Bifrost`), Fleet Sync y Congelación `v1.0.0` | [v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md](docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md) | ⏳ Pendiente | 0% |
 
 ---
 
