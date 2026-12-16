@@ -41,12 +41,17 @@ ops-11x/
 ├── blueprints/                             # Ansible/Semaphore roles, GitLab CD components, Compose prod, OpenTofu (v0.2)
 ├── engine/                                 # Pure Python 3.15 stdlib engine (dependencies = [], CC <= 5, mypy --strict)
 ├── mcp-server/                             # TypeScript @sinfallas/mcp-ops-11x (<= 8 RO/plan/gate tools; 4 in v0.1.0)
+├── skills/ops-11x-architect/SKILL.md       # Progressive AI agent skill for ops-11x
 └── tests/lab/                              # Offline trimodal lab (Virgin / Nominal / Degraded)
 ```
 
 ---
 
 ## 🗺️ Project Status & Documentation
+
+- **Current Release:** `v0.1.0` (Secure Deploy Core, Role `.deb`, Ansible/Semaphore Roles, GitLab CD, Pure Stdlib Engine, 4-Tool RO MCP & Offline Lab)
+- **AI Agent Skill:** [skills/ops-11x-architect/SKILL.md](skills/ops-11x-architect/SKILL.md)
+- **CI Workflow:** [.github/workflows/qa-11x-pr.yml](.github/workflows/qa-11x-pr.yml)
 
 - **Architecture Blueprint:** [docs/architecture/ops-11x-blueprint.md](docs/architecture/ops-11x-blueprint.md) ([ES](docs/architecture/ops-11x-blueprint.es.md))
 - **Active Feature Spec (`v0.1.0`):** [docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md](docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md)

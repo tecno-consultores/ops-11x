@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
 
-.PHONY: qa-lint qa-unit qa-ci qa-deb qa-lab qa-spec certify qa-all clean-cache clean qa-clean
+.PHONY: qa-lint qa-unit qa-mutation qa-ci qa-deb qa-lab qa-spec certify qa-all clean-cache clean qa-clean
 
 COMPOSE_FILE ?= docker-compose.qa.yml
 PROJECT_DIR ?= $(CURDIR)
@@ -26,7 +26,8 @@ qa-lint:
 			mi_out="$$(radon mi --min B engine/)" && test -z "$$mi_out" && \
 			bandit -c pyproject.toml -q -r engine/; \
 		fi && \
-		python3 .agents/scripts/verify_json_no_duplicate_keys.py'
+		python3 .agents/scripts/verify_json_no_duplicate_keys.py && \
+		python3 .agents/scripts/lint_workflows.py --workspace /app'
 	@$(COMPOSE_RUN) qa-node bash -euo pipefail -c '\
 		if [ -f mcp-server/tsconfig.json ]; then \
 			tsc --noEmit -p mcp-server/tsconfig.json; \
@@ -60,8 +61,16 @@ qa-unit:
 		fi'
 	@$(COMPOSE_RUN) qa-bash bash -euo pipefail -c '\
 		if [ -d tests/bats ]; then \
-			bats tests/bats/; \
+			python3 scripts/run-bash-kcov.py; \
 		fi'
+
+qa-mutation:
+	@echo "👽 [ops-11x | 11X] Running Python mutation tests (Mutmut + Gate MSI >= 80%)..."
+	@$(COMPOSE_RUN) qa-python bash -euo pipefail -c '\
+		rm -rf mutants .mutmut-cache && \
+		trap "rm -rf mutants .mutmut-cache" EXIT && \
+		mutmut run --max-children 4 && \
+		python3 mutmut_gates.py'
 
 qa-spec:
 	@echo "📐 [ops-11x | 11X] Validating EARS spec conformance, ROADMAP consistency, and boundaries..."
@@ -83,7 +92,7 @@ qa-ci: qa-lint qa-unit qa-spec
 certify:
 	@./.agents/scripts/certify_task_completion.sh
 
-qa-all: qa-lint qa-unit qa-deb qa-lab qa-spec
+qa-all: qa-lint qa-unit qa-mutation qa-deb qa-lab qa-spec
 	@echo "✅ [ops-11x | 11X] Full offline pipeline completed."
 
 clean-cache:

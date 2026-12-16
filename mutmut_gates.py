@@ -67,7 +67,7 @@ def _is_valid_mutation_target(raw_target: object, project_root: Path) -> bool:
     if target.is_absolute() or not target.parts or ".." in target.parts:
         return False
     first = target.parts[0]
-    if first == "src":
+    if first in ("src", "engine"):
         return True
     is_django = (project_root / "manage.py").is_file()
     return is_django and first not in _NON_SOURCE_DJANGO_DIRS

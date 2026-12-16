@@ -68,3 +68,10 @@ strict = true
 mypy_path = "."
 python_version = "3.14"
 warn_unreachable = true
+
+[tool.mutmut]
+source_paths = ["engine/"]
+only_mutate = ["engine/_sarif_rules.py"]
+mutate_only_covered_lines = true
+pytest_add_cli_args = ["-x", "--no-cov", "-p", "no:deepeval", "-m", "not integration"]
+pytest_add_cli_args_test_selection = ["tests/engine/"]

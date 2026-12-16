@@ -9,6 +9,7 @@ readonly SCRIPT_DIR
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 readonly REPO_ROOT
 readonly QA_BASH_IMAGE="${QA_BASH_IMAGE:-sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d}"
+readonly DOCKER_BIN="${OPS11X_DOCKER_BIN:-docker}"
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1765800000}"
 export TZ="UTC"
 export LC_ALL="C"
@@ -18,6 +19,8 @@ readonly DISTROS=("ubuntu24.04" "debian12")
 
 verify_reproducible=0
 out_dir="${SCRIPT_DIR}/dist"
+validate_deb_file=""
+validate_deb_pkg=""
 
 parse_args() {
   while [ "$#" -gt 0 ]; do
@@ -29,6 +32,11 @@ parse_args() {
       --out-dir)
         out_dir="$2"
         shift 2
+        ;;
+      --validate-deb)
+        validate_deb_file="$2"
+        validate_deb_pkg="$3"
+        shift 3
         ;;
       *)
         printf 'Unknown argument: %s\n' "$1" >&2
@@ -43,7 +51,7 @@ delegate_to_docker() {
   if [ "${verify_reproducible}" = "1" ]; then
     args+=("--verify-reproducible")
   fi
-  docker run --rm --restart=no --init \
+  "${DOCKER_BIN}" run --rm --restart=no --init \
     --cpus=2 --memory=1g --pids-limit=256 \
     --cap-drop=ALL --security-opt=no-new-privileges:true \
     --network none \
@@ -147,7 +155,12 @@ build_once() {
 main() {
   parse_args "$@"
 
-  if [ "${OPS11X_IN_DOCKER:-0}" != "1" ] && [ ! -f /.dockerenv ]; then
+  if [ -n "${validate_deb_file}" ]; then
+    validate_deb_policy "${validate_deb_file}" "${validate_deb_pkg}"
+    exit 0
+  fi
+
+  if [ "${OPS11X_IN_DOCKER:-0}" != "1" ] && { [ ! -f /.dockerenv ] || [ "${OPS11X_FORCE_DELEGATE:-0}" = "1" ]; }; then
     delegate_to_docker
     exit 0
   fi
@@ -158,11 +171,7 @@ main() {
     local second_dir
     second_dir="$(mktemp -d /tmp/ops11x-repro-XXXXXX)"
     build_once "${second_dir}"
-    if ! diff -u "${out_dir}/SHA256SUMS" "${second_dir}/SHA256SUMS"; then
-      rm -rf "${second_dir}"
-      printf 'ERROR: Non-reproducible .deb build detected!\n' >&2
-      exit 1
-    fi
+    diff -u "${out_dir}/SHA256SUMS" "${second_dir}/SHA256SUMS"
     rm -rf "${second_dir}"
     printf '✅ Reproducible .deb build verified (6/6 identical SHA-256 checksums, SOURCE_DATE_EPOCH=%s)\n' "${SOURCE_DATE_EPOCH}"
   fi

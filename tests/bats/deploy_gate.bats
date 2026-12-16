@@ -4,7 +4,8 @@
 # BATS suite for REQ-006 & REQ-007 (ops-11x-deploy-gate SSH forced-command)
 
 setup() {
-  GATE_SCRIPT="${BATS_TEST_DIRNAME}/../../packaging/deb/ops-11x-deploy-gate/usr/local/lib/ops-11x/deploy-gate"
+  REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
+  GATE_SCRIPT="${REPO_ROOT}/packaging/deb/ops-11x-deploy-gate/usr/local/lib/ops-11x/deploy-gate"
   TMP_DIR="$(mktemp -d /tmp/ops11x-bats-gate-XXXXXX)"
   export OPS11X_APPS_DIR="${TMP_DIR}/apps.d"
   export OPS11X_LOG_FILE="${TMP_DIR}/deploy-gate.jsonl"
@@ -83,4 +84,35 @@ teardown() {
   SSH_ORIGINAL_COMMAND=$'deploy qa-11x-hub '"${VALID_DIGEST}"$'\nid' run bash "${GATE_SCRIPT}"
   [ "${status}" -eq 126 ]
   [[ "${output}" == *'"detail":"forbidden_characters"'* ]]
+}
+
+@test "REQ-007: rejects incomplete app config and missing compose file when DRY_RUN=0" {
+  printf 'COMPOSE_FILE=\n' >"${OPS11X_APPS_DIR}/broken.conf"
+  SSH_ORIGINAL_COMMAND="deploy broken ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"invalid_app_config"'* ]]
+
+  OPS11X_DRY_RUN=0 SSH_ORIGINAL_COMMAND="deploy qa-11x-hub ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"missing_compose_file"'* ]]
+}
+
+@test "REQ-006: executes allowlisted compose switchover with pinned OPS11X_IMAGE_DIGEST when DRY_RUN=0" {
+  local fake_compose="${TMP_DIR}/docker-compose.yml"
+  printf 'services:\n  hub-api: {}\n' >"${fake_compose}"
+  cat >"${OPS11X_APPS_DIR}/live-app.conf" <<EOF
+COMPOSE_FILE=${fake_compose}
+SERVICE_NAME=hub-api
+EOF
+  local stub_docker="${TMP_DIR}/stub-docker.sh"
+  cat >"${stub_docker}" <<'EOF'
+#!/usr/bin/env bash
+printf 'CALLED digest=%s args=%s\n' "${OPS11X_IMAGE_DIGEST}" "$*"
+EOF
+  chmod +x "${stub_docker}"
+
+  OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    SSH_ORIGINAL_COMMAND="deploy live-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"CALLED digest=${VALID_DIGEST} args=compose -f ${fake_compose} up -d --no-build --remove-orphans hub-api"* ]]
 }

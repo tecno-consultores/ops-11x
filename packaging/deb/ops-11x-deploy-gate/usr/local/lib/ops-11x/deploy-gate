@@ -8,6 +8,7 @@ set -euo pipefail
 readonly APPS_DIR="${OPS11X_APPS_DIR:-/etc/ops-11x/apps.d}"
 readonly LOG_FILE="${OPS11X_LOG_FILE:-/var/log/ops-11x/deploy-gate.jsonl}"
 readonly DRY_RUN="${OPS11X_DRY_RUN:-0}"
+readonly COMPOSE_BIN="${OPS11X_COMPOSE_BIN:-docker}"
 readonly CMD_REGEX='^(deploy|rollback) ([a-z0-9][a-z0-9-]{0,62}) (sha256:[a-f0-9]{64})$'
 
 log_event() {
@@ -83,7 +84,7 @@ main() {
   fi
 
   log_event "deploy_gate_executing" "${action}" "${app}" "${digest}"
-  OPS11X_IMAGE_DIGEST="${digest}" docker compose -f "${compose_file}" up -d --no-build --remove-orphans "${service_name}"
+  OPS11X_IMAGE_DIGEST="${digest}" "${COMPOSE_BIN}" compose -f "${compose_file}" up -d --no-build --remove-orphans "${service_name}"
   log_event "deploy_gate_completed" "${action}" "${app}" "${digest}"
 }
 

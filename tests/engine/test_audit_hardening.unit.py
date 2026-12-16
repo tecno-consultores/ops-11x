@@ -284,3 +284,66 @@ services:
     assert rule_ids.count("OPS-SOC-001") == 1
     assert {"DS002", "OPA-CONFTEST", "no-changed-when"}.issubset(set(rule_ids))
     _assert_no_sec06_keys(sarif)
+
+
+def test_req_018_sarif_rules_direct_security_invariants() -> None:
+    """REQ-018: Direct assertions killing env-file, SOPS-skip, unpinned-image, and SEC-06 mutants."""
+    from engine._sarif_rules import (
+        _is_disallowed_docker_sock,
+        _is_env_secret_file,
+        _is_unpinned_image,
+        primary_location_line_hash,
+        redact_sec06_text,
+        scan_file_lines,
+    )
+
+    assert _is_env_secret_file(".env") is True
+    assert _is_env_secret_file("deploy/.env.prod") is True
+    assert _is_env_secret_file("deploy/.env.example") is False
+    assert _is_env_secret_file("deploy/app.env") is False
+    assert _is_env_secret_file("deploy/compose.yml") is False
+
+    assert _is_unpinned_image("nginx:latest") is True
+    assert _is_unpinned_image("nginx:1.27") is True
+    assert _is_unpinned_image("${APP_IMAGE}@${APP_DIGEST}") is False
+    assert (
+        _is_unpinned_image(
+            "nginx@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        )
+        is False
+    )
+
+    assert _is_disallowed_docker_sock("unix:///var/run/docker.sock", False) is False
+    assert (
+        _is_disallowed_docker_sock("/var/run/docker.sock:/var/run/docker.sock:ro", True)
+        is False
+    )
+    assert (
+        _is_disallowed_docker_sock(
+            "/var/run/docker.sock:/var/run/docker.sock:ro", False
+        )
+        is True
+    )
+    assert (
+        _is_disallowed_docker_sock("/var/run/docker.sock:/var/run/docker.sock", True)
+        is True
+    )
+
+    env_hits = scan_file_lines(
+        "nested/.env.production",
+        "\n# comment token=fake-ignored-12345678\nENC[AES256_GCM,data:abc]\n",
+    )
+    assert len(env_hits) == 1
+    assert env_hits[0].rule_id == "OPS-SEC-001"
+    assert env_hits[0].severity == "CRITICAL"
+    assert env_hits[0].uri == "nested/.env.production"
+    assert env_hits[0].start_line == 1
+    assert "OPS-ZERO-CLEARTEXT-SECRETS-01" in env_hits[0].message
+
+    assert (
+        redact_sec06_text("api_key=fake-redacted-secret-123456") == "[REDACTED_SEC06]"
+    )
+    assert len(primary_location_line_hash("OPS-SEC-001", "a.yml", 3)) == 64
+    assert primary_location_line_hash(
+        "OPS-SEC-001", "a.yml", 3
+    ) != primary_location_line_hash("OPS-SEC-001", "a.yml", 4)

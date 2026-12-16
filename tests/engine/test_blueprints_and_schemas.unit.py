@@ -10,7 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+_BASE = Path(__file__).resolve().parents[2]
+REPO_ROOT = _BASE.parent if _BASE.name == "mutants" else _BASE
 
 
 def test_req_001_req_003_schemas_are_valid_json_with_expected_versions() -> None:

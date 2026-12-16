@@ -15,7 +15,8 @@ from engine.deploy_gate import DeployGateRequest, evaluate_deploy_gate
 from engine.inspect_topology import inspect_workspace_topology
 from engine.runbook_gen import RunbookBlockedError, generate_release_runbook
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+_BASE = Path(__file__).resolve().parents[2]
+REPO_ROOT = _BASE.parent if _BASE.name == "mutants" else _BASE
 LAB_ROOT = REPO_ROOT / "tests" / "lab"
 DIGEST_VIRGIN = (
     "sha256:9999999999999999999999999999999999999999999999999999999999999999"

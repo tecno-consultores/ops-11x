@@ -45,8 +45,9 @@ Planificado para el Milestone 1 (`v0.1.0`), `tests/lab/` valida cada invariante 
 ## 4. Comandos Ejecutables Regla Cero (`Makefile`)
 
 Todos los objetivos se ejecutan serializados dentro de contenedores Docker Linux efímeros non-root (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--network none` / `internal: true`):
-- `make qa-lint` — Escaneo de secretos, Ruff check/format, `mypy --strict`, Radon Grado A (`CC <= 5`, `MI >= A`), Bandit, validación de llaves JSON duplicadas, `tsc --noEmit`, ShellCheck (`-x`) y `shfmt -i 2 -ci -d`.
-- `make qa-unit` — Pytest (`>= 95%` cobertura de ramas en `engine/`), suite TypeScript MCP SDK `InMemoryTransport` (`>= 95%` cobertura de líneas/funciones en `mcp-server/src/`) y BATS (`tests/bats/`).
+- `make qa-lint` — Escaneo de secretos, Ruff check/format, `mypy --strict`, Radon Grado A (`CC <= 5`, `MI >= A`), Bandit, validación de llaves JSON duplicadas, auditoría de workflows GitHub Actions (`lint_workflows.py`), `tsc --noEmit`, ShellCheck (`-x`) y `shfmt -i 2 -ci -d`.
+- `make qa-unit` — Pytest (`>= 95%` cobertura de ramas en `engine/`), suite TypeScript MCP SDK `InMemoryTransport` (`>= 95%` cobertura de líneas/funciones en `mcp-server/src/`) y BATS + `kcov` rootless (`>= 95%` cobertura de líneas en `.agents/.cache/coverage/bash.xml`).
+- `make qa-mutation` — Pruebas de mutación Python `mutmut` + compuerta determinista `mutmut_gates.py` (`MSI >= 80%`).
 - `make qa-deb` — Compilación reproducible offline de los `.deb` y verificación SHA-256 en Ubuntu `24.04` y Debian `12` (`SOURCE_DATE_EPOCH`).
 - `make qa-lab` — Laboratorio offline trimodal (`Virgin`/`Nominal`/`Degraded`) + dogfooding `qa-11x-hub` sobre red Docker `--internal` (`0` mutaciones vivas).
 - `make qa-spec` — `verify_roadmap_consistency.py` y `verify_spec_conformance.py` (`REQ-001`..`REQ-024`).

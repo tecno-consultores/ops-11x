@@ -45,8 +45,9 @@ Planned for Milestone 1 (`v0.1.0`), `tests/lab/` validates every security invari
 ## 4. Executable Rule Zero QA Commands (`Makefile`)
 
 All validation targets run serialized inside non-root ephemeral Docker containers (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--network none` / `internal: true`):
-- `make qa-lint` — Secret scan, Ruff check/format, `mypy --strict`, Radon Grade A (`CC <= 5`, `MI >= A`), Bandit, JSON duplicate-key check, `tsc --noEmit`, ShellCheck (`-x`), and `shfmt -i 2 -ci -d`.
-- `make qa-unit` — Pytest (`>= 95%` branch coverage on `engine/`), TypeScript MCP SDK `InMemoryTransport` suite (`>= 95%` line/function coverage on `mcp-server/src/`), and BATS (`tests/bats/`).
+- `make qa-lint` — Secret scan, Ruff check/format, `mypy --strict`, Radon Grade A (`CC <= 5`, `MI >= A`), Bandit, JSON duplicate-key check, GitHub Actions workflow audit (`lint_workflows.py`), `tsc --noEmit`, ShellCheck (`-x`), and `shfmt -i 2 -ci -d`.
+- `make qa-unit` — Pytest (`>= 95%` branch coverage on `engine/`), TypeScript MCP SDK `InMemoryTransport` suite (`>= 95%` line/function coverage on `mcp-server/src/`), and BATS + rootless `kcov` (`>= 95%` line coverage writing `.agents/.cache/coverage/bash.xml`).
+- `make qa-mutation` — Python `mutmut` mutation testing + deterministic `mutmut_gates.py` gate (`MSI >= 80%`).
 - `make qa-deb` — Reproducible offline `.deb` build & SHA-256 verification across Ubuntu `24.04` and Debian `12` (`SOURCE_DATE_EPOCH`).
 - `make qa-lab` — Offline trimodal lab (`Virgin`/`Nominal`/`Degraded`) + `qa-11x-hub` dogfooding over a Docker `--internal` network (`0` live mutations).
 - `make qa-spec` — `verify_roadmap_consistency.py` and `verify_spec_conformance.py` (`REQ-001`..`REQ-024`).

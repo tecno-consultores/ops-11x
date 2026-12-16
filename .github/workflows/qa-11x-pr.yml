@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# Hardened Rule Zero CI Pipeline for tecno-consultores/ops-11x (SEC-CI-* compliant)
+
+name: QA-11X Enterprise CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops-11x-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rule-zero-qa:
+    name: Serialized Rule Zero QA (Lint, Unit, Deb, Lab, Spec, CALM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      QA_OFFLINE: "1"
+      QA_MAX_CONCURRENT_CONTAINERS: "1"
+      COMPOSE_PARALLEL_LIMIT: "1"
+    steps:
+      - name: Checkout repository (zero persisted credentials)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Pull pinned QA-11X Rule Zero tool images
+        run: |
+          set -euo pipefail
+          docker pull sinfallas/base-python-uv@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653
+          docker pull sinfallas/base-node-ionic@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9
+          docker pull sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d
+
+      - name: Validate workflows and FINOS CALM architecture
+        run: |
+          set -euo pipefail
+          docker compose -f docker-compose.qa.yml run --rm -T -u "$(id -u):$(id -g)" qa-python \
+            python3 .agents/scripts/lint_workflows.py --workspace /app
+          ./.agents/scripts/validate_calm_architecture.sh
+
+      - name: Run Rule Zero static lint, typecheck, complexity, and secrets audit
+        run: |
+          set -euo pipefail
+          make qa-lint
+
+      - name: Run Rule Zero unit, SDK InMemoryTransport, and BATS/kcov suites
+        run: |
+          set -euo pipefail
+          make qa-unit
+
+      - name: Verify reproducible offline .deb builds and trimodal offline lab
+        run: |
+          set -euo pipefail
+          make qa-deb
+          make qa-lab
+          make qa-spec
+
+      - name: Clean ephemeral Docker caches
+        if: always()
+        run: |
+          make clean-cache
