@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-010: Hardened production Compose template (OPS-ZERO-EXPOSURE-01, @sha256 pinned, internal: true DB)
+
+services:
+  app:
+    image: "${OPS11X_APP_IMAGE_REPO}@${OPS11X_IMAGE_DIGEST}"
+    user: "1001:1001"
+    read_only: true
+    restart: "no"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev
+    mem_limit: 1g
+    cpus: "2.0"
+    pids_limit: 256
+    networks:
+      - ops11x_edge
+      - ops11x_data_internal
+    depends_on:
+      postgres17:
+        condition: service_healthy
+      keydb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8000/health\")' || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  postgres17:
+    image: "postgres@sha256:d3244e8ce3f165ee3c93d9c4a4b1d0fe48b3a89e2287b717fdcbbde92d405065"
+    user: "999:999"
+    read_only: true
+    restart: "no"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev
+      - /var/run/postgresql:rw,noexec,nosuid,nodev
+    mem_limit: 2g
+    pids_limit: 256
+    networks:
+      - ops11x_data_internal
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U appuser -d appdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  keydb:
+    image: "eqalpha/keydb@sha256:6537505c42355ca1f571276bddf83f5b750f760f07b2a185a676481791e388ac"
+    user: "999:999"
+    read_only: true
+    restart: "no"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev
+    mem_limit: 512m
+    pids_limit: 128
+    networks:
+      - ops11x_data_internal
+    healthcheck:
+      test: ["CMD", "keydb-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+networks:
+  ops11x_edge:
+    driver: bridge
+  ops11x_data_internal:
+    driver: bridge
+    internal: true
+
+volumes:
+  pgdata:

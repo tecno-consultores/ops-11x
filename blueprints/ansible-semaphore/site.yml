@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# Master Ansible/Semaphore Playbook for ops-11x (REQ-009..REQ-013)
+---
+- name: Harden and configure ops-11x target hosts
+  hosts: ops11x_targets
+  become: true
+  vars:
+    proxy_engine: "{{ ops11x_proxy_engine | default('traefik') }}"
+    enable_gitlab_registry: "{{ ops11x_enable_gitlab_registry | default(false) }}"
+  roles:
+    - role: cis_hardening
+    - role: docker_hardened
+    - role: traefik_proxy
+      when: proxy_engine == 'traefik'
+    - role: nginx_proxy
+      when: proxy_engine == 'nginx'
+    - role: restic_backup
+    - role: gitlab_registry
+      when: enable_gitlab_registry | bool

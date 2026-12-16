@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# OPS-RULE-ZERO: Serialized non-root ephemeral containers (--network none offline, 0 docker.sock)
+
+services:
+  qa-python:
+    image: sinfallas/base-python-uv@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653
+    hostname: ops11x_qa_python
+    pull_policy: if_not_present
+    mem_limit: 2g
+    restart: "no"
+    cpus: "${QA_CPU_LIMIT:-2.0}"
+    pids_limit: 256
+    network_mode: none
+    user: "${QA_UID:-1000}:${QA_GID:-1000}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HOME: /tmp
+      TZ: "${TZ:-UTC}"
+      QA_OFFLINE: "${QA_OFFLINE:-1}"
+      COVERAGE_FILE: /tmp/.coverage
+      RUFF_CACHE_DIR: /tmp/ruff-cache
+      MYPY_CACHE_DIR: /tmp/mypy-cache
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONPATH: /app
+    volumes:
+      - .:/app
+    working_dir: /app
+
+  qa-node:
+    image: sinfallas/base-node-ionic@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9
+    hostname: ops11x_qa_node
+    pull_policy: if_not_present
+    mem_limit: 2g
+    restart: "no"
+    cpus: "${QA_CPU_LIMIT:-2.0}"
+    pids_limit: 256
+    network_mode: none
+    user: "${QA_UID:-1000}:${QA_GID:-1000}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HOME: /tmp
+      TZ: "${TZ:-UTC}"
+      QA_OFFLINE: "${QA_OFFLINE:-1}"
+      NODE_PATH: /opt/qa11x/node_modules
+      npm_config_ignore_scripts: "true"
+      pnpm_config_ignore_scripts: "true"
+    volumes:
+      - .:/app
+    working_dir: /app
+
+  qa-bash:
+    image: sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d
+    hostname: ops11x_qa_bash
+    pull_policy: if_not_present
+    mem_limit: 1g
+    restart: "no"
+    cpus: "${QA_CPU_LIMIT:-2.0}"
+    pids_limit: 256
+    network_mode: none
+    user: "${QA_UID:-1000}:${QA_GID:-1000}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HOME: /tmp
+      TZ: "${TZ:-UTC}"
+      QA_OFFLINE: "${QA_OFFLINE:-1}"
+    volumes:
+      - .:/app
+    working_dir: /app
+
+  qa-trivy:
+    image: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+    hostname: ops11x_qa_trivy
+    pull_policy: if_not_present
+    mem_limit: 1g
+    restart: "no"
+    cpus: "${QA_CPU_LIMIT:-2.0}"
+    pids_limit: 128
+    network_mode: none
+    read_only: true
+    user: "${QA_UID:-1000}:${QA_GID:-1000}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev
+    environment:
+      HOME: /tmp
+      TRIVY_CACHE_DIR: /tmp/.trivycache
+    volumes:
+      - .:/app:ro
+    working_dir: /app

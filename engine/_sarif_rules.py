@@ -1,0 +1,216 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+"""REQ-018: Static infrastructure hardening rule definitions and SEC-06 redaction helpers."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass
+from typing import Any
+
+FORBIDDEN_SEC06_KEYS = frozenset({"snippet", "contextRegion", "contents", "rendered"})
+SEVERITY_TO_LEVEL: dict[str, str] = {
+    "CRITICAL": "error",
+    "HIGH": "error",
+    "MEDIUM": "warning",
+    "LOW": "note",
+}
+SEVERITY_TO_SCORE: dict[str, str] = {
+    "CRITICAL": "9.5",
+    "HIGH": "7.5",
+    "MEDIUM": "5.0",
+    "LOW": "2.0",
+}
+
+_SECRET_PATTERNS = (
+    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"),
+    re.compile(r"(?i)(ghp_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16})"),
+    re.compile(
+        r"(?i)\b(password|passwd|secret|api_key|token)\s*[:=]\s*['\"]?[^\s'\"$]{8,}"
+    ),
+)
+_LATEST_IMG_RE = re.compile(r"^\s*image\s*:\s*['\"]?([^'\"#\s]+)['\"]?")
+_DB_EXPOSURE_RE = re.compile(r"['\"]?0\.0\.0\.0:(5432|6379|3306)\b")
+_PRIVILEGED_RE = re.compile(r"^\s*privileged\s*:\s*true\b", re.IGNORECASE)
+_DOCKER_SOCK_RE = re.compile(r"/var/run/docker\.sock")
+_SHELL_EXEC_RE = re.compile(r'(?i)(executor\s*=\s*"shell"|executor\s*:\s*shell\b)')
+
+
+@dataclass(frozen=True)
+class HardeningFinding:
+    """Normalized internal finding emitted prior to SARIF 2.1.0 serialization."""
+
+    rule_id: str
+    severity: str
+    uri: str
+    start_line: int
+    message: str
+
+
+def normalize_severity(raw: str) -> str:
+    """Normalize severity to the 4-level QA-11X profile (CRITICAL|HIGH|MEDIUM|LOW, INFO->LOW)."""
+    upper = raw.strip().upper()
+    if upper == "INFO":
+        return "LOW"
+    if upper in SEVERITY_TO_LEVEL:
+        return upper
+    return "MEDIUM"
+
+
+def redact_sec06_text(text: str) -> str:
+    """Redact potential secret material from diagnostic messages (SEC-06)."""
+    redacted = text
+    for pat in _SECRET_PATTERNS:
+        redacted = pat.sub("[REDACTED_SEC06]", redacted)
+    return redacted
+
+
+def _strip_sec06_dict(mapping: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, val in mapping.items():
+        if key not in FORBIDDEN_SEC06_KEYS:
+            out[key] = strip_sec06_keys(val)
+    return out
+
+
+def strip_sec06_keys(payload: Any) -> Any:
+    """Recursively remove forbidden SEC-06 source-code keys from SARIF structures."""
+    if isinstance(payload, dict):
+        return _strip_sec06_dict(payload)
+    if isinstance(payload, list):
+        return [strip_sec06_keys(item) for item in payload]
+    return payload
+
+
+def primary_location_line_hash(rule_id: str, uri: str, start_line: int) -> str:
+    """Compute canonical QA-11X R6 partialFingerprints.primaryLocationLineHash."""
+    token = f"{rule_id}|{uri}|{start_line}".encode()
+    return hashlib.sha256(token).hexdigest()
+
+
+def _is_env_secret_file(uri: str) -> bool:
+    name = uri.rsplit("/", 1)[-1]
+    return name == ".env" or (
+        name.startswith(".env.") and not name.endswith(".example")
+    )
+
+
+def _update_socket_proxy_scope(line: str, in_proxy: bool) -> bool:
+    stripped = line.strip()
+    if stripped.startswith("docker-socket-proxy:"):
+        return True
+    if line.startswith("  ") and not line.startswith("    ") and stripped.endswith(":"):
+        return False
+    return in_proxy
+
+
+def scan_file_lines(uri: str, text: str) -> list[HardeningFinding]:
+    """Scan a single infrastructure file for ops-11x constitutional violations."""
+    findings: list[HardeningFinding] = []
+    if _is_env_secret_file(uri):
+        findings.append(
+            HardeningFinding(
+                rule_id="OPS-SEC-001",
+                severity="CRITICAL",
+                uri=uri,
+                start_line=1,
+                message="Cleartext .env secret file forbidden by OPS-ZERO-CLEARTEXT-SECRETS-01.",
+            )
+        )
+    in_socket_proxy = False
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        in_socket_proxy = _update_socket_proxy_scope(line, in_socket_proxy)
+        findings.extend(_scan_single_line(uri, lineno, line, in_socket_proxy))
+    return findings
+
+
+def _scan_single_line(
+    uri: str, lineno: int, line: str, in_socket_proxy: bool = False
+) -> list[HardeningFinding]:
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#") or "ENC[AES256_GCM," in stripped:
+        return []
+    hits = _check_secret_and_image(uri, lineno, line)
+    hits.extend(_check_runtime_and_ci(uri, lineno, line, in_socket_proxy))
+    return hits
+
+
+def _is_unpinned_image(img: str) -> bool:
+    if ":latest" in img:
+        return True
+    return "@sha256:" not in img and "${" not in img
+
+
+def _check_secret_and_image(uri: str, lineno: int, line: str) -> list[HardeningFinding]:
+    hits: list[HardeningFinding] = []
+    if any(pat.search(line) for pat in _SECRET_PATTERNS):
+        hits.append(
+            HardeningFinding(
+                "OPS-SEC-001",
+                "CRITICAL",
+                uri,
+                lineno,
+                "Cleartext credential or private key detected.",
+            )
+        )
+    match = _LATEST_IMG_RE.search(line)
+    if match and _is_unpinned_image(match.group(1)):
+        hits.append(
+            HardeningFinding(
+                "OPS-IMG-001",
+                "HIGH",
+                uri,
+                lineno,
+                "Unpinned or :latest container image detected.",
+            )
+        )
+    return hits
+
+
+_LINE_RULES: tuple[tuple[re.Pattern[str], str, str, str], ...] = (
+    (
+        _DB_EXPOSURE_RE,
+        "OPS-EXP-001",
+        "CRITICAL",
+        "Datastore bound to 0.0.0.0 violates OPS-ZERO-EXPOSURE-01.",
+    ),
+    (
+        _PRIVILEGED_RE,
+        "OPS-CNT-001",
+        "HIGH",
+        "Privileged container mode forbidden by OPS-RULE-ZERO.",
+    ),
+    (
+        _SHELL_EXEC_RE,
+        "OPS-CI-001",
+        "CRITICAL",
+        "Insecure GitLab shell executor forbidden; use Docker executor.",
+    ),
+)
+
+
+def _is_disallowed_docker_sock(line: str, in_socket_proxy: bool) -> bool:
+    if not _DOCKER_SOCK_RE.search(line) or "unix://" in line:
+        return False
+    return not (in_socket_proxy and ":ro" in line)
+
+
+def _check_runtime_and_ci(
+    uri: str, lineno: int, line: str, in_socket_proxy: bool = False
+) -> list[HardeningFinding]:
+    hits: list[HardeningFinding] = []
+    for pattern, rule_id, severity, msg in _LINE_RULES:
+        if pattern.search(line):
+            hits.append(HardeningFinding(rule_id, severity, uri, lineno, msg))
+    if _is_disallowed_docker_sock(line, in_socket_proxy):
+        hits.append(
+            HardeningFinding(
+                "OPS-SOC-001",
+                "CRITICAL",
+                uri,
+                lineno,
+                "Direct /var/run/docker.sock mount violates OPS-RULE-ZERO.",
+            )
+        )
+    return hits

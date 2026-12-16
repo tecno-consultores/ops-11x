@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ops-11x.tecnoconsultores.net/schemas/ops-deploy-verdict.schema.json",
+  "title": "ops-11x Deployment Gate Verdict (v1.0.0)",
+  "description": "Immutable machine-verifiable deployment gate attestation produced by ops-11x evaluate_deploy_gate (OPS-DEPLOY-GATE-01, OPS-BACKUP-BEFORE-MUTATE-01).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "verdict",
+    "target_app",
+    "environment",
+    "provider",
+    "stateful",
+    "image_digest",
+    "rollback_digest",
+    "checks",
+    "blockers",
+    "generated_at_utc"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0",
+      "description": "SemVer schema version aligned with qa-11x-ecosystem/CONTRACTS.md."
+    },
+    "verdict": {
+      "type": "string",
+      "enum": ["GO", "NO_GO"]
+    },
+    "target_app": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "environment": {
+      "type": "string",
+      "enum": ["development", "staging", "production", "lab"]
+    },
+    "provider": {
+      "type": "string",
+      "enum": ["ssh_existing", "proxmox", "aws", "azure"]
+    },
+    "stateful": {
+      "type": "boolean"
+    },
+    "image_digest": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "rollback_digest": {
+      "type": ["string", "null"],
+      "pattern": "^sha256:[a-f0-9]{64}$",
+      "description": "Retained N-1 @sha256 digest required when stateful=true for < 15s rollback."
+    },
+    "qa11x_attestation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required", "status"],
+      "properties": {
+        "required": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PASSED", "FAILED", "SKIPPED_STANDALONE"]
+        },
+        "manifest_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "fleet_lock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evaluated", "status"],
+      "properties": {
+        "evaluated": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PASSED", "FAILED", "SKIPPED"]
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status", "detail"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": ["PASSED", "FAILED", "SKIPPED"]
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "generated_at_utc": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 40,
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+    }
+  }
+}

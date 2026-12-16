@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: MIT
+# Intentional negative fixture for REQ-023 fail-closed CI runner audit
+runner:
+  executor: shell

@@ -9,6 +9,10 @@
 .agents/artifacts/
 .agents/tmp/
 .agents/mcp_config.json
+!tests/lab/**/.agents/
+!tests/lab/**/.agents/**
+!tests/lab/**/dist/
+!tests/lab/**/dist/**
 graphify-out/
 *.11x-backup
 *.11x-incoming
@@ -43,7 +47,8 @@ htmlcov/
 
 # Node / TypeScript (mcp-server/)
 node_modules/
-dist/
+/dist/
+/mcp-server/dist/
 coverage/
 *.tsbuildinfo
 npm-debug.log*
@@ -62,3 +67,39 @@ packaging/deb/build/
 Thumbs.db
 *.swp
 *.swo
+# --- Añadido por QA 11X Blueprints ---
+venv/
+env/
+.env_venv/
+*.so
+.Python
+/build/
+.installed.cfg
+*.egg
+*.whl
+*.tar.gz
+.tox/
+coverage.xml
+.mutmut-cache/
+mutants/
+k6-summary.json
+.benchmarks/
+.hypothesis/
+.schemathesis/
+.deepeval/
+.promptfoo/
+.trivycache/
+trivy-results*
+junit.xml
+/reports/
+/target/
+sbom*.cdx.json
+cbom*.cdx.json
+release-readiness.*
+qa-11x-last-failure.json
+prometheus_data/
+.cache/
+.uv/
+.vscode/
+.idea/
+pacts/

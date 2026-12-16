@@ -42,10 +42,12 @@ Planificado para el Milestone 1 (`v0.1.0`), `tests/lab/` valida cada invariante 
 
 ---
 
-## 4. Verificación en Fase 0
+## 4. Comandos Ejecutables Regla Cero (`Makefile`)
 
-Durante la Fase 0 (gobernanza, documentación bilingüe, modelo CALM y spec EARS `DRAFT` — cero código de producción):
-- Validar el modelo FINOS CALM mediante MCP `validate_calm_architecture`.
-- Auditar higiene de gobernanza mediante MCP `reconcile_agents_governance`.
-- Auditar reglas estáticas de seguridad y compuertas documentales mediante MCP `audit_security_stig_owasp` y `certify_11x_gate`.
-- Los objetivos ejecutables de `Makefile` / `docker-compose.qa.yml` se activarán en la Ola 1 del Milestone 1 inmediatamente después de promover `v010-secure-deploy-and-bootstrap.spec.md` de `DRAFT` a `APPROVED`.
+Todos los objetivos se ejecutan serializados dentro de contenedores Docker Linux efímeros non-root (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--network none` / `internal: true`):
+- `make qa-lint` — Escaneo de secretos, Ruff check/format, `mypy --strict`, Radon Grado A (`CC <= 5`, `MI >= A`), Bandit, validación de llaves JSON duplicadas, `tsc --noEmit`, ShellCheck (`-x`) y `shfmt -i 2 -ci -d`.
+- `make qa-unit` — Pytest (`>= 95%` cobertura de ramas en `engine/`), suite TypeScript MCP SDK `InMemoryTransport` (`>= 95%` cobertura de líneas/funciones en `mcp-server/src/`) y BATS (`tests/bats/`).
+- `make qa-deb` — Compilación reproducible offline de los `.deb` y verificación SHA-256 en Ubuntu `24.04` y Debian `12` (`SOURCE_DATE_EPOCH`).
+- `make qa-lab` — Laboratorio offline trimodal (`Virgin`/`Nominal`/`Degraded`) + dogfooding `qa-11x-hub` sobre red Docker `--internal` (`0` mutaciones vivas).
+- `make qa-spec` — `verify_roadmap_consistency.py` y `verify_spec_conformance.py` (`REQ-001`..`REQ-024`).
+- `make qa-ci` / `make qa-all` / `make certify` — Paridad completa de CI y compuerta de certificación QA-11X.

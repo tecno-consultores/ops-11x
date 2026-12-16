@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+# REQ-024: Hardened qa-11x-hub production Compose fixture (zero 0.0.0.0 DB binds, @sha256 pinned)
+services:
+  qa-11x-hub:
+    image: "registry.tecnoconsultores.internal/tecno-consultores/qa-11x-hub@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    user: "1001:1001"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    networks: ["ops11x_edge", "ops11x_data_internal"]
+  postgres17:
+    image: "postgres@sha256:d3244e8ce3f165ee3c93d9c4a4b1d0fe48b3a89e2287b717fdcbbde92d405065"
+    user: "999:999"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    networks: ["ops11x_data_internal"]
+  keydb:
+    image: "eqalpha/keydb@sha256:6537505c42355ca1f571276bddf83f5b750f760f07b2a185a676481791e388ac"
+    user: "999:999"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    networks: ["ops11x_data_internal"]
+networks:
+  ops11x_edge:
+    driver: bridge
+  ops11x_data_internal:
+    driver: bridge
+    internal: true

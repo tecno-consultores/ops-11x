@@ -1,0 +1,19 @@
+{
+  "unique-id": "qa-11x-hub-dogfood",
+  "name": "qa-11x-hub Dogfood Deployment Architecture",
+  "nodes": [
+    { "unique-id": "hub-app", "node-type": "service", "name": "qa-11x-hub" },
+    { "unique-id": "hub-db", "node-type": "database", "name": "PostgreSQL 17" }
+  ],
+  "relationships": [
+    {
+      "unique-id": "rel-hub-db",
+      "relationship-type": {
+        "connects": {
+          "source": { "node": "hub-app" },
+          "destination": { "node": "hub-db" }
+        }
+      }
+    }
+  ]
+}

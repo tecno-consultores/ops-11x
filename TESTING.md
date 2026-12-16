@@ -42,10 +42,12 @@ Planned for Milestone 1 (`v0.1.0`), `tests/lab/` validates every security invari
 
 ---
 
-## 4. Phase 0 Verification Commands
+## 4. Executable Rule Zero QA Commands (`Makefile`)
 
-During Phase 0 (governance, bilingual docs, CALM model, and EARS `DRAFT` spec — zero production code):
-- Validate FINOS CALM model via MCP `validate_calm_architecture`.
-- Audit governance hygiene via MCP `reconcile_agents_governance`.
-- Audit static security rules and documentation gates via MCP `audit_security_stig_owasp` and `certify_11x_gate`.
-- Executable `Makefile` / `docker-compose.qa.yml` targets will be activated in Milestone 1 Wave 1 right after `v010-secure-deploy-and-bootstrap.spec.md` transitions from `DRAFT` to `APPROVED`.
+All validation targets run serialized inside non-root ephemeral Docker containers (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--network none` / `internal: true`):
+- `make qa-lint` — Secret scan, Ruff check/format, `mypy --strict`, Radon Grade A (`CC <= 5`, `MI >= A`), Bandit, JSON duplicate-key check, `tsc --noEmit`, ShellCheck (`-x`), and `shfmt -i 2 -ci -d`.
+- `make qa-unit` — Pytest (`>= 95%` branch coverage on `engine/`), TypeScript MCP SDK `InMemoryTransport` suite (`>= 95%` line/function coverage on `mcp-server/src/`), and BATS (`tests/bats/`).
+- `make qa-deb` — Reproducible offline `.deb` build & SHA-256 verification across Ubuntu `24.04` and Debian `12` (`SOURCE_DATE_EPOCH`).
+- `make qa-lab` — Offline trimodal lab (`Virgin`/`Nominal`/`Degraded`) + `qa-11x-hub` dogfooding over a Docker `--internal` network (`0` live mutations).
+- `make qa-spec` — `verify_roadmap_consistency.py` and `verify_spec_conformance.py` (`REQ-001`..`REQ-024`).
+- `make qa-ci` / `make qa-all` / `make certify` — Full CI parity and QA-11X certification gate.

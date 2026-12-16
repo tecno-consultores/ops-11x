@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-013: Managed GitLab Container Registry (TLS + tag expiration retention + weekly GC)
+---
+- name: Configure GitLab Container Registry TLS and retention defaults
+  ansible.builtin.blockinfile:
+    path: /etc/gitlab/gitlab.rb
+    marker: "# {mark} OPS-11X MANAGED GITLAB REGISTRY"
+    block: |
+      registry_external_url "https://{{ ops11x_registry_host }}"
+      gitlab_rails['registry_enabled'] = true
+      registry_nginx['redirect_http_to_https'] = true
+      gitlab_rails['container_expiration_policies_enable_historic_entries'] = true
+      gitlab_rails['registry_cleanup_keep_n'] = {{ ops11x_registry_keep_n | default(10) }}
+      gitlab_rails['registry_cleanup_older_than'] = "{{ ops11x_registry_older_than | default('30d') }}"
+  notify: Reconfigure gitlab
+
+- name: Schedule weekly GitLab Container Registry Garbage Collection
+  ansible.builtin.template:
+    src: registry-gc.cron.j2
+    dest: /etc/cron.d/ops-11x-gitlab-registry-gc
+    owner: root
+    group: root
+    mode: "0644"

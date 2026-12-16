@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: MIT
+# REQ-024: Dogfooding topology for qa-11x-hub over ssh_existing (operator-executed, 0 live agent mutation)
+schema_version: "1.0"
+client: "tecno-consultores"
+environment: "production"
+provider: "ssh_existing"
+topology_mode: "separated"
+deploy_trigger:
+  mode: "semaphore_api"
+  protected_branch: "main"
+  require_manual_gate: true
+artifact_delivery:
+  profile: "gitlab_registry"
+  require_qa11x_verdict: true
+  registry_host: "registry.tecnoconsultores.internal"
+proxy:
+  engine: "traefik"
+  tls_mode: "corporate_ca"
+  traefik_provider_mode: "socket_proxy_ro"
+  oshp_headers: true
+backup:
+  engine: "restic"
+  target: "sftp://backup-nas.internal/backups/qa-11x-hub"
+  verify_restore_cron: "0 4 * * 0"
+  logical_dump: "pg_dump"
+  sops_encrypted: true
+nodes:
+  - name: "ops-ctrl-01"
+    address: "10.30.10.10"
+    ssh_user: "ops-deploy"
+    ssh_port: 22
+    roles: ["runner", "semaphore", "gitlab_registry"]
+    spec: { cpu: 4, ram_mb: 8192, disk_gb: 80, vlan: 20 }
+  - name: "hub-prod-01"
+    address: "10.30.20.10"
+    ssh_user: "ops-deploy"
+    ssh_port: 22
+    stateful: true
+    roles: ["target_host", "traefik", "postgres17", "keydb"]
+    spec: { cpu: 8, ram_mb: 16384, disk_gb: 200, vlan: 30 }

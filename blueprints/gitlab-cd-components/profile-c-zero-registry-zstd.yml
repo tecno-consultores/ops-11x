@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-014: Profile C — Zero-Registry BuildKit cache + docker save | zstd (zero builds on prod host)
+.ops11x_build_profile_c_zstd:
+  stage: build
+  image: "moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+  variables:
+    DOCKER_BUILDKIT: "1"
+    OPS11X_ARTIFACT_PROFILE: "zero_registry_zstd"
+  script:
+    - |
+      set -euo pipefail
+      mkdir -p dist-oci
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context=. \
+        --local dockerfile=. \
+        --export-cache type=local,dest=.buildkit-cache,mode=max \
+        --import-cache type=local,src=.buildkit-cache \
+        --output type=docker,name="${OPS11X_APP_SLUG}:${CI_COMMIT_SHORT_SHA}",dest=dist-oci/image.tar \
+        --metadata-file dist-oci/build-metadata.json
+      zstd -T0 -9 --rm dist-oci/image.tar -o "dist-oci/${OPS11X_APP_SLUG}-${CI_COMMIT_SHORT_SHA}.tar.zst"
+      digest="sha256:$(sha256sum "dist-oci/${OPS11X_APP_SLUG}-${CI_COMMIT_SHORT_SHA}.tar.zst" | awk '{print $1}')"
+      printf 'OPS11X_IMAGE_DIGEST=%s\n' "${digest}" > ops11x-artifact.env
+  cache:
+    key: "buildkit-${CI_PROJECT_ID}"
+    paths:
+      - .buildkit-cache/
+  artifacts:
+    paths:
+      - dist-oci/*.tar.zst
+    reports:
+      dotenv: ops11x-artifact.env
+    expire_in: 3 days

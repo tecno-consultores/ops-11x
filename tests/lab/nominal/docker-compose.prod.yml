@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+services:
+  app:
+    image: "registry.internal/lab-nominal/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    user: "1001:1001"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+  postgres17:
+    image: "postgres@sha256:d3244e8ce3f165ee3c93d9c4a4b1d0fe48b3a89e2287b717fdcbbde92d405065"
+    user: "999:999"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    networks: ["ops11x_data_internal"]
+networks:
+  ops11x_data_internal:
+    internal: true

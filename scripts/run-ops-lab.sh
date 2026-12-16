@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-023 & REQ-024: Host-orchestrated offline trimodal lab + qa-11x-hub dogfooding.
+# Enforces QA_MAX_CONCURRENT_CONTAINERS=1, internal: true Docker network, non-root, 0 docker.sock.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+readonly REPO_ROOT
+readonly QA_PYTHON_IMAGE="${QA_PYTHON_IMAGE:-sinfallas/base-python-uv@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653}"
+export QA_MAX_CONCURRENT_CONTAINERS=1
+export COMPOSE_PARALLEL_LIMIT=1
+
+LAB_NET="ops11x-lab-internal-$$"
+
+cleanup() {
+  docker network rm "${LAB_NET}" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT INT TERM
+
+main() {
+  docker network create --driver bridge --internal "${LAB_NET}" >/dev/null
+
+  docker run --rm -i --restart=no --init \
+    --name "ops11x-lab-runner-$$" \
+    --cpus=2 --memory=2g --pids-limit=256 \
+    --cap-drop=ALL --security-opt=no-new-privileges:true \
+    --network "${LAB_NET}" \
+    -u "$(id -u):$(id -g)" \
+    -e HOME=/tmp \
+    -e PYTHONDONTWRITEBYTECODE=1 \
+    -e PYTHONPATH=/app \
+    -e QA_OFFLINE=1 \
+    -v "${REPO_ROOT}:/app:ro" \
+    -w /app \
+    "${QA_PYTHON_IMAGE}" \
+    python3 - <<'PY'
+import json
+import shutil
+import tempfile
+from pathlib import Path
+
+from engine.audit_hardening import audit_workspace
+from engine.deploy_gate import DeployGateRequest, evaluate_deploy_gate
+from engine.inspect_topology import inspect_workspace_topology
+from engine.runbook_gen import RunbookBlockedError, generate_release_runbook
+
+LAB = Path("/app/tests/lab")
+DIGEST_VIRGIN = "sha256:9999999999999999999999999999999999999999999999999999999999999999"
+DIGEST_NOMINAL = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+DIGEST_PREV = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+DIGEST_HUB = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+# 1. Virgin (REQ-023)
+virgin_dir = LAB / "virgin"
+v_info = inspect_workspace_topology(virgin_dir)
+assert v_info["provider"] == "ssh_existing" and v_info["require_qa11x_verdict"] is False
+v_sarif = audit_workspace(virgin_dir)
+assert v_sarif["runs"][0]["results"] == []
+v_gate = evaluate_deploy_gate(
+    DeployGateRequest(
+        topology_path=virgin_dir / "client-topology.yaml",
+        target_app="virgin-web",
+        image_digest=DIGEST_VIRGIN,
+        rollback_digest=None,
+    )
+)
+assert v_gate["verdict"] == "GO"
+v_rb = generate_release_runbook(virgin_dir / "client-topology.yaml", v_gate)
+assert v_rb["metadata"]["live_mutations_executed"] == 0
+
+# 2. Nominal (REQ-023)
+nom_dir = LAB / "nominal"
+n_info = inspect_workspace_topology(nom_dir)
+assert n_info["sops_configured"] is True and n_info["stateful"] is True
+n_sarif = audit_workspace(nom_dir)
+assert n_sarif["runs"][0]["results"] == []
+n_gate = evaluate_deploy_gate(
+    DeployGateRequest(
+        topology_path=nom_dir / "client-topology.yaml",
+        target_app="nominal-app",
+        image_digest=DIGEST_NOMINAL,
+        rollback_digest=DIGEST_PREV,
+        attestation_path=nom_dir / ".agents/artifacts/pr_verdict_attestation.json",
+        fleet_lock_path=nom_dir / "dist/fleet.lock.json",
+        backup_verified=True,
+    )
+)
+assert n_gate["verdict"] == "GO"
+n_rb = generate_release_runbook(nom_dir / "client-topology.yaml", n_gate)
+assert DIGEST_PREV in n_rb["markdown"]
+
+# 3. Degraded fail-closed (REQ-023)
+with tempfile.TemporaryDirectory(prefix="ops11x-degraded-") as tmp:
+    deg = Path(tmp) / "degraded"
+    shutil.copytree(LAB / "degraded", deg)
+    (deg / ".env").write_text("API_KEY=fake-lab-degraded-secret-0001\n", encoding="utf-8")
+    d_sarif = audit_workspace(deg)
+    rule_ids = {r["ruleId"] for r in d_sarif["runs"][0]["results"]}
+    expected = {
+        "OPS-SEC-001",
+        "OPS-IMG-001",
+        "OPS-EXP-001",
+        "OPS-CNT-001",
+        "OPS-CNT-002",
+        "OPS-SOC-001",
+        "OPS-CI-001",
+    }
+    assert expected.issubset(rule_ids), f"Missing rules: {expected - rule_ids}"
+    assert "fake-lab-degraded-secret-0001" not in json.dumps(d_sarif)
+    d_gate = evaluate_deploy_gate(
+        DeployGateRequest(
+            topology_path=deg / "client-topology.yaml",
+            target_app="degraded-app",
+            image_digest=DIGEST_NOMINAL,
+            rollback_digest=None,
+            attestation_path=deg / "pr_verdict_attestation.rejected.json",
+            backup_verified=False,
+        )
+    )
+    assert d_gate["verdict"] == "NO_GO" and len(d_gate["blockers"]) >= 3
+    try:
+        generate_release_runbook(deg / "client-topology.yaml", d_gate)
+        raise AssertionError("Expected RunbookBlockedError on NO_GO")
+    except RunbookBlockedError:
+        pass
+
+# 4. Dogfooding qa-11x-hub (REQ-024)
+hub_dir = LAB / "dogfood-qa-11x-hub"
+h_info = inspect_workspace_topology(hub_dir)
+assert h_info["provider"] == "ssh_existing" and h_info["require_qa11x_verdict"] is True
+assert h_info["qa11x_contracts"]["calm_models"] == ["architecture/qa-11x-hub.calm.json"]
+h_sarif = audit_workspace(hub_dir)
+blocking = [r for r in h_sarif["runs"][0]["results"] if r["level"] in ("error", "warning")]
+assert blocking == [], f"Unexpected hub findings: {blocking}"
+h_gate = evaluate_deploy_gate(
+    DeployGateRequest(
+        topology_path=hub_dir / "client-topology.yaml",
+        target_app="qa-11x-hub",
+        image_digest=DIGEST_HUB,
+        rollback_digest=DIGEST_PREV,
+        attestation_path=hub_dir / ".agents/artifacts/pr_verdict_attestation.json",
+        fleet_lock_path=hub_dir / "dist/fleet.lock.json",
+        backup_verified=True,
+    )
+)
+assert h_gate["verdict"] == "GO"
+h_rb = generate_release_runbook(hub_dir / "client-topology.yaml", h_gate)
+assert h_rb["metadata"]["live_mutations_executed"] == 0
+assert DIGEST_PREV in h_rb["metadata"]["rollback_command"]
+
+print("✅ Trimodal offline lab (Virgin/Nominal/Degraded) + qa-11x-hub dogfooding PASSED (0 live mutations)")
+PY
+}
+
+main "$@"

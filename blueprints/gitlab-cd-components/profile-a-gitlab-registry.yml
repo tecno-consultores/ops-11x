@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-014: Profile A — GitLab Container Registry immutable @sha256 build (Docker executor, zero shell executor)
+.ops11x_build_profile_a_registry:
+  stage: build
+  image: "moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+  variables:
+    DOCKER_BUILDKIT: "1"
+    OPS11X_ARTIFACT_PROFILE: "gitlab_registry"
+  script:
+    - |
+      set -euo pipefail
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context=. \
+        --local dockerfile=. \
+        --export-cache type=registry,ref="${CI_REGISTRY_IMAGE}:buildcache",mode=max \
+        --import-cache type=registry,ref="${CI_REGISTRY_IMAGE}:buildcache" \
+        --output type=image,name="${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHORT_SHA}",push=true \
+        --metadata-file build-metadata.json
+      digest="$(sed -nE 's/.*"containerimage\.digest"[[:space:]]*:[[:space:]]*"(sha256:[a-f0-9]{64})".*/\1/p' build-metadata.json | head -n 1)"
+      test -n "${digest}"
+      printf 'OPS11X_IMAGE_DIGEST=%s\n' "${digest}" > ops11x-artifact.env
+  artifacts:
+    reports:
+      dotenv: ops11x-artifact.env
+    expire_in: 7 days

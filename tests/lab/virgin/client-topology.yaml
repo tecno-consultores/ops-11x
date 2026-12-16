@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+# REQ-023: Virgin standalone stateless topology (require_qa11x_verdict=false)
+schema_version: "1.0"
+client: "lab-virgin"
+environment: "lab"
+provider: "ssh_existing"
+deploy_trigger:
+  mode: "ssh_forced_command"
+  require_manual_gate: true
+artifact_delivery:
+  profile: "zero_registry_zstd"
+  require_qa11x_verdict: false
+proxy:
+  engine: "nginx"
+  tls_mode: "internal"
+  oshp_headers: true
+backup:
+  engine: "restic"
+  target: "sftp://backup.internal/lab-virgin"
+  verify_restore_cron: "0 4 * * 0"
+  logical_dump: "none"
+nodes:
+  - name: "virgin-01"
+    address: "10.99.0.10"
+    roles: ["target_host", "nginx"]

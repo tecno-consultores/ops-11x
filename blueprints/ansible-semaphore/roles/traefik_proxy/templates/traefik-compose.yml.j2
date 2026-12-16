@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: MIT
+# REQ-011: Hardened Traefik stack (socket_proxy_ro OR file_provider; zero direct socket in Traefik)
+services:
+{% if (ops11x_traefik_provider_mode | default('socket_proxy_ro')) == 'socket_proxy_ro' %}
+  docker-socket-proxy:
+    image: "tecnativa/docker-socket-proxy@sha256:0000000000000000000000000000000000000000000000000000000000000001"
+    read_only: true
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CONTAINERS: "1"
+      POST: "0"
+      EXEC: "0"
+      AUTH: "0"
+      SECRETS: "0"
+      BUILD: "0"
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+    networks:
+      - ops11x_socket_proxy_internal
+{% endif %}
+
+  traefik:
+    image: "traefik@sha256:0000000000000000000000000000000000000000000000000000000000000002"
+    user: "65532:65532"
+    read_only: true
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - "--api.dashboard=false"
+      - "--entrypoints.websecure.address=:8443"
+      - "--entrypoints.metrics.address=:8082"
+      - "--metrics.prometheus=true"
+      - "--metrics.prometheus.entryPoint=metrics"
+      - "--providers.file.directory=/etc/ops-11x/routes.d"
+      - "--providers.file.watch=true"
+{% if (ops11x_tls_mode | default('corporate_ca')) == 'letsencrypt' %}
+      - "--certificatesresolvers.le.acme.tlschallenge=true"
+      - "--certificatesresolvers.le.acme.email={{ ops11x_acme_email | default('ops@internal.invalid') }}"
+      - "--certificatesresolvers.le.acme.storage=/etc/ops-11x/certs/acme.json"
+{% endif %}
+{% if (ops11x_traefik_provider_mode | default('socket_proxy_ro')) == 'socket_proxy_ro' %}
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.endpoint=tcp://docker-socket-proxy:2375"
+{% endif %}
+    ports:
+      - "443:8443"
+      - "127.0.0.1:8082:8082"
+    volumes:
+      - "/etc/ops-11x/routes.d:/etc/ops-11x/routes.d:ro"
+      - "/etc/ops-11x/certs:/etc/ops-11x/certs:ro"
+    networks:
+      - ops11x_edge
+{% if (ops11x_traefik_provider_mode | default('socket_proxy_ro')) == 'socket_proxy_ro' %}
+      - ops11x_socket_proxy_internal
+{% endif %}
+
+networks:
+  ops11x_edge:
+    driver: bridge
+{% if (ops11x_traefik_provider_mode | default('socket_proxy_ro')) == 'socket_proxy_ro' %}
+  ops11x_socket_proxy_internal:
+    driver: bridge
+    internal: true
+{% endif %}

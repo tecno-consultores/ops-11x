@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-016: Opt-in QA-11X Attestation Gate (fail-closed when REQUIRE_QA11X_VERDICT=true)
+.ops11x_qa_verdict_gate:
+  stage: verify
+  image: "sinfallas/base-python-uv@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653"
+  variables:
+    REQUIRE_QA11X_VERDICT: "false"
+    QA11X_ATTESTATION_PATH: ".agents/artifacts/pr_verdict_attestation.json"
+  script:
+    - |
+      python3 - <<'PY'
+      import json
+      import os
+      import pathlib
+      import re
+      import sys
+
+      req = os.environ.get("REQUIRE_QA11X_VERDICT", "false").lower() == "true"
+      if not req:
+          print("ops-11x standalone mode: REQUIRE_QA11X_VERDICT=false (skipping QA-11X check)")
+          sys.exit(0)
+
+      path = pathlib.Path(os.environ["QA11X_ATTESTATION_PATH"])
+      if not path.is_file():
+          print(f"BLOCKED: missing QA-11X attestation at {path}", file=sys.stderr)
+          sys.exit(1)
+
+      try:
+          data = json.loads(path.read_text(encoding="utf-8"))
+      except Exception as exc:
+          print(f"BLOCKED: malformed QA-11X attestation JSON: {exc}", file=sys.stderr)
+          sys.exit(1)
+
+      if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data.get("schema_version") != 1:
+          print("BLOCKED: schema_version must equal integer 1", file=sys.stderr)
+          sys.exit(1)
+
+      manifest = data.get("manifest_sha256")
+      if manifest is not None and not (isinstance(manifest, str) and re.fullmatch(r"[0-9a-f]{64}", manifest)):
+          print("BLOCKED: manifest_sha256 must be 64-hex string or null (R1)", file=sys.stderr)
+          sys.exit(1)
+
+      verdict = data.get("verdict")
+      allowed_verdicts = {"APTO PARA MERGE", "CERTIFIED_CLEAN"}
+      if verdict not in allowed_verdicts:
+          print(f"BLOCKED: QA-11X verdict is {verdict!r}", file=sys.stderr)
+          sys.exit(1)
+
+      if data.get("blocking_reasons"):
+          print("BLOCKED: QA-11X attestation contains blocking_reasons", file=sys.stderr)
+          sys.exit(1)
+
+      breaker = data.get("breaker_health")
+      if isinstance(breaker, dict) and breaker.get("blocked") is True:
+          print("BLOCKED: QA-11X circuit breaker is blocked", file=sys.stderr)
+          sys.exit(1)
+
+      gate = data.get("release_gate")
+      if isinstance(gate, dict) and gate.get("decision") == "NO_GO":
+          print("BLOCKED: QA-11X release_gate decision is NO_GO", file=sys.stderr)
+          sys.exit(1)
+
+      print("PASSED: QA-11X attestation verified")
+      PY

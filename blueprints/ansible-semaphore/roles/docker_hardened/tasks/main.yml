@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-010: Hardened Docker daemon & internal datastore isolation (OPS-ZERO-EXPOSURE-01)
+---
+- name: Ensure /etc/docker directory exists
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Deploy hardened Docker daemon configuration (no TCP exposure)
+  ansible.builtin.template:
+    src: daemon.json.j2
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart docker
+
+- name: Create isolated internal network for stateful datastores
+  community.docker.docker_network:
+    name: ops11x_data_internal
+    driver: bridge
+    internal: true
+    state: present

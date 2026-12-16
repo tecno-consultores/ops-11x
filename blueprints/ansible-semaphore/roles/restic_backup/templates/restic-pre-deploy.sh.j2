@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# REQ-012: Pre-deploy consistent logical dump (pg_dump/mysqldump) + encrypted Restic snapshot
+# Secrets are injected exclusively at runtime via SOPS+age / Semaphore Vault (mode 0600); never logged.
+set -euo pipefail
+
+readonly RESTIC_REPOSITORY="{{ ops11x_restic_target }}"
+readonly RESTIC_PASSWORD_FILE="${OPS11X_RESTIC_PASSWORD_FILE:-/run/ops-11x/restic.pass}"
+readonly LOGICAL_DUMP_ENGINE="{{ ops11x_logical_dump | default('pg_dump') }}"
+readonly DB_CONTAINER="{{ ops11x_db_container | default('ops11x-postgres') }}"
+readonly DB_NAME="{{ ops11x_db_name | default('appdb') }}"
+readonly DB_USER="{{ ops11x_db_user | default('appuser') }}"
+readonly DUMP_DIR="/tmp/ops11x-dump-$$"
+
+export RESTIC_REPOSITORY RESTIC_PASSWORD_FILE
+
+cleanup() {
+  rm -rf "${DUMP_DIR}"
+}
+trap cleanup EXIT
+
+if [ ! -f "${RESTIC_PASSWORD_FILE}" ]; then
+  printf 'ERROR: missing runtime SOPS/Vault Restic password file\n' >&2
+  exit 1
+fi
+
+mkdir -p "${DUMP_DIR}"
+chmod 0700 "${DUMP_DIR}"
+
+case "${LOGICAL_DUMP_ENGINE}" in
+  pg_dump)
+    docker exec "${DB_CONTAINER}" pg_dump -U "${DB_USER}" -Fc "${DB_NAME}" >"${DUMP_DIR}/${DB_NAME}.pgdump"
+    ;;
+  mysqldump)
+    docker exec "${DB_CONTAINER}" mysqldump --single-transaction -u "${DB_USER}" "${DB_NAME}" >"${DUMP_DIR}/${DB_NAME}.sql"
+    ;;
+  none)
+    ;;
+  *)
+    printf 'ERROR: unsupported logical dump engine: %s\n' "${LOGICAL_DUMP_ENGINE}" >&2
+    exit 2
+    ;;
+esac
+
+restic backup "${DUMP_DIR}" --tag "ops-11x" --tag "pre-deploy"
+restic forget --prune --keep-daily 7 --keep-weekly 4 --keep-monthly 6

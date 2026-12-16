@@ -1,0 +1,12 @@
+Package: ops-11x-deploy-gate
+Version: 0.1.0-1
+Section: admin
+Priority: optional
+Architecture: all
+Depends: bash (>= 5.0), openssh-server, coreutils
+Maintainer: Tecno Consultores <soporte@tecnoconsultores.net>
+Homepage: https://github.com/tecno-consultores/ops-11x
+Description: Restricted SSH forced-command deploy gate for ops-11x
+ Provisions the dedicated ops-deploy user and the hardened SSH forced-command
+ wrapper (/usr/local/lib/ops-11x/deploy-gate) accepting strictly
+ deploy|rollback <app> <sha256> commands for allowlisted applications.

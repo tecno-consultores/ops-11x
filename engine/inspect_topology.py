@@ -1,0 +1,175 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+"""REQ-001, REQ-002, REQ-004: Topology loader and read-only workspace contract inspector."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+from engine._topology_schema import (
+    TopologyValidationError,
+    scan_raw_cleartext_secrets,
+    validate_topology_dict,
+)
+from engine._yaml_lite import YamlParseError, parse_structured_text
+
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+_STATEFUL_ROLES = frozenset({"postgres17", "keydb", "mysql"})
+
+__all__ = [
+    "TopologyValidationError",
+    "inspect_workspace_topology",
+    "is_topology_stateful",
+    "load_topology",
+    "main",
+]
+
+
+def load_topology(path: Path) -> dict[str, Any]:
+    """Load and fail-closed validate a client-topology.{yaml,json} file."""
+    if not path.is_file():
+        raise TopologyValidationError(f"Topology file not found: {path}")
+    raw = path.read_text(encoding="utf-8")
+    scan_raw_cleartext_secrets(raw)
+    try:
+        parsed = parse_structured_text(raw)
+    except YamlParseError as exc:
+        raise TopologyValidationError(str(exc)) from exc
+    return validate_topology_dict(parsed)
+
+
+def is_topology_stateful(topology: dict[str, Any]) -> bool:
+    """Return True if any node declares stateful=True or a datastore role."""
+    for node in topology.get("nodes", []):
+        if node.get("stateful") is True:
+            return True
+        if any(role in _STATEFUL_ROLES for role in node.get("roles", [])):
+            return True
+    return False
+
+
+def _find_default_topology(workspace: Path) -> Path:
+    candidates = [
+        workspace / "topology" / "prod.yaml",
+        workspace / "topology" / "prod.json",
+        workspace / "client-topology.yaml",
+        workspace / "client-topology.json",
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    raise TopologyValidationError("No client-topology.{yaml,json} found in workspace")
+
+
+def _is_valid_manifest_sha(manifest: Any) -> bool:
+    if manifest is None:
+        return True
+    return isinstance(manifest, str) and bool(_HEX64_RE.fullmatch(manifest))
+
+
+def _inspect_qa11x_attestation(workspace: Path) -> dict[str, Any]:
+    att_path = workspace / ".agents" / "artifacts" / "pr_verdict_attestation.json"
+    if not att_path.is_file():
+        return {"present": False, "valid_v1": False}
+    try:
+        data = json.loads(att_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {"present": True, "valid_v1": False}
+    is_v1 = type(data.get("schema_version")) is int and data.get("schema_version") == 1
+    valid = is_v1 and _is_valid_manifest_sha(data.get("manifest_sha256"))
+    return {"present": True, "valid_v1": valid, "verdict": data.get("verdict")}
+
+
+def _inspect_fleet_lock(workspace: Path) -> dict[str, Any]:
+    for rel in ("dist/fleet.lock.json", "fleet.lock.json"):
+        lock_path = workspace / rel
+        if lock_path.is_file():
+            try:
+                data = json.loads(lock_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                return {"present": True, "valid_v1_0": False, "path": rel}
+            valid = data.get("schema_version") == "1.0"
+            return {"present": True, "valid_v1_0": valid, "path": rel}
+    return {"present": False, "valid_v1_0": False}
+
+
+def _is_calm_model_file(path: Path) -> bool:
+    return path.is_file() and (
+        path.name == "calm.json" or path.name.endswith(".calm.json")
+    )
+
+
+def _find_calm_models(workspace: Path) -> list[str]:
+    arch_dir = workspace / "architecture"
+    if not arch_dir.is_dir():
+        return []
+    return sorted(
+        str(p.relative_to(workspace))
+        for p in arch_dir.iterdir()
+        if _is_calm_model_file(p)
+    )
+
+
+def inspect_workspace_topology(
+    workspace: Path, topology_path: Path | None = None
+) -> dict[str, Any]:
+    """Inspect topology, roles, SOPS status, and frozen QA-11X contracts (read-only)."""
+    topo_file = (
+        topology_path
+        if topology_path is not None
+        else _find_default_topology(workspace)
+    )
+    topology = load_topology(topo_file)
+    roles = sorted({role for node in topology["nodes"] for role in node["roles"]})
+    sops_present = (workspace / ".sops.yaml").is_file() or any(
+        workspace.rglob("*.sops.yaml")
+    )
+    return {
+        "client": topology["client"],
+        "environment": topology["environment"],
+        "provider": topology["provider"],
+        "artifact_profile": topology["artifact_delivery"]["profile"],
+        "require_qa11x_verdict": topology["artifact_delivery"]["require_qa11x_verdict"],
+        "proxy_engine": topology["proxy"]["engine"],
+        "stateful": is_topology_stateful(topology),
+        "node_count": len(topology["nodes"]),
+        "roles": roles,
+        "sops_configured": sops_present,
+        "qa11x_contracts": {
+            "pr_verdict_attestation": _inspect_qa11x_attestation(workspace),
+            "fleet_lock": _inspect_fleet_lock(workspace),
+            "calm_models": _find_calm_models(workspace),
+        },
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for read-only topology inspection."""
+    parser = argparse.ArgumentParser(
+        description="Inspect ops-11x client topology (read-only)."
+    )
+    parser.add_argument(
+        "--workspace", required=True, help="Target infrastructure workspace path."
+    )
+    parser.add_argument(
+        "--topology", default=None, help="Optional explicit topology file path."
+    )
+    args = parser.parse_args(argv)
+    workspace = Path(args.workspace).resolve()
+    topo_path = Path(args.topology).resolve() if args.topology else None
+    try:
+        report = inspect_workspace_topology(workspace, topo_path)
+    except TopologyValidationError as exc:
+        print(json.dumps({"status": "ERROR", "error": str(exc)}), file=sys.stderr)
+        return 1
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-015: OPS-DEPLOY-GATE-01 — Protected branch + when: manual -> SSH forced-command fallback (ops-11x-deploy-gate)
+.ops11x_deploy_ssh_forced_command:
+  stage: deploy
+  image: "sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d"
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true"'
+      when: manual
+      allow_failure: false
+  script:
+    - |
+      set -euo pipefail
+      if [[ ! "${OPS11X_IMAGE_DIGEST}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+        printf 'BLOCKED: invalid image digest format\n' >&2
+        exit 1
+      fi
+      ssh -i "${OPS11X_DEPLOY_SSH_KEY_FILE}" \
+        -o IdentitiesOnly=yes \
+        -o StrictHostKeyChecking=yes \
+        -o UserKnownHostsFile="${OPS11X_KNOWN_HOSTS_FILE}" \
+        -p "${OPS11X_SSH_PORT:-22}" \
+        "ops-deploy@${OPS11X_TARGET_HOST}" \
+        "deploy ${OPS11X_APP_SLUG} ${OPS11X_IMAGE_DIGEST}"

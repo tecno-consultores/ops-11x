@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ops-11x.tecnoconsultores.net/schemas/client-topology.schema.json",
+  "title": "ops-11x Client Infrastructure Topology (v1.0)",
+  "description": "Declarative infrastructure topology decoupling client data from Ansible/Semaphore roles and OpenTofu providers. Zero cleartext secrets allowed (OPS-ZERO-CLEARTEXT-SECRETS-01).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "client",
+    "environment",
+    "provider",
+    "artifact_delivery",
+    "proxy",
+    "backup",
+    "nodes"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Topology schema version matching the ratified ops-11x blueprint."
+    },
+    "client": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,62}$",
+      "description": "Lowercase client slug identifier."
+    },
+    "environment": {
+      "type": "string",
+      "enum": ["development", "staging", "production", "lab"]
+    },
+    "provider": {
+      "type": "string",
+      "enum": ["ssh_existing", "proxmox", "aws", "azure"],
+      "description": "Infrastructure provider adapter (ssh_existing active in v0.1.0; proxmox/aws/azure reserved for v0.2.0)."
+    },
+    "topology_mode": {
+      "type": "string",
+      "enum": ["separated", "single_host_fallback"],
+      "default": "separated"
+    },
+    "deploy_trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["semaphore_api", "ssh_forced_command"]
+        },
+        "protected_branch": {
+          "type": "string",
+          "minLength": 1,
+          "default": "main"
+        },
+        "require_manual_gate": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "artifact_delivery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile", "require_qa11x_verdict"],
+      "properties": {
+        "profile": {
+          "type": "string",
+          "enum": ["gitlab_registry", "zot", "zero_registry_zstd"],
+          "description": "Image delivery profile (gitlab_registry and zero_registry_zstd active in v0.1.0; zot reserved for v0.2.0)."
+        },
+        "require_qa11x_verdict": {
+          "type": "boolean",
+          "description": "When true, fail closed unless pr_verdict_attestation.json v1 passes."
+        },
+        "registry_host": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "proxy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["engine", "tls_mode"],
+      "properties": {
+        "engine": {
+          "type": "string",
+          "enum": ["traefik", "nginx"]
+        },
+        "tls_mode": {
+          "type": "string",
+          "enum": ["letsencrypt", "corporate_ca", "internal"]
+        },
+        "traefik_provider_mode": {
+          "type": "string",
+          "enum": ["socket_proxy_ro", "file_provider"]
+        },
+        "oshp_headers": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["engine", "target", "verify_restore_cron"],
+      "properties": {
+        "engine": {
+          "type": "string",
+          "const": "restic"
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^(sftp|s3|azure|r2)://[^\\s]+$"
+        },
+        "verify_restore_cron": {
+          "type": "string",
+          "minLength": 9
+        },
+        "logical_dump": {
+          "type": "string",
+          "enum": ["pg_dump", "mysqldump", "none"]
+        },
+        "sops_encrypted": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "roles"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ssh_user": {
+            "type": "string",
+            "pattern": "^[a-z_][a-z0-9_-]{0,31}$"
+          },
+          "ssh_port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "stateful": {
+            "type": "boolean"
+          },
+          "roles": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "runner",
+                "semaphore",
+                "target_host",
+                "traefik",
+                "nginx",
+                "postgres17",
+                "keydb",
+                "mysql",
+                "gitlab_registry",
+                "zot"
+              ]
+            }
+          },
+          "spec": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "cpu": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "ram_mb": {
+                "type": "integer",
+                "minimum": 256
+              },
+              "disk_gb": {
+                "type": "integer",
+                "minimum": 10
+              },
+              "vlan": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4094
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

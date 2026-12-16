@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-011: Hardened Traefik reverse proxy (TLS + OSHP + RO socket-proxy or file provider)
+---
+- name: Create Traefik configuration and per-app route directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - /etc/ops-11x/traefik
+    - /etc/ops-11x/routes.d
+    - /etc/ops-11x/certs
+
+- name: Render OWASP Secure Headers (OSHP) middleware configuration
+  ansible.builtin.template:
+    src: oshp-middlewares.yml.j2
+    dest: /etc/ops-11x/routes.d/00-oshp-middlewares.yml
+    owner: root
+    group: root
+    mode: "0640"
+
+- name: Render hardened Traefik Compose stack (zero direct docker.sock in Traefik)
+  ansible.builtin.template:
+    src: traefik-compose.yml.j2
+    dest: /etc/ops-11x/traefik/docker-compose.yml
+    owner: root
+    group: root
+    mode: "0640"

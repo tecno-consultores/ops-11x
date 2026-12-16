@@ -1,7 +1,7 @@
 # Feature Spec: Milestone 1 (`v0.1.0`) — Secure Deploy Core, Role `.deb` Packaging, Hardening Blueprints, and Base Read-Only MCP
 
 - **Spec-ID:** SPEC-V010-SECURE-DEPLOY
-- **Status:** DRAFT
+- **Status:** APPROVED
 - **Origin:** FORWARD
 - **Scope:** `schemas/`, `packaging/deb/`, `blueprints/ansible-semaphore/`, `blueprints/compose-prod/`, `blueprints/gitlab-cd-components/`, `engine/`, `mcp-server/`, `tests/lab/`, `scripts/`
 - **Updated:** 2026-12-15
@@ -83,27 +83,27 @@ The following capabilities are explicitly excluded from Milestone 1 (`v0.1.0`) a
 
 | REQ-ID | Priority | Status | Implementation | Verification Test | Notes |
 | :--- | :---: | :---: | :--- | :--- | :--- |
-| REQ-001 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-002 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-003 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-004 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-005 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-006 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-007 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-008 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-009 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-010 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-011 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-012 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-013 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-014 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-015 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-016 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-017 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-018 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-019 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-020 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-021 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-022 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-023 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
-| REQ-024 | MUST | PENDING | `TBD` | `TBD` | Pre-implementation baseline |
+| REQ-001 | MUST | PASS | `schemas/client-topology.schema.json:L1` | `tests/engine/test_yaml_and_topology.unit.py:L97` | Schema v1.0 validated |
+| REQ-002 | MUST | PASS | `engine/inspect_topology.py:L32` | `tests/engine/test_yaml_and_topology.unit.py:L107` | Fail-closed v0.2.0/secret guard |
+| REQ-003 | MUST | PASS | `schemas/ops-deploy-verdict.schema.json:L1` | `tests/engine/test_deploy_gate_and_runbook.unit.py:L90` | SemVer 1.0.0 verdict schema |
+| REQ-004 | MUST | PASS | `engine/inspect_topology.py:L113` | `tests/engine/test_yaml_and_topology.unit.py:L206` | Frozen R1/R2/R5 contract parity |
+| REQ-005 | MUST | PASS | `packaging/deb/build-deb-offline.sh:L96` | `tests/bats/deb_packaging.bats:L15` | 6/6 identical SHA-256 offline |
+| REQ-006 | MUST | PASS | `packaging/deb/ops-11x-deploy-gate/usr/local/lib/ops-11x/deploy-gate:L35` | `tests/bats/deploy_gate.bats:L24` | Mode 0755 + 5 SSH restrictions |
+| REQ-007 | MUST | PASS | `packaging/deb/ops-11x-deploy-gate/usr/local/lib/ops-11x/deploy-gate:L35` | `tests/bats/deploy_gate.bats:L45` | Exit 126 fail-closed regex |
+| REQ-008 | MUST | PASS | `packaging/deb/ops-11x-target-host/DEBIAN/control:L1` | `tests/bats/deb_packaging.bats:L22` | Target/Runner split & Conflicts |
+| REQ-009 | MUST | PASS | `blueprints/ansible-semaphore/roles/cis_hardening/tasks/main.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L43` | CIS SSH, UFW, sysctl, upgrades |
+| REQ-010 | MUST | PASS | `blueprints/compose-prod/docker-compose.prod.template.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L66` | @sha256, read_only, internal DB |
+| REQ-011 | MUST | PASS | `blueprints/ansible-semaphore/roles/traefik_proxy/templates/traefik-compose.yml.j2:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L94` | Traefik RO proxy + Nginx + OSHP |
+| REQ-012 | MUST | PASS | `blueprints/ansible-semaphore/roles/restic_backup/templates/restic-pre-deploy.sh.j2:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L141` | Restic + pg_dump/mysqldump |
+| REQ-013 | MUST | PASS | `blueprints/ansible-semaphore/roles/gitlab_registry/tasks/main.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L141` | TLS, retention & weekly GC |
+| REQ-014 | MUST | PASS | `blueprints/gitlab-cd-components/profile-a-gitlab-registry.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L185` | 3-layer Profile A + Profile C |
+| REQ-015 | MUST | PASS | `blueprints/gitlab-cd-components/deploy-semaphore-manual.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L185` | Protected when:manual + SSH fallback |
+| REQ-016 | MUST | PASS | `blueprints/gitlab-cd-components/ops-11x-qa-gate.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L205` | Accepts APTO PARA MERGE/CERTIFIED_CLEAN |
+| REQ-017 | MUST | PASS | `engine/_yaml_lite.py:L28` | `tests/engine/test_yaml_and_topology.unit.py:L48` | Pure stdlib, CC<=5, mypy strict |
+| REQ-018 | MUST | PASS | `engine/audit_hardening.py:L261` | `tests/engine/test_audit_hardening.unit.py:L27` | SARIF 2.1.0 R6 + SEC-06 redaction |
+| REQ-019 | MUST | PASS | `engine/deploy_gate.py:L332` | `tests/engine/test_deploy_gate_and_runbook.unit.py:L90` | GO/NO_GO + Restic + N-1 rollback |
+| REQ-020 | MUST | PASS | `engine/runbook_gen.py:L91` | `tests/engine/test_deploy_gate_and_runbook.unit.py:L208` | Deterministic runbook, 0 live ops |
+| REQ-021 | MUST | PASS | `mcp-server/src/server.ts:L193` | `mcp-server/tests/mcp-server.test.ts:L97` | 4 RO tools + InMemoryTransport |
+| REQ-022 | MUST | PASS | `mcp-server/src/pathGuard.ts:L42` | `mcp-server/tests/mcp-server.test.ts:L188` | SEC-PATH-01 + QA-CLI-TTY-01 |
+| REQ-023 | MUST | PASS | `scripts/run-ops-lab.sh:L23` | `tests/engine/test_lab_and_dogfood.unit.py:L30` | Trimodal lab on internal network |
+| REQ-024 | MUST | PASS | `tests/lab/dogfood-qa-11x-hub/client-topology.yaml:L1` | `tests/engine/test_lab_and_dogfood.unit.py:L101` | qa-11x-hub dogfood GO + runbook |

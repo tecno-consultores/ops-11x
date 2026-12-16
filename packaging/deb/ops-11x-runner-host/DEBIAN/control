@@ -1,0 +1,13 @@
+Package: ops-11x-runner-host
+Version: 0.1.0-1
+Section: admin
+Priority: optional
+Architecture: all
+Depends: zstd, ca-certificates
+Recommends: gitlab-runner
+Maintainer: Tecno Consultores <soporte@tecnoconsultores.net>
+Homepage: https://github.com/tecno-consultores/ops-11x
+Description: Hardened isolated GitLab Docker-executor runner profile for ops-11x
+ Configures a hardened gitlab-runner template restricted exclusively to the
+ Docker executor with BuildKit cache and zstd artifact streaming. Explicitly
+ forbids shell executors and /var/run/docker.sock mounts in build containers.

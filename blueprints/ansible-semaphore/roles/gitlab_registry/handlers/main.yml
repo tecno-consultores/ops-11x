@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT
+---
+- name: Reconfigure gitlab
+  ansible.builtin.command: gitlab-ctl reconfigure
+  changed_when: true

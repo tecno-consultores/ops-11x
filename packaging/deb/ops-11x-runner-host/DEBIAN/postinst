@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+set -euo pipefail
+
+if [ "${1:-}" = "configure" ]; then
+  install -d -m 0750 /etc/ops-11x/runner
+  chmod 0640 /etc/ops-11x/runner/config.toml.template
+fi

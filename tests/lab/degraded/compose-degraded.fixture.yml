@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+# Intentional negative fixture for REQ-023 fail-closed audit testing (never deployed)
+services:
+  insecure_db:
+    image: "postgres:latest"
+    privileged: true
+    ports:
+      - "0.0.0.0:5432:5432"
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock"

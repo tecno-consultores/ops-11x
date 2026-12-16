@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-012: Encrypted Restic backups + pre-deploy consistent logical dumps (OPS-BACKUP-BEFORE-MUTATE-01)
+---
+- name: Install restic backup client
+  ansible.builtin.apt:
+    name:
+      - restic
+      - zstd
+    state: present
+    update_cache: true
+
+- name: Create restricted Restic runtime directory (zero cleartext secrets in Git)
+  ansible.builtin.file:
+    path: /etc/ops-11x/restic
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Render SOPS/Vault-fed Restic pre-deploy backup wrapper
+  ansible.builtin.template:
+    src: restic-pre-deploy.sh.j2
+    dest: /usr/local/lib/ops-11x/restic-pre-deploy.sh
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Schedule nightly encrypted Restic backup and retention pruning
+  ansible.builtin.cron:
+    name: "ops-11x-restic-backup"
+    minute: "30"
+    hour: "2"
+    job: "/usr/local/lib/ops-11x/restic-pre-deploy.sh --scheduled"

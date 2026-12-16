@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+---
+- name: Reload sshd
+  ansible.builtin.service:
+    name: ssh
+    state: reloaded
+
+- name: Reload sysctl
+  ansible.builtin.command: sysctl --system
+  changed_when: false

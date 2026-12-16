@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-014: 3-Layer App Repository Consumer Template (include: from protected RO ops-11x-templates only)
+include:
+  - project: "ops-11x-templates/gitlab-cd-components"
+    ref: "v0.1.0"
+    file:
+      - "/ops-11x-qa-gate.yml"
+      - "/profile-a-gitlab-registry.yml"
+      - "/deploy-semaphore-manual.yml"
+
+stages:
+  - verify
+  - build
+  - deploy
+
+variables:
+  OPS11X_APP_SLUG: "my-service"
+  REQUIRE_QA11X_VERDICT: "true"
+
+qa_verdict_gate:
+  extends: .ops11x_qa_verdict_gate
+
+build_immutable_image:
+  extends: .ops11x_build_profile_a_registry
+  needs:
+    - job: qa_verdict_gate
+
+deploy_production:
+  extends: .ops11x_deploy_semaphore_manual
+  needs:
+    - job: build_immutable_image
+      artifacts: true

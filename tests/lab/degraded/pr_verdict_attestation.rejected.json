@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "manifest_sha256": null,
+  "verdict": "BLOQUEADO",
+  "blocking_reasons": ["QA unit coverage below 95%"],
+  "breaker_health": { "blocked": true, "max_streak": 3, "total_oscillations": 1 },
+  "release_gate": { "decision": "NO_GO", "scope": "full" }
+}
