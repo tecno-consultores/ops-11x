@@ -32,6 +32,12 @@ from engine._sarif_rules import (
     redact_sec06_text,
     strip_sec06_keys,
 )
+from engine._token_econ import (
+    DEFAULT_FINDINGS_LIMIT,
+    SummaryPage,
+    summarize_sarif,
+    write_sarif_cache,
+)
 from engine._topology_schema import TopologyValidationError
 from engine.inspect_topology import load_topology
 
@@ -470,8 +476,24 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--target-url", default=None)
     parser.add_argument("--allow-live-ro", action="store_true")
     parser.add_argument("--timeout", type=float, default=5.0)
+    parser.add_argument(
+        "--summary",
+        action="store_true",
+        help="Emit compact summary-first drift findings (writes full SARIF to .agents/.cache/sarif/).",
+    )
+    parser.add_argument("--limit", type=int, default=DEFAULT_FINDINGS_LIMIT)
+    parser.add_argument("--offset", type=int, default=0)
     add_dual_ux_flags(parser)
     return parser
+
+
+def _build_drift_payload(
+    topo_path: Path, sarif: dict[str, Any], args: argparse.Namespace
+) -> dict[str, Any]:
+    if not args.summary:
+        return sarif
+    rpath = write_sarif_cache(topo_path.resolve().parent, "ops-11x-drift.sarif", sarif)
+    return summarize_sarif(sarif, SummaryPage(args.limit, args.offset, rpath))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -483,8 +505,9 @@ def main(argv: list[str] | None = None) -> int:
         allow_live_ro=args.allow_live_ro,
         timeout_seconds=args.timeout,
     )
+    topo_path = Path(args.topology)
     try:
-        sarif = audit_drift(Path(args.topology), opts)
+        sarif = audit_drift(topo_path, opts)
     except (DriftAuditError, json.JSONDecodeError) as exc:
         print(
             json.dumps(
@@ -494,17 +517,18 @@ def main(argv: list[str] | None = None) -> int:
                     "error": str(exc),
                     "remediation": "Provide --observed-state or --allow-live-ro --target-url <public-https>.",
                 },
-                indent=2,
+                separators=(",", ":"),
             )
         )
         return 2
+    payload = _build_drift_payload(topo_path, sarif, args)
     outcome = outcome_for(
         not sarif["runs"][0]["results"],
         "OPS-DRIFT-000",
         (0, "OPS-DRIFT-001", "Reconcile drift via Ansible/Semaphore."),
     )
-    env = build_envelope("engine.audit_drift", outcome, sarif)
-    emit_dual_output(human_mode=args.human, envelope=env, raw_payload=sarif)
+    env = build_envelope("engine.audit_drift", outcome, payload)
+    emit_dual_output(human_mode=args.human, envelope=env, raw_payload=payload)
     return 0
 
 

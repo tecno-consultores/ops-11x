@@ -46,8 +46,12 @@ emit_result() {
   local runtime_ok="$5"
   local remediation="$6"
   if [ "${JSON_MODE}" = "1" ]; then
-    printf '{"schema_version":"1.0.0","command":"run-image-lab.sh","status":"%s","exit_code":%s,"diagnostic_code":"%s","image":"%s","dockerfile_ok":true,"trivy_ok":%s,"runtime_probes_ok":%s,"required_binaries":%s,"remediation":"%s"}\n' \
-      "${status}" "${code}" "${diag}" "${IMAGE_REF}" "${trivy_ok}" "${runtime_ok}" "${REQUIRED_BINARIES_COUNT}" "${remediation}"
+    local rem_field=""
+    if [ -n "${remediation}" ]; then
+      rem_field=",\"remediation\":\"${remediation}\""
+    fi
+    printf '{"schema_version":"1.0.0","command":"run-image-lab.sh","status":"%s","exit_code":%s,"diagnostic_code":"%s","image":"%s","dockerfile_ok":true,"trivy_ok":%s,"runtime_probes_ok":%s,"required_binaries":%s%s}\n' \
+      "${status}" "${code}" "${diag}" "${IMAGE_REF}" "${trivy_ok}" "${runtime_ok}" "${REQUIRED_BINARIES_COUNT}" "${rem_field}"
   else
     printf '[%s] run-image-lab.sh (%s) image=%s trivy_ok=%s runtime_ok=%s\n' \
       "${status}" "${diag}" "${IMAGE_REF}" "${trivy_ok}" "${runtime_ok}"

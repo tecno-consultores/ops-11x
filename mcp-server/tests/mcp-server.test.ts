@@ -129,7 +129,22 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
         name: "audit_infra_hardening",
         arguments: { workspace_path: ws },
       });
-      const sarif = JSON.parse(getTextPayload(auditRes));
+      const auditSummaryText = getTextPayload(auditRes);
+      assert.ok(Buffer.byteLength(auditSummaryText, "utf-8") <= 2048);
+      assert.equal(auditSummaryText.includes("\x1b["), false);
+      const auditSummary = JSON.parse(auditSummaryText);
+      assert.equal(auditSummary.total, 0);
+      assert.equal(auditSummary.blocking, 0);
+      assert.equal(
+        fs.existsSync(path.join(ws, auditSummary.report_path)),
+        true,
+      );
+
+      const auditFullRes = await client.callTool({
+        name: "audit_infra_hardening",
+        arguments: { workspace_path: ws, detail: "full" },
+      });
+      const sarif = JSON.parse(getTextPayload(auditFullRes));
       assert.equal(sarif.version, "2.1.0");
       assert.equal(sarif.runs[0].results.length, 0);
 
@@ -314,9 +329,26 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
           topology_path: "client-topology.json",
           observed_state_path: "observed.json",
           timeout_seconds: 3,
+          limit: 10,
+          offset: 0,
         },
       });
-      const driftSarif = JSON.parse(getTextPayload(driftRes));
+      const driftSummaryText = getTextPayload(driftRes);
+      assert.ok(Buffer.byteLength(driftSummaryText, "utf-8") <= 2048);
+      const driftSummary = JSON.parse(driftSummaryText);
+      assert.equal(driftSummary.total, 0);
+
+      const driftFullRes = await client.callTool({
+        name: "audit_live_drift",
+        arguments: {
+          workspace_path: ws,
+          topology_path: "client-topology.json",
+          observed_state_path: "observed.json",
+          timeout_seconds: 3,
+          detail: "full",
+        },
+      });
+      const driftSarif = JSON.parse(getTextPayload(driftFullRes));
       assert.equal(driftSarif.version, "2.1.0");
       assert.equal(driftSarif.runs[0].results.length, 0);
 
@@ -624,7 +656,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
 
       const auditRes = await client.callTool({
         name: "audit_infra_hardening",
-        arguments: { workspace_path: ws },
+        arguments: { workspace_path: ws, detail: "full" },
       });
       const sarifText = getTextPayload(auditRes);
       const sarif = JSON.parse(sarifText);
@@ -772,7 +804,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
 
       const auditRes = await client.callTool({
         name: "audit_infra_hardening",
-        arguments: { workspace_path: ws },
+        arguments: { workspace_path: ws, detail: "full" },
       });
       const sarifText = getTextPayload(auditRes);
       const sarif = JSON.parse(sarifText);
@@ -790,6 +822,71 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
         assert.ok(ruleIds.has(expected), `Missing ${expected}`);
       }
       assert.equal(sarifText.includes("fake-leaked-provider-secret-999"), false);
+    } finally {
+      await client.close();
+      await server.close();
+      fs.rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("REQ-077 & REQ-079: enforces OPS-AI-TOKEN-ECON-01 MCP tools/list ceiling, description budgets, and <= 8 KB truncated FAIL summary", async () => {
+    const server = createOpsMcpServer();
+    const client = new Client({ name: "ops11x-tok-client", version: "1.0.0" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-tok-mcp-"));
+    try {
+      const listed = await client.listTools();
+      assert.equal(listed.tools.length, 8);
+      const listBytes = Buffer.byteLength(JSON.stringify(listed.tools), "utf-8");
+      assert.ok(listBytes <= 5120, `MCP tools/list exceeded 5 KB: ${listBytes}`);
+      for (const tool of listed.tools) {
+        assert.ok(
+          (tool.description ?? "").length <= 160,
+          `Tool ${tool.name} description > 160 chars`,
+        );
+        const props = (tool.inputSchema.properties ?? {}) as Record<
+          string,
+          { description?: string }
+        >;
+        for (const [pname, pschema] of Object.entries(props)) {
+          assert.ok(
+            (pschema.description ?? "").length <= 80,
+            `Param ${tool.name}.${pname} description > 80 chars`,
+          );
+        }
+      }
+
+      const lines = ["services:"];
+      for (let i = 0; i < 25; i++) {
+        lines.push(`  svc${i}:`, '    image: "nginx:latest"', "    privileged: true");
+      }
+      fs.writeFileSync(path.join(ws, "docker-compose.yml"), `${lines.join("\n")}\n`);
+
+      const failRes = await client.callTool({
+        name: "audit_infra_hardening",
+        arguments: { workspace_path: ws },
+      });
+      const failText = getTextPayload(failRes);
+      assert.equal(failText.includes("\x1b["), false);
+      assert.ok(
+        Buffer.byteLength(failText, "utf-8") <= 8192,
+        `MCP FAIL summary exceeded 8 KB: ${Buffer.byteLength(failText, "utf-8")}`,
+      );
+      const failJson = JSON.parse(failText);
+      assert.equal(failJson.truncated, true);
+      assert.ok(failJson.remaining > 0);
+      assert.equal(failJson.findings.length, 15);
+      assert.equal(fs.existsSync(path.join(ws, failJson.report_path)), true);
+
+      const pageRes = await client.callTool({
+        name: "audit_infra_hardening",
+        arguments: { workspace_path: ws, limit: 5, offset: 5 },
+      });
+      const pageJson = JSON.parse(getTextPayload(pageRes));
+      assert.equal(pageJson.findings.length, 5);
+      assert.equal(pageJson.offset, 5);
     } finally {
       await client.close();
       await server.close();

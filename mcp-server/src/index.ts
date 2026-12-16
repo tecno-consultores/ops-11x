@@ -34,40 +34,31 @@ export async function runCli(runtime: CliRuntime): Promise<number> {
   const unknown = runtime.argv.find((arg) => !ALLOWED_FLAGS.has(arg));
   if (unknown !== undefined) {
     runtime.writeStdout(
-      `${JSON.stringify(
-        {
-          schema_version: "1.0.0",
-          command: "mcp-ops-11x",
-          status: "ERROR",
-          exit_code: 2,
-          diagnostic_code: "OPS-CLI-001",
-          error: `Unknown flag: ${unknown}`,
-          remediation: "Run `mcp-ops-11x --help` for valid flags.",
-        },
-        null,
-        2,
-      )}\n`,
+      `${JSON.stringify({
+        schema_version: "1.0.0",
+        command: "mcp-ops-11x",
+        status: "ERROR",
+        exit_code: 2,
+        diagnostic_code: "OPS-CLI-001",
+        error: `Unknown flag: ${unknown}`,
+        remediation: "Run `mcp-ops-11x --help` for valid flags.",
+      })}\n`,
     );
     return 2;
   }
   if (runtime.argv.includes("--json")) {
     runtime.writeStdout(
-      `${JSON.stringify(
-        {
-          schema_version: "1.0.0",
-          command: "mcp-ops-11x",
-          status: "PASS",
-          exit_code: 0,
-          diagnostic_code: "OPS-MCP-000",
-          version: "1.0.0",
-          tools_count: OPS11X_MCP_TOOL_NAMES.length,
-          tools_ceiling: 8,
-          tools: [...OPS11X_MCP_TOOL_NAMES],
-          remediation: "",
-        },
-        null,
-        2,
-      )}\n`,
+      `${JSON.stringify({
+        schema_version: "1.0.0",
+        command: "mcp-ops-11x",
+        status: "PASS",
+        exit_code: 0,
+        diagnostic_code: "OPS-MCP-000",
+        version: "1.0.0",
+        tools_count: OPS11X_MCP_TOOL_NAMES.length,
+        tools_ceiling: 8,
+        tools: [...OPS11X_MCP_TOOL_NAMES],
+      })}\n`,
     );
     return 0;
   }

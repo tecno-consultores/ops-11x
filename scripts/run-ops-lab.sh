@@ -67,6 +67,7 @@ main() {
     -e PYTHONDONTWRITEBYTECODE=1 \
     -e PYTHONPATH=/app \
     -e QA_OFFLINE=1 \
+    -e NO_COLOR=1 \
     -e OPS11X_LAB_JSON="${JSON_MODE}" \
     -v "${REPO_ROOT}:/app:ro" \
     -w /app \
@@ -263,7 +264,41 @@ assert k8s_ai_info["ai_gateway"]["gateway_engine"] == "bifrost"
 k8s_ai_sarif = audit_workspace(k8s_ai_dir)
 assert k8s_ai_sarif["runs"][0]["results"] == [], f"Unexpected M4 findings: {k8s_ai_sarif['runs'][0]['results']}"
 
+# 8. AI Token Economy Gate (OPS-AI-TOKEN-ECON-01 / REQ-079): PASS <= 2 KB, massive FAIL <= 8 KB + truncated, 0 ANSI, docs budgets
+import contextlib
+import io
 import os
+from engine.cli import main as ops_cli_main
+
+def _capture_cli(argv):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = ops_cli_main(argv)
+    return rc, buf.getvalue()
+
+rc_pass, pass_out = _capture_cli(["audit", "--workspace", str(LAB / "nominal"), "--json"])
+assert rc_pass == 0, f"Expected PASS rc=0, got {rc_pass}"
+assert "\x1b[" not in pass_out
+assert len(pass_out.encode("utf-8")) <= 2048, f"PASS --json exceeded 2 KB: {len(pass_out.encode('utf-8'))}"
+
+with tempfile.TemporaryDirectory(prefix="ops11x-tok-econ-") as tok_tmp:
+    tok_dir = Path(tok_tmp)
+    lines = ["services:"]
+    for idx in range(25):
+        lines.extend([f"  svc{idx}:", '    image: "nginx:latest"', "    privileged: true"])
+    (tok_dir / "docker-compose.yml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    rc_fail, fail_out = _capture_cli(["audit", "--workspace", str(tok_dir), "--json"])
+    assert rc_fail == 1
+    assert "\x1b[" not in fail_out
+    assert len(fail_out.encode("utf-8")) <= 8192, f"FAIL --json exceeded 8 KB: {len(fail_out.encode('utf-8'))}"
+    fail_json = json.loads(fail_out)
+    assert fail_json["result"]["truncated"] is True
+    assert fail_json["result"]["remaining"] > 0
+    assert len(fail_json["result"]["findings"]) == 15
+    assert (tok_dir / fail_json["result"]["report_path"]).is_file()
+
+assert Path("/app/llms.txt").stat().st_size <= 4096
+assert Path("/app/AGENTS.md").stat().st_size <= 8192
 
 if os.environ.get("OPS11X_LAB_JSON") == "1":
     print(
@@ -274,16 +309,15 @@ if os.environ.get("OPS11X_LAB_JSON") == "1":
                 "status": "PASS",
                 "exit_code": 0,
                 "diagnostic_code": "OPS-LAB-000",
-                "scenarios_passed": 7,
+                "scenarios_passed": 8,
                 "live_mutations": 0,
-                "remediation": "",
             },
-            indent=2,
+            separators=(",", ":"),
             sort_keys=True,
         )
     )
 else:
-    print("✅ Trimodal offline lab (Virgin/Nominal/Degraded + M2 Proxmox/Zot/DR/Drift + M3 Greenmask/Obs-Lite + M4 K8s/AI-Gateway) + qa-11x-hub dogfooding PASSED (0 live mutations)")
+    print("✅ Trimodal offline lab (8 scenarios incl. OPS-AI-TOKEN-ECON-01) + qa-11x-hub dogfooding PASSED (0 live mutations)")
 PY
 }
 

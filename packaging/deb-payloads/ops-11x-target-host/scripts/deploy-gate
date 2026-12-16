@@ -31,7 +31,7 @@ EOF
 }
 
 emit_status_json() {
-  printf '{"schema_version":"1.0.0","command":"ops-11x-deploy-gate","status":"PASS","exit_code":0,"diagnostic_code":"OPS-GATE-000","allowed_actions":["deploy","rollback"],"apps_dir":"%s","dry_run":%s,"remediation":""}\n' \
+  printf '{"schema_version":"1.0.0","command":"ops-11x-deploy-gate","status":"PASS","exit_code":0,"diagnostic_code":"OPS-GATE-000","allowed_actions":["deploy","rollback"],"apps_dir":"%s","dry_run":%s}\n' \
     "${APPS_DIR}" "${DRY_RUN}"
 }
 

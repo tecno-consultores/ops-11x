@@ -91,7 +91,8 @@ qa-spec:
 		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md && \
 		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v030-greenmask-and-observability-lite.spec.md && \
 		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md && \
-		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v101-universal-mandates-dual-ux-lab-docs.spec.md'
+		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v101-universal-mandates-dual-ux-lab-docs.spec.md && \
+		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v102-ai-token-economy.spec.md'
 
 qa-payloads:
 	@echo "📦 [ops-11x | 11X] Verifying manual Launchpad.net .deb payloads, manifests, and BATS/kcov..."

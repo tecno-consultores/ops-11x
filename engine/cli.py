@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-"""QA-CLI-DUAL-UX-01: Unified `ops-11x` CLI (Human-friendly default + deterministic `--json` for AI agents)."""
+"""QA-CLI-DUAL-UX-01 & OPS-AI-TOKEN-ECON-01: Unified `ops-11x` CLI (summary-first, minified --json)."""
 
 from __future__ import annotations
 
@@ -23,6 +23,14 @@ from engine._cli_ux import (
     outcome_for,
     render_human_envelope,
 )
+from engine._token_econ import (
+    DEFAULT_FINDINGS_LIMIT,
+    SummaryPage,
+    dumps_compact,
+    ensure_no_color,
+    summarize_sarif,
+    write_sarif_cache,
+)
 from engine._topology_schema import TopologyValidationError
 from engine.analyze_plan import PlanAnalysisError, analyze_plan
 from engine.audit_drift import DriftAuditError, DriftOptions, audit_drift
@@ -37,10 +45,9 @@ _CLI_EXAMPLES = (
     "Examples:\n"
     "  ops-11x inspect --workspace tests/lab/nominal\n"
     "  ops-11x audit --workspace tests/lab/nominal --json\n"
+    "  ops-11x audit --workspace tests/lab/degraded --limit 15 --offset 0 --json\n"
     "  ops-11x gate --topology client-topology.yaml --target-app hub \\\n"
     "    --image-digest sha256:<64-hex> --rollback-digest sha256:<64-hex> --json\n"
-    "  ops-11x blast-radius --plan tfplan.json --json\n"
-    "  ops-11x dr-verify --topology client-topology.yaml --report dr_restore_report.json\n"
     "  ops-11x version --json\n\n" + EXIT_CODES_HELP
 )
 
@@ -50,38 +57,56 @@ def _add_global_json_flag(parser: argparse.ArgumentParser) -> None:
         "--json",
         action="store_true",
         default=argparse.SUPPRESS,
-        help="Emit deterministic JSON envelope for AI agents (non-interactive).",
+        help="Emit compact minified JSON envelope for AI agents.",
+    )
+
+
+def _add_summary_pagination_flags(parser: argparse.ArgumentParser) -> None:
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--summary",
+        action="store_true",
+        default=True,
+        help="Emit compact summary-first payload (default, OPS-AI-TOKEN-ECON-01).",
+    )
+    mode.add_argument(
+        "--full",
+        action="store_true",
+        default=False,
+        help="Emit full SARIF/detail payload instead of summary.",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=DEFAULT_FINDINGS_LIMIT,
+        help=f"Max findings returned in summary mode (default {DEFAULT_FINDINGS_LIMIT}, max 50).",
+    )
+    parser.add_argument(
+        "--offset",
+        type=int,
+        default=0,
+        help="Findings pagination offset in summary mode (default 0).",
     )
 
 
 def _register_core_subcommands(sub: Any) -> None:
     p_ins = sub.add_parser(
-        "inspect", help="Inspect client-topology and QA-11X contracts (RO)."
+        "inspect", help="Inspect client-topology and contracts (RO)."
     )
-    p_ins.add_argument(
-        "--workspace", required=True, help="Target infrastructure workspace path."
-    )
-    p_ins.add_argument(
-        "--topology", default=None, help="Optional explicit topology file path."
-    )
+    p_ins.add_argument("--workspace", required=True)
+    p_ins.add_argument("--topology", default=None)
     _add_global_json_flag(p_ins)
 
     p_aud = sub.add_parser(
-        "audit", help="Run offline hardening audit -> SARIF 2.1.0 (SEC-06)."
+        "audit", help="Offline hardening audit (summary-first SARIF)."
     )
-    p_aud.add_argument(
-        "--workspace", required=True, help="Workspace directory to audit."
-    )
-    p_aud.add_argument(
-        "--external-sarif",
-        action="append",
-        default=[],
-        help="Optional external SARIF.",
-    )
+    p_aud.add_argument("--workspace", required=True)
+    p_aud.add_argument("--external-sarif", action="append", default=[])
+    _add_summary_pagination_flags(p_aud)
     _add_global_json_flag(p_aud)
 
     p_gate = sub.add_parser(
-        "gate", help="Evaluate offline deployment gate -> GO/NO_GO verdict."
+        "gate", help="Evaluate offline deployment gate -> GO/NO_GO."
     )
     p_gate.add_argument("--topology", required=True)
     p_gate.add_argument("--target-app", required=True)
@@ -92,9 +117,7 @@ def _register_core_subcommands(sub: Any) -> None:
     p_gate.add_argument("--backup-unverified", action="store_true")
     _add_global_json_flag(p_gate)
 
-    p_rb = sub.add_parser(
-        "runbook", help="Generate deterministic operator deploy/rollback runbook."
-    )
+    p_rb = sub.add_parser("runbook", help="Generate operator deploy/rollback runbook.")
     p_rb.add_argument("--topology", required=True)
     p_rb.add_argument("--verdict", required=True)
     _add_global_json_flag(p_rb)
@@ -102,7 +125,7 @@ def _register_core_subcommands(sub: Any) -> None:
 
 def _register_ops_subcommands(sub: Any) -> None:
     p_boot = sub.add_parser(
-        "bootstrap", help="Hydrate starter ops-11x blueprints (dry-run default)."
+        "bootstrap", help="Hydrate starter ops-11x blueprints (dry-run)."
     )
     p_boot.add_argument("--target", required=True)
     p_boot.add_argument("--client", required=True)
@@ -113,15 +136,13 @@ def _register_ops_subcommands(sub: Any) -> None:
     _add_global_json_flag(p_boot)
 
     p_br = sub.add_parser(
-        "blast-radius", help="Classify OpenTofu/Ansible/Compose/Squawk plan risk."
+        "blast-radius", help="Classify OpenTofu/Ansible/Compose/Squawk plan."
     )
     p_br.add_argument("--plan", required=True)
     p_br.add_argument("--backup-override-verified", action="store_true")
     _add_global_json_flag(p_br)
 
-    p_dr = sub.add_parser(
-        "dr-verify", help="Verify DR backup restore report against SLA offline."
-    )
+    p_dr = sub.add_parser("dr-verify", help="Verify DR backup restore report offline.")
     p_dr.add_argument("--topology", required=True)
     p_dr.add_argument("--report", default=None)
     p_dr.add_argument("--max-age-hours", type=int, default=168)
@@ -129,14 +150,13 @@ def _register_ops_subcommands(sub: Any) -> None:
     p_dr.add_argument("--allow-stateless-na", action="store_true")
     _add_global_json_flag(p_dr)
 
-    p_drift = sub.add_parser(
-        "drift", help="Audit declared topology vs observed state -> SARIF 2.1.0."
-    )
+    p_drift = sub.add_parser("drift", help="Audit declared topology vs observed state.")
     p_drift.add_argument("--topology", required=True)
     p_drift.add_argument("--observed-state", default=None)
     p_drift.add_argument("--target-url", default=None)
     p_drift.add_argument("--allow-live-ro", action="store_true")
     p_drift.add_argument("--timeout", type=float, default=5.0)
+    _add_summary_pagination_flags(p_drift)
     _add_global_json_flag(p_drift)
 
     p_ver = sub.add_parser(
@@ -148,7 +168,7 @@ def _register_ops_subcommands(sub: Any) -> None:
 def _build_parser() -> DualUxArgumentParser:
     parser = DualUxArgumentParser(
         prog="ops-11x",
-        description="ops-11x sovereign infrastructure & secure delivery CLI (read-only/plan/gate).",
+        description="ops-11x sovereign infrastructure & secure delivery CLI (RO/plan/gate).",
         epilog=_CLI_EXAMPLES,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -156,7 +176,7 @@ def _build_parser() -> DualUxArgumentParser:
         "--json",
         action="store_true",
         default=False,
-        help="Emit deterministic JSON envelope for AI agents (non-interactive).",
+        help="Emit compact minified JSON envelope for AI agents.",
     )
     sub = parser.add_subparsers(dest="subcommand")
     _register_core_subcommands(sub)
@@ -179,9 +199,25 @@ def _first_blocking_rule(sarif: dict[str, Any]) -> str:
     return ""
 
 
+def _sarif_result_payload(
+    sarif: dict[str, Any], args: argparse.Namespace, cache_target: tuple[Path, str]
+) -> dict[str, Any]:
+    if getattr(args, "full", False):
+        return sarif
+    workspace, filename = cache_target
+    report_path = write_sarif_cache(workspace, filename, sarif)
+    page = SummaryPage(
+        limit=int(getattr(args, "limit", DEFAULT_FINDINGS_LIMIT)),
+        offset=int(getattr(args, "offset", 0)),
+        report_path=report_path,
+    )
+    return summarize_sarif(sarif, page)
+
+
 def _run_audit(args: argparse.Namespace) -> dict[str, Any]:
+    workspace = Path(args.workspace).resolve()
     exts = [Path(p).resolve() for p in args.external_sarif]
-    sarif = audit_workspace(Path(args.workspace).resolve(), exts)
+    sarif = audit_workspace(workspace, exts)
     fail_rule = _first_blocking_rule(sarif)
     outcome = outcome_for(
         not fail_rule,
@@ -189,10 +225,11 @@ def _run_audit(args: argparse.Namespace) -> dict[str, Any]:
         (
             EXIT_FAIL,
             fail_rule,
-            "Remediate all error/warning SARIF findings and re-run `ops-11x audit`.",
+            "Remediate findings in report_path and re-run `ops-11x audit`.",
         ),
     )
-    return build_envelope("ops-11x audit", outcome, sarif)
+    payload = _sarif_result_payload(sarif, args, (workspace, "ops-11x-hardening.sarif"))
+    return build_envelope("ops-11x audit", outcome, payload)
 
 
 def _opt_resolved(raw: str | None) -> Path | None:
@@ -213,11 +250,7 @@ def _run_gate(args: argparse.Namespace) -> dict[str, Any]:
     outcome = outcome_for(
         verdict["verdict"] == "GO",
         "OPS-GATE-000",
-        (
-            EXIT_FAIL,
-            "OPS-DEPLOY-GATE-01",
-            "Resolve every blocker listed in `result.blockers` before deployment.",
-        ),
+        (EXIT_FAIL, "OPS-DEPLOY-GATE-01", "Resolve every blocker before deployment."),
     )
     return build_envelope("ops-11x gate", outcome, verdict)
 
@@ -251,15 +284,12 @@ def _run_blast_radius(args: argparse.Namespace) -> dict[str, Any]:
     )
     blocked = bool(out["blocked"])
     rem = (
-        "Verify encrypted Restic backup + logical dump and re-run with `--backup-override-verified`."
+        "Verify encrypted Restic backup + logical dump and pass `--backup-override-verified`."
         if blocked
         else ""
     )
-    outcome = CliOutcome(
-        "FAIL" if blocked else "PASS",
-        EXIT_FAIL if blocked else EXIT_PASS,
-        "OPS-BLAST-001" if blocked else "OPS-BLAST-000",
-        rem,
+    outcome = outcome_for(
+        not blocked, "OPS-BLAST-000", (EXIT_FAIL, "OPS-BLAST-001", rem)
     )
     return build_envelope("ops-11x blast-radius", outcome, out)
 
@@ -307,23 +337,27 @@ def _run_dr_verify(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _run_drift(args: argparse.Namespace) -> dict[str, Any]:
+    topo_path = Path(args.topology).resolve()
     opts = DriftOptions(
         observed_state_path=Path(args.observed_state) if args.observed_state else None,
         target_url=args.target_url,
         allow_live_ro=args.allow_live_ro,
         timeout_seconds=args.timeout,
     )
-    sarif = audit_drift(Path(args.topology), opts)
+    sarif = audit_drift(topo_path, opts)
     outcome = outcome_for(
         not sarif["runs"][0]["results"],
         "OPS-DRIFT-000",
         (
             EXIT_FAIL,
             "OPS-DRIFT-001",
-            "Reconcile drift via Semaphore/Ansible or TLS proxy config.",
+            "Reconcile drift via Semaphore/Ansible or proxy config.",
         ),
     )
-    return build_envelope("ops-11x drift", outcome, sarif)
+    payload = _sarif_result_payload(
+        sarif, args, (topo_path.parent, "ops-11x-drift.sarif")
+    )
+    return build_envelope("ops-11x drift", outcome, payload)
 
 
 def _run_version(_args: argparse.Namespace) -> dict[str, Any]:
@@ -372,16 +406,17 @@ def _error_envelope(subcmd: str, exc: Exception) -> dict[str, Any]:
 
 
 def _emit_envelope(envelope: dict[str, Any], as_json: bool) -> int:
+    ensure_no_color(json_mode=as_json)
     stream = sys.stderr if envelope["status"] == "ERROR" else sys.stdout
     if as_json:
-        print(json.dumps(envelope, indent=2, sort_keys=True), file=stream)
+        print(dumps_compact(envelope), file=stream)
     else:
         print(render_human_envelope(envelope), end="", file=stream)
     return int(envelope["exit_code"])
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Unified Human + AI-Agent entrypoint for ops-11x (non-interactive, 0 raw tracebacks)."""
+    """Unified Human + AI-Agent entrypoint for ops-11x (summary-first, 0 ANSI, 0 tracebacks)."""
     parser = _build_parser()
     args = parser.parse_args(argv)
     if not args.subcommand:

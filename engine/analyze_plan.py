@@ -373,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
                     "error": str(exc),
                     "remediation": "Supply a valid OpenTofu, Ansible, Compose, or Squawk JSON/YAML plan.",
                 },
-                indent=2,
+                separators=(",", ":"),
             ),
             file=sys.stderr,
         )

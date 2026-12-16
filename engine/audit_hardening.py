@@ -49,6 +49,12 @@ from engine._sarif_rules import (
     scan_file_lines,
     strip_sec06_keys,
 )
+from engine._token_econ import (
+    DEFAULT_FINDINGS_LIMIT,
+    SummaryPage,
+    summarize_sarif,
+    write_sarif_cache,
+)
 from engine._yaml_lite import YamlParseError, parse_structured_text
 
 _SCANNABLE_EXTS = frozenset({".yml", ".yaml", ".toml", ".conf", ".json", ".j2", ".sql"})
@@ -320,6 +326,13 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output", default=None, help="Optional output SARIF file path."
     )
+    parser.add_argument(
+        "--summary",
+        action="store_true",
+        help="Emit compact summary-first findings (writes full SARIF to .agents/.cache/sarif/).",
+    )
+    parser.add_argument("--limit", type=int, default=DEFAULT_FINDINGS_LIMIT)
+    parser.add_argument("--offset", type=int, default=0)
     add_dual_ux_flags(parser)
     return parser
 
@@ -327,6 +340,15 @@ def _build_parser() -> argparse.ArgumentParser:
 def _has_blocking_sarif(sarif: dict[str, Any]) -> bool:
     results = sarif["runs"][0]["results"]
     return any(r.get("level") in ("error", "warning") for r in results)
+
+
+def _build_audit_payload(
+    workspace: Path, sarif: dict[str, Any], args: argparse.Namespace
+) -> dict[str, Any]:
+    if not args.summary:
+        return sarif
+    rpath = write_sarif_cache(workspace, "ops-11x-hardening.sarif", sarif)
+    return summarize_sarif(sarif, SummaryPage(args.limit, args.offset, rpath))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -340,13 +362,14 @@ def main(argv: list[str] | None = None) -> int:
         rendered = json.dumps(sarif, indent=2, sort_keys=True)
         Path(args.output).write_text(rendered + "\n", encoding="utf-8")
         return 1 if has_blocking else 0
+    payload = _build_audit_payload(workspace, sarif, args)
     outcome = outcome_for(
         not has_blocking,
         "OPS-AUDIT-000",
         (1, "OPS-AUDIT-001", "Resolve SARIF findings before deployment."),
     )
-    env = build_envelope("engine.audit_hardening", outcome, sarif)
-    emit_dual_output(human_mode=args.human, envelope=env, raw_payload=sarif)
+    env = build_envelope("engine.audit_hardening", outcome, payload)
+    emit_dual_output(human_mode=args.human, envelope=env, raw_payload=payload)
     return outcome.exit_code
 
 

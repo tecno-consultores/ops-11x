@@ -17,6 +17,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   2. **Dedicated Docker Image Offline Lab (`make qa-lab-image`):** Added `scripts/run-image-lab.sh` (`--network none`, non-root `UID != 0`, `0` `/var/run/docker.sock`, Trivy `0` HIGH/CRITICAL, `14` embedded tool binary probes, deterministic `--json` + exit `20` N/A when image is absent from offline cache) with BATS + rootless `kcov >= 95%` coverage.
   3. **100% EN + ES Human Documentation Parity:** Added missing Spanish 1:1 mirrors with reciprocal language banners and H2/H3 parity for `docker/base-ops-11x/README.es.md`, `blueprints/{ai-gateway,k8s-helm,observability-lite}/README.es.md`, `packaging/deb-payloads/README.es.md`, and `docs/adr/0001-record-architecture-decisions.es.md`.
   4. **Dual Documentation (Humans + AI Agents):** Added concise root `llms.txt` (`<= 4 KB`) summarizing the 5 constitutional laws, CLI subcommands, frozen `8/8` MCP tools, `--json` flags, fixed exit codes, and frozen schemas.
+- Enforced strict AI Token Economy (`OPS-AI-TOKEN-ECON-01`, `SPEC-V102-AI-TOKEN-ECONOMY`, `REQ-075`..`REQ-079`):
+  - **Pass-Quiet / Fail-Verbose & Minified Summary-First JSON:** Added `engine/_token_econ.py` enforcing `NO_COLOR=1`, `0` ANSI escapes, minified JSON omitting `null`/empty keys, `PASS --json <= 2 KB`, `FAIL --json <= 8 KB` capped at `top 15` (`file:line`, `rule_id`, 1-line remediation) + `truncated: true, remaining: N` + full SARIF cached under `.agents/.cache/sarif/` (`--summary` default vs `--full`, `--limit`/`--offset`).
+  - **Lightweight MCP Surface:** Defaulted `audit_infra_hardening` and `audit_live_drift` to `detail: "summary"` (with opt-in `detail: "full"`), minified all 8 MCP tool responses, and enforced `description <= 160` chars, parameter `<= 80` chars, and `tools/list <= 5 KB`.
+  - **Automated Lab Gate:** Added Scenario #8 in `scripts/run-ops-lab.sh` plus Python and TypeScript token-budget suites asserting `PASS <= 2 KB`, massive `FAIL <= 8 KB` with `truncated: true`, `0` ANSI, `llms.txt <= 4 KB`, `AGENTS.md <= 8 KB`, and MCP `tools/list <= 5 KB`.
 
 ## [1.0.0] - 2026-12-16
 

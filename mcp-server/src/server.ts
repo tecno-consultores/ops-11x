@@ -25,9 +25,20 @@ type ToolResult = {
   isError?: boolean;
 };
 
+const ANSI_RE = /\x1b\[[0-9;]*[A-Za-z]/g;
+
+function compactPayload(raw: string): string {
+  const clean = raw.replace(ANSI_RE, "").trim();
+  try {
+    return JSON.stringify(JSON.parse(clean));
+  } catch {
+    return clean;
+  }
+}
+
 function formatToolText(payload: string, isError: boolean): ToolResult {
   return {
-    content: [{ type: "text", text: payload }],
+    content: [{ type: "text", text: compactPayload(payload) }],
     ...(isError ? { isError: true } : {}),
   };
 }
@@ -43,7 +54,7 @@ function registerInspectTopologyTool(
 ): void {
   server.tool(
     "inspect_infra_topology",
-    "Read-only offline inspection of client-topology, roles, SOPS status, and frozen QA-11X contracts.",
+    "RO offline inspection of client-topology, roles, SOPS, and QA-11X contracts.",
     {
       workspace_path: z.string().min(1),
       topology_path: z.string().min(1).optional(),
@@ -73,17 +84,29 @@ function registerAuditHardeningTool(
 ): void {
   server.tool(
     "audit_infra_hardening",
-    "Offline infrastructure hardening audit emitting SEC-06 redacted SARIF 2.1.0.",
+    "Offline hardening audit (summary-first; full SEC-06 SARIF cached).",
     {
       workspace_path: z.string().min(1),
       external_sarif_paths: z.array(z.string().min(1)).optional(),
+      detail: z.enum(["summary", "full"]).optional(),
+      limit: z.number().int().min(1).max(50).optional(),
+      offset: z.number().int().min(0).optional(),
     },
-    async ({ workspace_path, external_sarif_paths }) => {
+    async ({ workspace_path, external_sarif_paths, detail, limit, offset }) => {
       try {
         const ws = resolveSafeWorkspaceRoot(workspace_path);
         const args = ["--workspace", ws];
         for (const ext of external_sarif_paths ?? []) {
           args.push("--external-sarif", resolveSafeWorkspaceFile(ws, ext));
+        }
+        if (detail !== "full") {
+          args.push("--summary");
+          if (limit !== undefined) {
+            args.push("--limit", String(limit));
+          }
+          if (offset !== undefined) {
+            args.push("--offset", String(offset));
+          }
         }
         const res = runEngine("engine.audit_hardening", args);
         return formatToolText(
@@ -103,7 +126,7 @@ function registerEvaluateDeployGateTool(
 ): void {
   server.tool(
     "evaluate_deploy_gate",
-    "Offline OPS-DEPLOY-GATE-01 check verifying topology, QA-11X attestation, fleet.lock, Restic backup, and N-1 rollback digest.",
+    "Offline OPS-DEPLOY-GATE-01 check (topology, attestation, fleet.lock, Restic, N-1 digest).",
     {
       workspace_path: z.string().min(1),
       topology_path: z.string().min(1),
@@ -162,7 +185,7 @@ function registerGenerateRunbookTool(
 ): void {
   server.tool(
     "generate_release_runbook",
-    "Emits deterministic human-operator release and <15s N-1 rollback runbook for a GO verdict (zero live mutations).",
+    "Emit deterministic operator release and <15s N-1 rollback runbook (0 live mutations).",
     {
       workspace_path: z.string().min(1),
       topology_path: z.string().min(1),
@@ -200,7 +223,7 @@ function registerBootstrapOpsTool(
 ): void {
   server.tool(
     "bootstrap_or_merge_ops",
-    "Hydrates starter ops-11x configs inside a confined local workspace (dry_run: true default, zero production overwrites).",
+    "Hydrate starter ops-11x configs locally (dry_run default, 0 prod overwrites).",
     {
       workspace_path: z.string().min(1),
       client: z.string().min(2),
@@ -246,7 +269,7 @@ function registerAnalyzeBlastRadiusTool(
 ): void {
   server.tool(
     "analyze_plan_blast_radius",
-    "Offline blast-radius classifier for OpenTofu plans, Ansible --check diffs, Compose configs, and Squawk PG17 migrations (blocks destructive DB/volume actions).",
+    "Offline blast-radius classifier for OpenTofu, Ansible, Compose, and Squawk plans.",
     {
       workspace_path: z.string().min(1),
       plan_path: z.string().min(1),
@@ -277,7 +300,7 @@ function registerVerifyDrRestoreTool(
 ): void {
   server.tool(
     "verify_dr_backup_restore",
-    "Offline verification of backup topology and host-orchestrated disposable PG17 DR restore reports (zero docker.sock).",
+    "Offline check of backup topology and disposable PG17 DR restore reports (0 docker.sock).",
     {
       workspace_path: z.string().min(1),
       topology_path: z.string().min(1),
@@ -317,7 +340,7 @@ function registerAuditLiveDriftTool(
 ): void {
   server.tool(
     "audit_live_drift",
-    "Compares declared topology vs observed state snapshot (offline default) or opt-in read-only HTTPS probe with OWASP anti-SSRF -> SARIF 2.1.0 (SEC-06).",
+    "Audit topology vs observed snapshot or RO HTTPS probe (summary-first; SARIF cached).",
     {
       workspace_path: z.string().min(1),
       topology_path: z.string().min(1),
@@ -325,6 +348,9 @@ function registerAuditLiveDriftTool(
       target_url: z.string().min(1).optional(),
       allow_live_ro: z.boolean().optional(),
       timeout_seconds: z.number().positive().max(5).optional(),
+      detail: z.enum(["summary", "full"]).optional(),
+      limit: z.number().int().min(1).max(50).optional(),
+      offset: z.number().int().min(0).optional(),
     },
     async (input) => {
       try {
@@ -345,6 +371,15 @@ function registerAuditLiveDriftTool(
         }
         if (input.timeout_seconds !== undefined) {
           args.push("--timeout", String(input.timeout_seconds));
+        }
+        if (input.detail !== "full") {
+          args.push("--summary");
+          if (input.limit !== undefined) {
+            args.push("--limit", String(input.limit));
+          }
+          if (input.offset !== undefined) {
+            args.push("--offset", String(input.offset));
+          }
         }
         const res = runEngine("engine.audit_drift", args);
         return formatToolText(

@@ -46,6 +46,7 @@ export function createPythonEngineExecutor(
           PYTHONPATH: repoRoot,
           PYTHONDONTWRITEBYTECODE: "1",
           QA_OFFLINE: "1",
+          NO_COLOR: "1",
         },
         encoding: "utf-8",
         timeout: 30_000,
