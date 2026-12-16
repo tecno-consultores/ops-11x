@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from engine._cli_ux import EXIT_CODES_HELP, add_dual_ux_flags
 from engine.inspect_topology import TopologyValidationError, load_topology
 
 
@@ -132,17 +133,24 @@ def generate_release_runbook(
     return {"metadata": metadata, "markdown": _render_markdown(metadata)}
 
 
-def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint for deterministic operator runbook generation."""
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Generate deterministic ops-11x release runbook."
+        description="Generate deterministic ops-11x release runbook.",
+        epilog=EXIT_CODES_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--topology", required=True)
     parser.add_argument(
         "--verdict", required=True, help="Path to ops_deploy_verdict.json"
     )
     parser.add_argument("--format", choices=("json", "markdown"), default="json")
-    args = parser.parse_args(argv)
+    add_dual_ux_flags(parser)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for deterministic operator runbook generation."""
+    args = _build_parser().parse_args(argv)
     try:
         verdict = json.loads(Path(args.verdict).resolve().read_text(encoding="utf-8"))
         bundle = generate_release_runbook(Path(args.topology).resolve(), verdict)
@@ -152,9 +160,19 @@ def main(argv: list[str] | None = None) -> int:
         json.JSONDecodeError,
         OSError,
     ) as exc:
-        print(json.dumps({"status": "BLOCKED", "error": str(exc)}), file=sys.stderr)
+        print(
+            json.dumps(
+                {
+                    "status": "BLOCKED",
+                    "diagnostic_code": "OPS-RUNBOOK-001",
+                    "error": str(exc),
+                    "remediation": "Supply a GO verdict from `ops-11x gate` and valid topology.",
+                }
+            ),
+            file=sys.stderr,
+        )
         return 1
-    if args.format == "markdown":
+    if args.format == "markdown" or args.human:
         print(bundle["markdown"], end="")
     else:
         print(json.dumps(bundle, indent=2, sort_keys=True))

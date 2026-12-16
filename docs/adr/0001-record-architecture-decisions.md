@@ -1,4 +1,9 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (C) 2026 Tecno Consultores -->
+
 # 0001. Sovereign Monorepo Architecture, Constitutional Laws, and Decoupled QA-11X Contract Bridge
+
+> 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](0001-record-architecture-decisions.es.md)
 
 - **Date:** 2026-12-15
 - **Status:** Accepted

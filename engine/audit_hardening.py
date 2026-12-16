@@ -17,6 +17,13 @@ from engine._ai_rules import (
     is_ai_config_file,
     scan_litellm_lines,
 )
+from engine._cli_ux import (
+    EXIT_CODES_HELP,
+    add_dual_ux_flags,
+    build_envelope,
+    emit_dual_output,
+    outcome_for,
+)
 from engine._external_scanners import load_external_findings
 from engine._gitlab_rules import audit_gitlab_ci, is_gitlab_ci_file
 from engine._k8s_rules import audit_k8s_manifest, is_k8s_yaml_candidate
@@ -295,10 +302,11 @@ def audit_workspace(
     return cleaned
 
 
-def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint for offline SARIF 2.1.0 hardening audit."""
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Audit infrastructure hardening -> SARIF 2.1.0 (SEC-06)."
+        description="Audit infrastructure hardening -> SARIF 2.1.0 (SEC-06).",
+        epilog=EXIT_CODES_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--workspace", required=True, help="Workspace directory to audit."
@@ -312,18 +320,34 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--output", default=None, help="Optional output SARIF file path."
     )
-    args = parser.parse_args(argv)
+    add_dual_ux_flags(parser)
+    return parser
+
+
+def _has_blocking_sarif(sarif: dict[str, Any]) -> bool:
+    results = sarif["runs"][0]["results"]
+    return any(r.get("level") in ("error", "warning") for r in results)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for offline SARIF 2.1.0 hardening audit."""
+    args = _build_parser().parse_args(argv)
     workspace = Path(args.workspace).resolve()
     ext_paths = [Path(p).resolve() for p in args.external_sarif]
     sarif = audit_workspace(workspace, ext_paths)
-    rendered = json.dumps(sarif, indent=2, sort_keys=True)
+    has_blocking = _has_blocking_sarif(sarif)
     if args.output:
+        rendered = json.dumps(sarif, indent=2, sort_keys=True)
         Path(args.output).write_text(rendered + "\n", encoding="utf-8")
-    else:
-        print(rendered)
-    results = sarif["runs"][0]["results"]
-    has_blocking = any(r.get("level") in ("error", "warning") for r in results)
-    return 1 if has_blocking else 0
+        return 1 if has_blocking else 0
+    outcome = outcome_for(
+        not has_blocking,
+        "OPS-AUDIT-000",
+        (1, "OPS-AUDIT-001", "Resolve SARIF findings before deployment."),
+    )
+    env = build_envelope("engine.audit_hardening", outcome, sarif)
+    emit_dual_output(human_mode=args.human, envelope=env, raw_payload=sarif)
+    return outcome.exit_code
 
 
 if __name__ == "__main__":

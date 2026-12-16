@@ -116,3 +116,21 @@ EOF
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"CALLED digest=${VALID_DIGEST} args=compose -f ${fake_compose} up -d --no-build --remove-orphans hub-api"* ]]
 }
+
+@test "REQ-071 (QA-CLI-DUAL-UX-01): supports --help, --status --json, and exit 2 on invalid flag when SSH_ORIGINAL_COMMAND is empty" {
+  SSH_ORIGINAL_COMMAND="" run bash "${GATE_SCRIPT}" --help
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"OPS-DEPLOY-GATE-01"* ]]
+
+  SSH_ORIGINAL_COMMAND="" run bash "${GATE_SCRIPT}" --help --json
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *'"diagnostic_code":"OPS-GATE-000"'* ]]
+
+  SSH_ORIGINAL_COMMAND="" run bash "${GATE_SCRIPT}" --status --json
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *'"allowed_actions":["deploy","rollback"]'* ]]
+
+  SSH_ORIGINAL_COMMAND="" run bash "${GATE_SCRIPT}" --unknown-opt
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *'"diagnostic_code":"OPS-GATE-002"'* ]]
+}

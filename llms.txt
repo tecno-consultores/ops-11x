@@ -1,0 +1,45 @@
+# ops-11x (v1.0.0) — Sovereign Infrastructure & Secure Delivery (MIT)
+
+> Sibling product to `qa-11x` (`0` code coupling; frozen JSON/SARIF contracts only).
+> Human docs: `README.md` / `README.es.md`. Agent governance: `AGENTS.md`, `skills/ops-11x-architect/SKILL.md`.
+
+## 5 Constitutional Laws (Hard Vetoes)
+1. `OPS-RULE-ZERO`: All checks/labs run in serialized non-root ephemeral Docker (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--rm --restart=no --cap-drop=ALL --network none`). NEVER mount `/var/run/docker.sock`.
+2. `OPS-DEPLOY-GATE-01`: Agents and `@sinfallas/mcp-ops-11x` NEVER run live SSH, `ansible-playbook`, `tofu apply`, or remote `docker compose up`. Emit verdicts/runbooks for explicit human execution only.
+3. `OPS-BACKUP-BEFORE-MUTATE-01`: Stateful deploys fail closed without verified encrypted `Restic` backup + logical dump + retained `N-1` `@sha256:` rollback digest (`< 15s` switchover).
+4. `OPS-ZERO-CLEARTEXT-SECRETS-01`: Zero `.env`/keys/tokens in Git or logs (`SOPS + age` + Semaphore Vault). All SARIF 2.1.0 outputs enforce `SEC-06` redaction (zero snippets/secrets/PII).
+5. `OPS-ZERO-EXPOSURE-01`: Never bind datastores/admin/observability/AI ports to `0.0.0.0`. `LiteLLM` is permanently banned (`OPS-AI-001`; use MIT `Ollama` + Apache-2.0 Go `Bifrost`). NEVER auto-`git push`.
+
+## Unified CLI (`ops-11x`) & Wrappers (QA-CLI-DUAL-UX-01)
+100% non-interactive; `--help` shows usage/remediation; `--json` emits deterministic JSON.
+- `ops-11x inspect --workspace <dir> [--topology <file>] [--json]`
+- `ops-11x audit --workspace <dir> [--external-sarif <file>] [--json]`
+- `ops-11x gate --topology <file> --target-app <slug> --image-digest sha256:<64-hex> [--rollback-digest ...] [--attestation ...] [--fleet-lock ...] [--json]`
+- `ops-11x runbook --topology <file> --verdict <file> [--json]`
+- `ops-11x bootstrap --target <dir> --client <slug> [--provider ssh_existing|proxmox|aws|azure] [--profile gitlab_registry|zot|zero_registry_zstd] [--apply] [--json]`
+- `ops-11x blast-radius --plan <file> [--backup-override-verified] [--json]`
+- `ops-11x dr-verify --topology <file> [--report <file>] [--allow-stateless-na] [--json]`
+- `ops-11x drift --topology <file> [--observed-state <file>] [--allow-live-ro --target-url <https>] [--json]`
+- `ops-11x version [--json]`
+- `ops-11x-deploy-gate`: SSH forced-command (`deploy|rollback <slug> sha256:<64-hex>`); `--help` / `--status --json` when `SSH_ORIGINAL_COMMAND` is empty.
+- `mcp-ops-11x`: `--stdio` (MCP), `--json` (8-tool catalog), `--help`.
+- Offline labs: `./scripts/run-ops-lab.sh [--json]`, `./scripts/run-image-lab.sh [--image <ref>] [--json]`, `./scripts/run-dr-restore-drill.sh [--dry-run] [--json]`, `make qa-lint|qa-unit|qa-mutation|qa-spec|qa-lab|qa-lab-image|qa-dr`.
+
+## Fixed Exit Codes & Diagnostic Prefixes
+- `0`: PASS (`OPS-*-000`)
+- `1`: FAIL (`OPS-SEC-*`, `OPS-IMG-*`, `OPS-EXP-*`, `OPS-CNT-*`, `OPS-SOC-*`, `OPS-GL-*`, `OPS-PII-*`, `OPS-OBS-*`, `OPS-K8S-*`, `OPS-AI-*`, `OPS-DEPLOY-GATE-01`)
+- `2`: CLI/input error (`OPS-CLI-001`, `OPS-GATE-002`)
+- `20`: NOT_APPLICABLE (`OPS-IMG-NA-001`, `OPS-DR-NA-001`)
+- `126`: SSH forced-command rejected fail-closed (`ops-11x-deploy-gate`)
+
+## Frozen 8/8 Read-Only MCP Tools (`@sinfallas/mcp-ops-11x`)
+`inspect_infra_topology`, `audit_infra_hardening`, `evaluate_deploy_gate`, `generate_release_runbook`, `bootstrap_or_merge_ops`, `analyze_plan_blast_radius`, `verify_dr_backup_restore`, `audit_live_drift`.
+
+## Frozen Schemas & Contracts (`contracts/v1.0.0-freeze.json`)
+- `schemas/client-topology.schema.json` (`"1.0"`)
+- `schemas/ops-deploy-verdict.schema.json` (`"1.0.0"`)
+- `schemas/ops-blast-radius.schema.json` (`"1.0.0"`)
+- `schemas/ops-dr-report.schema.json` (`"1.0.0"`)
+- `docker/base-ops-11x/fleet-manifest-entry.json` (`"1.0"`, 14 tool probes)
+- `architecture/ops-11x.calm.json` (16 nodes, 16 rels, 5 controls)
+- `CONTRACTS.md` / `CONTRACTS.es.md` (`pr_verdict_attestation.json` v1, `fleet.lock.json` 1.0, `SARIF 2.1.0`)

@@ -21,12 +21,18 @@ readonly DST_CTR="${DRILL_ID}-dst"
 OUTPUT_PATH="dr_restore_report.json"
 DUMP_FILE_IN=""
 DRY_RUN=0
+JSON_MODE=0
 WORK_DIR=""
 
 usage() {
   cat <<'EOF'
-Usage: run-dr-restore-drill.sh [--output <path>] [--dump-file <sql>] [--dry-run] [--help]
+Usage: run-dr-restore-drill.sh [--output <path>] [--dump-file <sql>] [--dry-run] [--json] [--help]
 Runs a serialized non-root ephemeral PG17 backup restore drill over a Docker --internal network.
+
+Exit codes (QA-CLI-DUAL-UX-01):
+  0  PASS (SHA-256 restore parity verified or dry-run emitted)
+  1  FAIL (PG17 readiness failure or checksum/row mismatch)
+  2  CLI usage or path-guard error (OPS-CLI-001; run with --help)
 EOF
 }
 
@@ -62,6 +68,10 @@ parse_args() {
         ;;
       --dry-run)
         DRY_RUN=1
+        shift
+        ;;
+      --json)
+        JSON_MODE=1
         shift
         ;;
       --help | -h)
@@ -213,7 +223,11 @@ run_drill() {
     echo "BLOCKED: DR restore verification mismatch" >&2
     exit 1
   fi
-  echo "✅ Disposable PG17 DR restore drill verified (${src_rows} rows, SHA-256=${dst_sha}, ${dur_secs}s) -> ${OUTPUT_PATH}"
+  if [ "${JSON_MODE}" = "1" ]; then
+    cat "${OUTPUT_PATH}"
+  else
+    echo "✅ Disposable PG17 DR restore drill verified (${src_rows} rows, SHA-256=${dst_sha}, ${dur_secs}s) -> ${OUTPUT_PATH}"
+  fi
 }
 
 main() {

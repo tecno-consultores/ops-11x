@@ -57,6 +57,8 @@ ops-11x/
 - **Skill de Agente IA:** [skills/ops-11x-architect/SKILL.md](skills/ops-11x-architect/SKILL.md)
 - **Workflow de CI:** [.github/workflows/qa-11x-pr.yml](.github/workflows/qa-11x-pr.yml)
 
+- **Índice Rápido para Agentes IA:** [llms.txt](llms.txt) (`<= 4 KB`) · [AGENTS.md](AGENTS.md) · [skills/ops-11x-architect/SKILL.md](skills/ops-11x-architect/SKILL.md)
+- **Imagen de Herramientas y Lab Offline de Imagen:** [docker/base-ops-11x/README.es.md](docker/base-ops-11x/README.es.md) ([EN](docker/base-ops-11x/README.md)) · `make qa-lab-image`
 - **Blueprint Arquitectónico:** [docs/architecture/ops-11x-blueprint.es.md](docs/architecture/ops-11x-blueprint.es.md) ([EN](docs/architecture/ops-11x-blueprint.md))
 - **Especificaciones (`v0.1.0`–`v1.0.0`):** [v010](docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md) · [v020](docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md) · [v030](docs/specs/features/v030-greenmask-and-observability-lite.spec.md) · [v040/v1.0.0](docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md)
 - **Hoja de Ruta Viva:** [ROADMAP.es.md](ROADMAP.es.md) ([EN](ROADMAP.md))

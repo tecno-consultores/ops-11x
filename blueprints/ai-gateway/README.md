@@ -1,4 +1,9 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (C) 2026 Tecno Consultores -->
+
 # `ai-gateway/` — Opt-In Sovereign LLM & MCP Gateway (`Ollama` + `Bifrost`, Zero `LiteLLM`)
+
+> 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](README.es.md)
 
 `blueprints/ai-gateway/` deploys an optional sovereign AI inference and MCP gateway for clients requiring local *air-gapped* LLM inference, multi-provider budget enforcement, Prometheus `/metrics` telemetry for `VictoriaMetrics`, and strict SOPS+age secret custody.
 

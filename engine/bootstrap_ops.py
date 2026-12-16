@@ -12,6 +12,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from engine._cli_ux import (
+    EXIT_CODES_HELP,
+    CliOutcome,
+    add_dual_ux_flags,
+    build_envelope,
+    emit_dual_output,
+)
+
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 _PROVIDERS = frozenset({"ssh_existing", "proxmox", "aws", "azure"})
 _PROFILES = frozenset({"gitlab_registry", "zot", "zero_registry_zstd"})
@@ -213,16 +221,25 @@ def bootstrap_workspace(target_dir: Path, opts: BootstrapOptions) -> dict[str, A
     }
 
 
-def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint for local workspace blueprint hydration."""
-    parser = argparse.ArgumentParser(description="Hydrate ops-11x starter blueprints")
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Hydrate ops-11x starter blueprints",
+        epilog=EXIT_CODES_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("--target", required=True, help="Target workspace directory")
     parser.add_argument("--client", required=True, help="Lowercase client slug")
     parser.add_argument("--provider", default="ssh_existing")
     parser.add_argument("--profile", default="gitlab_registry")
     parser.add_argument("--apply", action="store_true", help="Write missing files")
     parser.add_argument("--write-examples", action="store_true")
-    args = parser.parse_args(argv)
+    add_dual_ux_flags(parser)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for local workspace blueprint hydration."""
+    args = _build_parser().parse_args(argv)
     opts = BootstrapOptions(
         client=args.client,
         provider=args.provider,
@@ -233,9 +250,25 @@ def main(argv: list[str] | None = None) -> int:
     try:
         out = bootstrap_workspace(Path(args.target), opts)
     except BootstrapError as exc:
-        print(json.dumps({"status": "ERROR", "error": str(exc)}, indent=2))
+        err = {
+            "status": "ERROR",
+            "diagnostic_code": "OPS-BOOT-001",
+            "error": str(exc),
+            "remediation": "Use a valid lowercase client slug, provider, profile, and local directory.",
+        }
+        print(json.dumps(err, indent=2))
         return 2
-    print(json.dumps(out, indent=2, sort_keys=True))
+    env = build_envelope(
+        "engine.bootstrap_ops",
+        CliOutcome(
+            "PASS",
+            0,
+            "OPS-BOOT-000",
+            "" if args.apply else "Pass --apply to create missing starter files.",
+        ),
+        out,
+    )
+    emit_dual_output(human_mode=args.human, envelope=env, raw_payload=out)
     return 0
 
 

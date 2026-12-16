@@ -57,6 +57,8 @@ ops-11x/
 - **AI Agent Skill:** [skills/ops-11x-architect/SKILL.md](skills/ops-11x-architect/SKILL.md)
 - **CI Workflow:** [.github/workflows/qa-11x-pr.yml](.github/workflows/qa-11x-pr.yml)
 
+- **AI-Agent Quick Index:** [llms.txt](llms.txt) (`<= 4 KB`) · [AGENTS.md](AGENTS.md) · [skills/ops-11x-architect/SKILL.md](skills/ops-11x-architect/SKILL.md)
+- **Tool Image & Offline Image Lab:** [docker/base-ops-11x/README.md](docker/base-ops-11x/README.md) ([ES](docker/base-ops-11x/README.es.md)) · `make qa-lab-image`
 - **Architecture Blueprint:** [docs/architecture/ops-11x-blueprint.md](docs/architecture/ops-11x-blueprint.md) ([ES](docs/architecture/ops-11x-blueprint.es.md))
 - **Feature Specs (`v0.1.0`–`v1.0.0`):** [v010](docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md) · [v020](docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md) · [v030](docs/specs/features/v030-greenmask-and-observability-lite.spec.md) · [v040/v1.0.0](docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md)
 - **Living Roadmap:** [ROADMAP.md](ROADMAP.md) ([ES](ROADMAP.es.md))

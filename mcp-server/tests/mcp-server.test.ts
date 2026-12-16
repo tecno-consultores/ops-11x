@@ -450,7 +450,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
     }
   });
 
-  it("REQ-021 & REQ-022: rejects disallowed engine modules and exits 0 on interactive TTY (QA-CLI-TTY-01)", async () => {
+  it("REQ-021, REQ-022 & REQ-071: rejects disallowed engine modules, enforces Dual UX (--json/exit 2), and exits 0 on interactive TTY (QA-CLI-TTY-01)", async () => {
     const exec = createPythonEngineExecutor();
     assert.throws(
       () => exec("engine.live_mutate", []),
@@ -494,6 +494,34 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
     });
     assert.equal(rcStdio, 0);
     assert.equal(stdioStarted, true);
+
+    const jsonOut: string[] = [];
+    const rcJson = await runCli({
+      argv: ["--json"],
+      isTTY: false,
+      writeStdout: (s) => jsonOut.push(s),
+      startStdio: async () => {
+        throw new Error("should not start stdio on --json");
+      },
+    });
+    assert.equal(rcJson, 0);
+    const catalog = JSON.parse(jsonOut.join(""));
+    assert.equal(catalog.diagnostic_code, "OPS-MCP-000");
+    assert.equal(catalog.tools_count, 8);
+    assert.equal(catalog.tools_ceiling, 8);
+
+    const errOut: string[] = [];
+    const rcBad = await runCli({
+      argv: ["--invalid-flag"],
+      isTTY: false,
+      writeStdout: (s) => errOut.push(s),
+      startStdio: async () => {
+        throw new Error("should not start stdio on invalid flag");
+      },
+    });
+    assert.equal(rcBad, 2);
+    const errPayload = JSON.parse(errOut.join(""));
+    assert.equal(errPayload.diagnostic_code, "OPS-CLI-001");
   });
 
   it("REQ-056: preserves exact 8/8 MCP ceiling while surfacing M3 observability/anonymization and OPS-PII/OPS-OBS SARIF", async () => {

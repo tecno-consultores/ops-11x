@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
 
-.PHONY: qa-lint qa-unit qa-mutation qa-ci qa-payloads qa-dr qa-tofu qa-lab qa-spec certify qa-all clean-cache clean qa-clean
+.PHONY: qa-lint qa-unit qa-mutation qa-ci qa-payloads qa-dr qa-tofu qa-lab qa-lab-image qa-spec certify qa-all clean-cache clean qa-clean
 
 COMPOSE_FILE ?= docker-compose.qa.yml
 PROJECT_DIR ?= $(CURDIR)
@@ -90,7 +90,8 @@ qa-spec:
 		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md && \
 		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md && \
 		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v030-greenmask-and-observability-lite.spec.md && \
-		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md'
+		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md && \
+		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v101-universal-mandates-dual-ux-lab-docs.spec.md'
 
 qa-payloads:
 	@echo "📦 [ops-11x | 11X] Verifying manual Launchpad.net .deb payloads, manifests, and BATS/kcov..."
@@ -112,6 +113,10 @@ qa-tofu:
 qa-lab:
 	@echo "🧪 [ops-11x | 11X] Running offline trimodal lab and qa-11x-hub dogfooding..."
 	@./scripts/run-ops-lab.sh
+
+qa-lab-image:
+	@echo "🐳 [ops-11x | 11X] Running offline Docker image lab for sinfallas/base-ops-11x (--network none, non-root, 14 binaries, Trivy 0)..."
+	@./scripts/run-image-lab.sh
 
 qa-ci: qa-lint qa-unit qa-spec
 	@echo "✅ [ops-11x | 11X] CI parity (lint + unit + spec) certified."

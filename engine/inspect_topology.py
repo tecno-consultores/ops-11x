@@ -11,6 +11,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from engine._cli_ux import (
+    EXIT_CODES_HELP,
+    CliOutcome,
+    add_dual_ux_flags,
+    build_envelope,
+    emit_dual_output,
+)
 from engine._topology_schema import (
     TopologyValidationError,
     scan_raw_cleartext_secrets,
@@ -152,10 +159,11 @@ def inspect_workspace_topology(
     }
 
 
-def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint for read-only topology inspection."""
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Inspect ops-11x client topology (read-only)."
+        description="Inspect ops-11x client topology (read-only).",
+        epilog=EXIT_CODES_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--workspace", required=True, help="Target infrastructure workspace path."
@@ -163,15 +171,39 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--topology", default=None, help="Optional explicit topology file path."
     )
-    args = parser.parse_args(argv)
+    add_dual_ux_flags(parser)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for read-only topology inspection."""
+    args = _build_parser().parse_args(argv)
     workspace = Path(args.workspace).resolve()
     topo_path = Path(args.topology).resolve() if args.topology else None
     try:
         report = inspect_workspace_topology(workspace, topo_path)
     except TopologyValidationError as exc:
-        print(json.dumps({"status": "ERROR", "error": str(exc)}), file=sys.stderr)
+        err = {
+            "status": "ERROR",
+            "diagnostic_code": "OPS-TOPO-001",
+            "error": str(exc),
+            "remediation": "Fix topology schema errors against schemas/client-topology.schema.json.",
+        }
+        env = build_envelope(
+            "engine.inspect_topology",
+            CliOutcome("ERROR", 1, "OPS-TOPO-001", err["remediation"]),
+            err,
+        )
+        emit_dual_output(
+            human_mode=args.human, envelope=env, raw_payload=err, stream=sys.stderr
+        )
         return 1
-    print(json.dumps(report, indent=2, sort_keys=True))
+    env = build_envelope(
+        "engine.inspect_topology",
+        CliOutcome("PASS", 0, "OPS-TOPO-000"),
+        report,
+    )
+    emit_dual_output(human_mode=args.human, envelope=env, raw_payload=report)
     return 0
 
 

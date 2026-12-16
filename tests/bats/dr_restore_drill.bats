@@ -120,4 +120,9 @@ teardown() {
     OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${DRILL_SCRIPT}" --output "${TMP_DIR}/timeout.json"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"failed readiness check"* ]]
+
+  local report_json="${TMP_DIR}/dr-json.json"
+  OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${DRILL_SCRIPT}" --output "${report_json}" --json
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *'"checksum_match": true'* ]]
 }

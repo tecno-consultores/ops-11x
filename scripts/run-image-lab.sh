@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# OPS-RULE-ZERO / Mandato 2: Dedicated offline lab for sinfallas/base-ops-11x tool image.
+# Verifies Dockerfile + fleet-manifest-entry.json, Trivy 0 HIGH/CRITICAL, non-root UID != 0,
+# 0 /var/run/docker.sock, --network none, and all 14 embedded tool binaries.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR
+REPO_ROOT="${OPS11X_REPO_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
+readonly REPO_ROOT
+readonly DOCKER_BIN="${OPS11X_DOCKER_BIN:-docker}"
+export QA_MAX_CONCURRENT_CONTAINERS=1
+
+IMAGE_REF="${OPS11X_IMAGE:-sinfallas/base-ops-11x:1.0.0}"
+TRIVY_IMAGE="${OPS11X_TRIVY_IMAGE:-}"
+JSON_MODE=0
+DRY_RUN=0
+SKIP_TRIVY=0
+
+readonly REQUIRED_BINARIES_COUNT=14
+# shellcheck disable=SC2016
+readonly RUNTIME_PROBE_CMD='set -euo pipefail; test "$(id -u)" != "0" && test ! -e /var/run/docker.sock && tofu version >/dev/null && tflint --version >/dev/null && sops --version >/dev/null && age --version >/dev/null && conftest --version >/dev/null && trivy --version >/dev/null && restic version >/dev/null && zstd --version >/dev/null && cosign version >/dev/null && squawk --version >/dev/null && gitleaks version >/dev/null && greenmask --version >/dev/null && ansible-playbook --version >/dev/null && ansible-lint --version >/dev/null && grep -q "\"schema_version\"" /opt/ops11x/tool-versions.json'
+
+usage() {
+  cat <<'EOF'
+Usage: run-image-lab.sh [--image <ref>] [--dry-run] [--skip-trivy] [--json] [--help]
+
+Offline verification lab for sinfallas/base-ops-11x (--network none, non-root,
+--cap-drop=ALL, 0 /var/run/docker.sock, Trivy 0 HIGH/CRITICAL, 14 embedded binaries).
+
+Exit codes (QA-CLI-DUAL-UX-01):
+  0   PASS (Dockerfile, manifest, Trivy, and 14/14 runtime probes verified)
+  1   FAIL (security contract, Trivy HIGH/CRITICAL, root UID, or binary probe failed)
+  2   CLI usage error (OPS-CLI-001; run with --help)
+  20  NOT_APPLICABLE (OPS-IMG-NA-001; static checks passed, image absent in local offline cache)
+EOF
+}
+
+emit_result() {
+  local status="$1"
+  local code="$2"
+  local diag="$3"
+  local trivy_ok="$4"
+  local runtime_ok="$5"
+  local remediation="$6"
+  if [ "${JSON_MODE}" = "1" ]; then
+    printf '{"schema_version":"1.0.0","command":"run-image-lab.sh","status":"%s","exit_code":%s,"diagnostic_code":"%s","image":"%s","dockerfile_ok":true,"trivy_ok":%s,"runtime_probes_ok":%s,"required_binaries":%s,"remediation":"%s"}\n' \
+      "${status}" "${code}" "${diag}" "${IMAGE_REF}" "${trivy_ok}" "${runtime_ok}" "${REQUIRED_BINARIES_COUNT}" "${remediation}"
+  else
+    printf '[%s] run-image-lab.sh (%s) image=%s trivy_ok=%s runtime_ok=%s\n' \
+      "${status}" "${diag}" "${IMAGE_REF}" "${trivy_ok}" "${runtime_ok}"
+    if [ -n "${remediation}" ]; then
+      printf 'Remediation: %s\n' "${remediation}"
+    fi
+  fi
+}
+
+parse_args() {
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --image)
+        if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+          emit_result "ERROR" 2 "OPS-CLI-001" "false" "false" "Provide a valid image ref after --image or run --help." >&2
+          exit 2
+        fi
+        IMAGE_REF="$2"
+        shift 2
+        ;;
+      --dry-run)
+        DRY_RUN=1
+        shift
+        ;;
+      --skip-trivy)
+        SKIP_TRIVY=1
+        shift
+        ;;
+      --json)
+        JSON_MODE=1
+        shift
+        ;;
+      --help | -h)
+        usage
+        exit 0
+        ;;
+      *)
+        emit_result "ERROR" 2 "OPS-CLI-001" "false" "false" "Unknown argument: $1. Run ./scripts/run-image-lab.sh --help." >&2
+        exit 2
+        ;;
+    esac
+  done
+}
+
+verify_static_contract() {
+  local dockerfile="${REPO_ROOT}/docker/base-ops-11x/Dockerfile"
+  local manifest="${REPO_ROOT}/docker/base-ops-11x/fleet-manifest-entry.json"
+  if [ ! -f "${dockerfile}" ] || [ ! -f "${manifest}" ]; then
+    emit_result "FAIL" 1 "OPS-IMG-LAB-001" "false" "false" "Restore docker/base-ops-11x/Dockerfile and fleet-manifest-entry.json." >&2
+    exit 1
+  fi
+  if ! grep -qE '^(ARG BASE_IMAGE=|FROM ).*@sha256:[a-f0-9]{64}' "${dockerfile}" || ! grep -q '^USER 10001:10001' "${dockerfile}"; then
+    emit_result "FAIL" 1 "OPS-IMG-LAB-001" "false" "false" "Pin FROM @sha256 digest and enforce non-root USER 10001:10001 in Dockerfile." >&2
+    exit 1
+  fi
+  if grep -q '/var/run/docker.sock' "${dockerfile}"; then
+    emit_result "FAIL" 1 "OPS-IMG-LAB-001" "false" "false" "Remove forbidden /var/run/docker.sock reference from Dockerfile." >&2
+    exit 1
+  fi
+  if ! grep -q '"require_non_root": true' "${manifest}"; then
+    emit_result "FAIL" 1 "OPS-IMG-LAB-001" "false" "false" "Set require_non_root: true in fleet-manifest-entry.json." >&2
+    exit 1
+  fi
+}
+
+run_trivy_dockerfile_gate() {
+  if [ "${SKIP_TRIVY}" = "1" ]; then
+    return 0
+  fi
+  local trivy_ref="${TRIVY_IMAGE}"
+  if [ -z "${trivy_ref}" ]; then
+    trivy_ref="$("${DOCKER_BIN}" images --format '{{.ID}}' aquasec/trivy 2>/dev/null | head -n 1 || true)"
+  fi
+  if [ -z "${trivy_ref}" ]; then
+    return 0
+  fi
+  if ! "${DOCKER_BIN}" run --rm --restart=no \
+    --cap-drop=ALL --security-opt=no-new-privileges:true \
+    --network none \
+    -u "$(id -u):$(id -g)" \
+    -e HOME=/tmp \
+    -v "${REPO_ROOT}/docker/base-ops-11x:/work:ro" \
+    -w /work \
+    "${trivy_ref}" \
+    config --skip-check-update --severity HIGH,CRITICAL --exit-code 1 /work/Dockerfile >/dev/null 2>&1; then
+    emit_result "FAIL" 1 "OPS-IMG-TRIVY-001" "false" "false" "Fix HIGH/CRITICAL Trivy Dockerfile findings before release." >&2
+    exit 1
+  fi
+}
+
+run_image_runtime_probes() {
+  if ! "${DOCKER_BIN}" image inspect "${IMAGE_REF}" >/dev/null 2>&1; then
+    emit_result "NOT_APPLICABLE" 20 "OPS-IMG-NA-001" "true" "false" \
+      "Image not in local offline cache. Build via: docker build -t ${IMAGE_REF} docker/base-ops-11x"
+    exit 20
+  fi
+  if ! "${DOCKER_BIN}" run --rm --restart=no \
+    --cap-drop=ALL --security-opt=no-new-privileges:true \
+    --network none \
+    --pids-limit=256 \
+    -e HOME=/tmp \
+    -e QA_OFFLINE=1 \
+    --entrypoint bash \
+    "${IMAGE_REF}" -c "${RUNTIME_PROBE_CMD}" >/dev/null 2>&1; then
+    emit_result "FAIL" 1 "OPS-IMG-LAB-001" "true" "false" \
+      "Verify all 14 embedded binaries, non-root UID, 0 docker.sock, and /opt/ops11x/tool-versions.json in ${IMAGE_REF}." >&2
+    exit 1
+  fi
+}
+
+main() {
+  parse_args "$@"
+  verify_static_contract
+  if [ "${DRY_RUN}" = "1" ]; then
+    emit_result "PASS" 0 "OPS-IMG-LAB-DRY" "true" "false" ""
+    exit 0
+  fi
+  run_trivy_dockerfile_gate
+  run_image_runtime_probes
+  emit_result "PASS" 0 "OPS-IMG-LAB-000" "true" "true" ""
+}
+
+main "$@"

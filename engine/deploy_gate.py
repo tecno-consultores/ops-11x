@@ -13,6 +13,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from engine._cli_ux import (
+    EXIT_CODES_HELP,
+    add_dual_ux_flags,
+    build_envelope,
+    emit_dual_output,
+    outcome_for,
+)
 from engine.inspect_topology import (
     TopologyValidationError,
     is_topology_stateful,
@@ -362,7 +369,9 @@ def evaluate_deploy_gate(req: DeployGateRequest) -> dict[str, Any]:
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Evaluate ops-11x deployment gate (read-only)."
+        description="Evaluate ops-11x deployment gate (read-only).",
+        epilog=EXIT_CODES_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--topology", required=True)
     parser.add_argument("--target-app", required=True)
@@ -372,6 +381,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--fleet-lock", default=None)
     parser.add_argument("--backup-unverified", action="store_true")
     parser.add_argument("--output", default=None)
+    add_dual_ux_flags(parser)
     return parser.parse_args(argv)
 
 
@@ -379,12 +389,20 @@ def _opt_path(raw: str | None) -> Path | None:
     return Path(raw).resolve() if raw else None
 
 
-def _emit_json_output(result: dict[str, Any], out_path: str | None) -> None:
-    rendered = json.dumps(result, indent=2, sort_keys=True)
+def _emit_json_output(
+    result: dict[str, Any], out_path: str | None, human_mode: bool = False
+) -> None:
     if out_path:
+        rendered = json.dumps(result, indent=2, sort_keys=True)
         Path(out_path).write_text(rendered + "\n", encoding="utf-8")
-    else:
-        print(rendered)
+        return
+    outcome = outcome_for(
+        result["verdict"] == "GO",
+        "OPS-GATE-000",
+        (1, "OPS-DEPLOY-GATE-01", "Fix blockers in verdict before promoting."),
+    )
+    env = build_envelope("engine.deploy_gate", outcome, result)
+    emit_dual_output(human_mode=human_mode, envelope=env, raw_payload=result)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -402,9 +420,19 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = evaluate_deploy_gate(req)
     except TopologyValidationError as exc:
-        print(json.dumps({"verdict": "NO_GO", "error": str(exc)}), file=sys.stderr)
+        print(
+            json.dumps(
+                {
+                    "verdict": "NO_GO",
+                    "diagnostic_code": "OPS-DEPLOY-GATE-01",
+                    "error": str(exc),
+                    "remediation": "Validate client-topology against schemas/client-topology.schema.json.",
+                }
+            ),
+            file=sys.stderr,
+        )
         return 1
-    _emit_json_output(result, args.output)
+    _emit_json_output(result, args.output, human_mode=args.human)
     return 0 if result["verdict"] == "GO" else 1
 
 

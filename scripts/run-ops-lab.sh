@@ -14,6 +14,39 @@ export QA_MAX_CONCURRENT_CONTAINERS=1
 export COMPOSE_PARALLEL_LIMIT=1
 
 LAB_NET="ops11x-lab-internal-$$"
+JSON_MODE=0
+
+usage() {
+  cat <<'EOF'
+Usage: run-ops-lab.sh [--json] [--help]
+Runs the host-orchestrated offline trimodal lab (7 scenarios + qa-11x-hub dogfooding)
+on a Docker --internal network (non-root, --cap-drop=ALL, 0 docker.sock, 0 live mutations).
+
+Exit codes (QA-CLI-DUAL-UX-01):
+  0  PASS (all 7 trimodal lab scenarios verified)
+  1  FAIL (lab assertion failed)
+  2  CLI usage error (OPS-CLI-001; run with --help)
+EOF
+}
+
+parse_args() {
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --json)
+        JSON_MODE=1
+        shift
+        ;;
+      --help | -h)
+        usage
+        exit 0
+        ;;
+      *)
+        printf '{"schema_version":"1.0.0","command":"run-ops-lab.sh","status":"ERROR","exit_code":2,"diagnostic_code":"OPS-CLI-001","error":"Unknown argument: %s","remediation":"Run ./scripts/run-ops-lab.sh --help"}\n' "$1" >&2
+        exit 2
+        ;;
+    esac
+  done
+}
 
 cleanup() {
   docker network rm "${LAB_NET}" >/dev/null 2>&1 || true
@@ -21,6 +54,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 main() {
+  parse_args "$@"
   docker network create --driver bridge --internal "${LAB_NET}" >/dev/null
 
   docker run --rm -i --restart=no --init \
@@ -33,6 +67,7 @@ main() {
     -e PYTHONDONTWRITEBYTECODE=1 \
     -e PYTHONPATH=/app \
     -e QA_OFFLINE=1 \
+    -e OPS11X_LAB_JSON="${JSON_MODE}" \
     -v "${REPO_ROOT}:/app:ro" \
     -w /app \
     "${QA_PYTHON_IMAGE}" \
@@ -228,7 +263,27 @@ assert k8s_ai_info["ai_gateway"]["gateway_engine"] == "bifrost"
 k8s_ai_sarif = audit_workspace(k8s_ai_dir)
 assert k8s_ai_sarif["runs"][0]["results"] == [], f"Unexpected M4 findings: {k8s_ai_sarif['runs'][0]['results']}"
 
-print("✅ Trimodal offline lab (Virgin/Nominal/Degraded + M2 Proxmox/Zot/DR/Drift + M3 Greenmask/Obs-Lite + M4 K8s/AI-Gateway) + qa-11x-hub dogfooding PASSED (0 live mutations)")
+import os
+
+if os.environ.get("OPS11X_LAB_JSON") == "1":
+    print(
+        json.dumps(
+            {
+                "schema_version": "1.0.0",
+                "command": "run-ops-lab.sh",
+                "status": "PASS",
+                "exit_code": 0,
+                "diagnostic_code": "OPS-LAB-000",
+                "scenarios_passed": 7,
+                "live_mutations": 0,
+                "remediation": "",
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+else:
+    print("✅ Trimodal offline lab (Virgin/Nominal/Degraded + M2 Proxmox/Zot/DR/Drift + M3 Greenmask/Obs-Lite + M4 K8s/AI-Gateway) + qa-11x-hub dogfooding PASSED (0 live mutations)")
 PY
 }
 

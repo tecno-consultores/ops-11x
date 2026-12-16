@@ -13,6 +13,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from engine._cli_ux import (
+    EXIT_CODES_HELP,
+    add_dual_ux_flags,
+    build_envelope,
+    emit_dual_output,
+    outcome_for,
+)
 from engine._yaml_lite import YamlParseError, parse_structured_text
 
 _STATEFUL_TF_TYPES = frozenset(
@@ -334,28 +341,55 @@ def analyze_plan(
     }
 
 
-def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint for offline blast-radius analysis."""
-    parser = argparse.ArgumentParser(description="Analyze plan blast radius offline")
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Analyze plan blast radius offline",
+        epilog=EXIT_CODES_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("--plan", required=True, help="Path to plan JSON/YAML file")
     parser.add_argument(
         "--backup-override-verified",
         action="store_true",
         help="Explicitly confirm verified Restic backup + logical dump override",
     )
-    args = parser.parse_args(argv)
+    add_dual_ux_flags(parser)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for offline blast-radius analysis."""
+    args = _build_parser().parse_args(argv)
     try:
         result = analyze_plan(
             Path(args.plan), backup_override_verified=args.backup_override_verified
         )
     except PlanAnalysisError as exc:
         print(
-            json.dumps({"status": "ERROR", "error": str(exc)}, indent=2),
+            json.dumps(
+                {
+                    "status": "ERROR",
+                    "diagnostic_code": "OPS-BLAST-002",
+                    "error": str(exc),
+                    "remediation": "Supply a valid OpenTofu, Ansible, Compose, or Squawk JSON/YAML plan.",
+                },
+                indent=2,
+            ),
             file=sys.stderr,
         )
         return 2
-    print(json.dumps(result, indent=2, sort_keys=True))
-    return 2 if result["blocked"] else 0
+    outcome = outcome_for(
+        not result["blocked"],
+        "OPS-BLAST-000",
+        (
+            2,
+            "OPS-BLAST-001",
+            "Verify encrypted Restic backup + logical dump and pass --backup-override-verified.",
+        ),
+    )
+    env = build_envelope("engine.analyze_plan", outcome, result)
+    emit_dual_output(human_mode=args.human, envelope=env, raw_payload=result)
+    return outcome.exit_code
 
 
 if __name__ == "__main__":  # pragma: no cover

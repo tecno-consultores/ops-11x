@@ -16,6 +16,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from engine._cli_ux import (
+    EXIT_CODES_HELP,
+    add_dual_ux_flags,
+    build_envelope,
+    emit_dual_output,
+    outcome_for,
+)
 from engine._sarif_rules import (
     SEVERITY_TO_LEVEL,
     SEVERITY_TO_SCORE,
@@ -452,17 +459,24 @@ def audit_drift(topology_path: Path, opts: DriftOptions) -> dict[str, Any]:
     return _build_drift_sarif(findings)
 
 
-def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint for offline or opt-in read-only drift auditing."""
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Audit infrastructure drift (SARIF 2.1.0)"
+        description="Audit infrastructure drift (SARIF 2.1.0)",
+        epilog=EXIT_CODES_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--topology", required=True)
     parser.add_argument("--observed-state", default=None)
     parser.add_argument("--target-url", default=None)
     parser.add_argument("--allow-live-ro", action="store_true")
     parser.add_argument("--timeout", type=float, default=5.0)
-    args = parser.parse_args(argv)
+    add_dual_ux_flags(parser)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for offline or opt-in read-only drift auditing."""
+    args = _build_parser().parse_args(argv)
     opts = DriftOptions(
         observed_state_path=Path(args.observed_state) if args.observed_state else None,
         target_url=args.target_url,
@@ -472,9 +486,25 @@ def main(argv: list[str] | None = None) -> int:
     try:
         sarif = audit_drift(Path(args.topology), opts)
     except (DriftAuditError, json.JSONDecodeError) as exc:
-        print(json.dumps({"status": "ERROR", "error": str(exc)}, indent=2))
+        print(
+            json.dumps(
+                {
+                    "status": "ERROR",
+                    "diagnostic_code": "OPS-DRIFT-002",
+                    "error": str(exc),
+                    "remediation": "Provide --observed-state or --allow-live-ro --target-url <public-https>.",
+                },
+                indent=2,
+            )
+        )
         return 2
-    print(json.dumps(sarif, indent=2, sort_keys=True))
+    outcome = outcome_for(
+        not sarif["runs"][0]["results"],
+        "OPS-DRIFT-000",
+        (0, "OPS-DRIFT-001", "Reconcile drift via Ansible/Semaphore."),
+    )
+    env = build_envelope("engine.audit_drift", outcome, sarif)
+    emit_dual_output(human_mode=args.human, envelope=env, raw_payload=sarif)
     return 0
 
 

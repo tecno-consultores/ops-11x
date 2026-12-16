@@ -3,6 +3,8 @@
 
 # `sinfallas/base-ops-11x` Tool Image
 
+> 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](README.es.md)
+
 Hardened non-root multi-stage Dockerfile assembling the pinned `ops-11x` 2026 toolset:
 
 - **Static Go/Rust CLIs:** `opentofu`, `tflint`, `sops`, `age`, `conftest`, `trivy`, `restic`, `zstd`, `cosign`, `squawk`, `gitleaks` (MIT), `greenmask` (Apache-2.0)
@@ -15,4 +17,14 @@ Activate the optional profile in `docker-compose.qa.yml` once `sinfallas/base-op
 
 ```bash
 docker compose --profile ops-tools -f docker-compose.qa.yml run --rm -T qa-ops-tools -c 'cat /opt/ops11x/tool-versions.json'
+```
+
+## Offline Image Lab (`make qa-lab-image`)
+
+Verify the image contract offline (`--network none`, non-root `UID != 0`, `0` `/var/run/docker.sock`, `Trivy` `0` HIGH/CRITICAL, and all `14` embedded binaries):
+
+```bash
+make qa-lab-image
+# Or with deterministic JSON output for AI agents:
+./scripts/run-image-lab.sh --image sinfallas/base-ops-11x:1.0.0 --json
 ```

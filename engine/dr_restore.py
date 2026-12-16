@@ -12,6 +12,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from engine._cli_ux import (
+    EXIT_CODES_HELP,
+    add_dual_ux_flags,
+    build_envelope,
+    emit_dual_output,
+    outcome_for,
+)
 from engine._sarif_rules import redact_sec06_text
 from engine._topology_schema import TopologyValidationError
 from engine.inspect_topology import load_topology
@@ -230,22 +237,37 @@ def verify_dr_restore(
     }
 
 
-def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint for offline DR restore verification."""
-    parser = argparse.ArgumentParser(description="Verify DR backup restore offline")
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Verify DR backup restore offline",
+        epilog=EXIT_CODES_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("--topology", required=True)
     parser.add_argument("--report", default=None)
     parser.add_argument("--max-age-hours", type=int, default=168)
     parser.add_argument("--max-rto-seconds", type=float, default=300.0)
-    args = parser.parse_args(argv)
+    add_dual_ux_flags(parser)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for offline DR restore verification."""
+    args = _build_parser().parse_args(argv)
     opts = DrVerifyOptions(
         report_path=Path(args.report) if args.report else None,
         max_age_hours=args.max_age_hours,
         max_rto_seconds=args.max_rto_seconds,
     )
     out = verify_dr_restore(Path(args.topology), opts)
-    print(json.dumps(out, indent=2, sort_keys=True))
-    return 0 if out["verdict"] == "VERIFIED" else 2
+    outcome = outcome_for(
+        out["verdict"] == "VERIFIED",
+        "OPS-DR-000",
+        (2, "OPS-DR-001", f"Run `{out['operator_drill_command']}` and re-verify."),
+    )
+    env = build_envelope("engine.dr_restore", outcome, out)
+    emit_dual_output(human_mode=args.human, envelope=env, raw_payload=out)
+    return outcome.exit_code
 
 
 if __name__ == "__main__":  # pragma: no cover

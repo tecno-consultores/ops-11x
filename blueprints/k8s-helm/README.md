@@ -1,4 +1,9 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (C) 2026 Tecno Consultores -->
+
 # `k8s-helm/` — Optional Layer 2 Cloud-Native Blueprints (`Pod Security: restricted`)
+
+> 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](README.es.md)
 
 `blueprints/k8s-helm/` provides optional Layer 2 Kubernetes/Helm and GitOps blueprints for clients adopting K3s, kubeadm, EKS, or AKS while upholding all 5 `ops-11x` Constitutional Laws.
 

@@ -11,6 +11,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Applied all 4 Ecosystem Section 7 universal quality mandates across `ops-11x` without mutating any frozen `v1.0.0` schema or MCP tool contract:
+  1. **Dual Human + AI-Agent UX (`QA-CLI-DUAL-UX-01`):** Added unified `ops-11x` CLI (`engine/cli.py` + `engine/_cli_ux.py` + `[project.scripts]`), uniform `--help`/`--json`/`--human` support with remediation hints and fixed exit codes (`0`/`1`/`2`/`20`) across all 8 `engine/*.py` validators, `ops-11x-deploy-gate` (`--help`/`--status --json` when `SSH_ORIGINAL_COMMAND` is empty), `mcp-ops-11x --json`, `scripts/run-ops-lab.sh --json`, and `scripts/run-dr-restore-drill.sh --json`.
+  2. **Dedicated Docker Image Offline Lab (`make qa-lab-image`):** Added `scripts/run-image-lab.sh` (`--network none`, non-root `UID != 0`, `0` `/var/run/docker.sock`, Trivy `0` HIGH/CRITICAL, `14` embedded tool binary probes, deterministic `--json` + exit `20` N/A when image is absent from offline cache) with BATS + rootless `kcov >= 95%` coverage.
+  3. **100% EN + ES Human Documentation Parity:** Added missing Spanish 1:1 mirrors with reciprocal language banners and H2/H3 parity for `docker/base-ops-11x/README.es.md`, `blueprints/{ai-gateway,k8s-helm,observability-lite}/README.es.md`, `packaging/deb-payloads/README.es.md`, and `docs/adr/0001-record-architecture-decisions.es.md`.
+  4. **Dual Documentation (Humans + AI Agents):** Added concise root `llms.txt` (`<= 4 KB`) summarizing the 5 constitutional laws, CLI subcommands, frozen `8/8` MCP tools, `--json` flags, fixed exit codes, and frozen schemas.
+
 ## [1.0.0] - 2026-12-16
 
 ### Added

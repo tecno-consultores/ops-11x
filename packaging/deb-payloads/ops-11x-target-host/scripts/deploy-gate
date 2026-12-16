@@ -11,6 +11,30 @@ readonly DRY_RUN="${OPS11X_DRY_RUN:-0}"
 readonly COMPOSE_BIN="${OPS11X_COMPOSE_BIN:-docker}"
 readonly CMD_REGEX='^(deploy|rollback) ([a-z0-9][a-z0-9-]{0,62}) (sha256:[a-f0-9]{64})$'
 
+usage() {
+  cat <<'EOF'
+ops-11x-deploy-gate — Restricted SSH Forced-Command Wrapper (OPS-DEPLOY-GATE-01)
+
+Usage (Human inspection / AI agent introspection without SSH_ORIGINAL_COMMAND):
+  ops-11x-deploy-gate --help            Show usage, contract, and exit codes (exit 0)
+  ops-11x-deploy-gate --status --json   Emit deterministic JSON gate metadata (exit 0)
+
+Usage (Production SSH forced-command via authorized_keys):
+  SSH_ORIGINAL_COMMAND="deploy <app-slug> sha256:<64-hex>" ops-11x-deploy-gate
+  SSH_ORIGINAL_COMMAND="rollback <app-slug> sha256:<64-hex>" ops-11x-deploy-gate
+
+Exit codes (QA-CLI-DUAL-UX-01):
+  0    Accepted / executed / help shown
+  2    Invalid CLI flag (OPS-GATE-002; run with --help)
+  126  SSH forced-command rejected fail-closed (OPS-GATE-126)
+EOF
+}
+
+emit_status_json() {
+  printf '{"schema_version":"1.0.0","command":"ops-11x-deploy-gate","status":"PASS","exit_code":0,"diagnostic_code":"OPS-GATE-000","allowed_actions":["deploy","rollback"],"apps_dir":"%s","dry_run":%s,"remediation":""}\n' \
+    "${APPS_DIR}" "${DRY_RUN}"
+}
+
 log_event() {
   local event="$1"
   local action="$2"
@@ -35,6 +59,27 @@ reject_command() {
 
 main() {
   local raw_cmd="${SSH_ORIGINAL_COMMAND:-}"
+
+  if [ -z "${raw_cmd}" ] && [ "$#" -gt 0 ]; then
+    case "$1" in
+      --help | -h)
+        if [ "${2:-}" = "--json" ]; then
+          emit_status_json
+        else
+          usage
+        fi
+        exit 0
+        ;;
+      --status | --json)
+        emit_status_json
+        exit 0
+        ;;
+      *)
+        printf '{"schema_version":"1.0.0","command":"ops-11x-deploy-gate","status":"ERROR","exit_code":2,"diagnostic_code":"OPS-GATE-002","error":"Unknown option: %s","remediation":"Run ops-11x-deploy-gate --help"}\n' "$1" >&2
+        exit 2
+        ;;
+    esac
+  fi
 
   if [ -z "${raw_cmd}" ]; then
     reject_command "empty_command"

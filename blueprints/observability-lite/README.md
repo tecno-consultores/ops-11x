@@ -1,4 +1,9 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (C) 2026 Tecno Consultores -->
+
 # `observability-lite/` — Hardened Day-2 Stack (`< 1 GB RAM`, Zero `docker.sock`)
+
+> 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](README.es.md)
 
 `blueprints/observability-lite/` delivers full metrics, logs, Sentry-compatible error tracking, collaborative IPS, and lightweight host telemetry inside a single **Proxmox LXC / small VPS under `1 GB RAM`** (`928 MiB` total declared `mem_limit <= 1024 MiB`), built 100% on MIT / Apache-2.0 open-source components.
 
