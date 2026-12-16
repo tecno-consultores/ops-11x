@@ -1,0 +1,11 @@
+[
+  {
+    "RuleID": "generic-api-key",
+    "Description": "Detected generic secret pattern in ops config",
+    "File": "config/unsafe-sample.yml",
+    "StartLine": 12,
+    "Secret": "REDACTED",
+    "Match": "REDACTED",
+    "Fingerprint": "config/unsafe-sample.yml:generic-api-key:12"
+  }
+]

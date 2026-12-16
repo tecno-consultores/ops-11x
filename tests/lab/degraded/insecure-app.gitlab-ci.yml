@@ -1,0 +1,11 @@
+include:
+  - project: "untrusted-group/random-templates"
+    ref: "main"
+    file: "deploy.yml"
+
+deploy_prod_unprotected:
+  stage: deploy
+  tags:
+    - target_host
+  script:
+    - echo "Calling Semaphore with $SEMAPHORE_API_TOKEN"

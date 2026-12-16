@@ -25,8 +25,8 @@
 | :--- | :--- | :--- |
 | `engine/` | Python 3.15 stdlib puro (`dependencies = []`) | `ruff`, `mypy --strict`, Radon `CC <= 5`, `pytest` cobertura de ramas/diff `>= 95%` (`COVERAGE_FILE=/tmp/.coverage`), pruebas de mutación (`MSI >= 80%`). |
 | `mcp-server/` | TypeScript / Node (`@sinfallas/mcp-ops-11x`) | `tsc --noEmit` estricto, ESLint / SonarJS `<= 15`, `.npmrc` `ignore-scripts=true`, Vitest cobertura `>= 95%`, pruebas de contrato SDK `InMemoryTransport` (`QA-CONTRACT-SDK-01`), anti-cuelgue `TTY` dual CLI/MCP (`QA-CLI-TTY-01`). |
-| `packaging/deb/` y `scripts/` | Bash + dpkg | `shellcheck -x`, `shfmt`, suites BATS unitarias y de integración, compilación `.deb` reproducible (`SOURCE_DATE_EPOCH`) + verificación `dpkg-deb`/`lintian` para Ubuntu LTS y Debian Stable, permiso ejecutable `100755` (`QA-GIT-MODE-01`). |
-| `blueprints/` y `schemas/` | Ansible, GitLab CI, Compose, JSON Schema | `ansible-lint`, `trivy config`, políticas OPA/Conftest, validación JSON Schema, cero etiquetas `:latest`, cero exposición de BD en `0.0.0.0`. |
+| `packaging/deb-payloads/` y `scripts/` | Bash (payloads Launchpad.net manuales y simulacros host) | `shellcheck -x`, `shfmt`, suites BATS unitarias/integración + `kcov >= 95%` rootless, validación de `MANIFEST.json` (`Conflicts: gitlab-runner`), permiso ejecutable `100755` (`QA-GIT-MODE-01`), simulacro real desechable PG17 sobre red `--internal`. |
+| `blueprints/`, `docker/` y `schemas/` | OpenTofu, OPA Rego v1, Ansible, GitLab CI, Compose, Dockerfile, JSON Schema | `trivy config` (`0` HIGH/CRITICAL), políticas OPA/Conftest Rego v1, `tofu test` (`mock_provider`), validación JSON Schema, cero etiquetas `:latest`, cero exposición de BD en `0.0.0.0`. |
 | `architecture/` | FINOS CALM | `validate_calm_architecture` sobre `architecture/ops-11x.calm.json`. |
 | `docs/specs/features/` | SDD / EARS | `verify_spec_conformance.py` exigiendo trazabilidad `REQ-NNN` (`archivo:L<línea>` + token literal `REQ-NNN` en tests) con cero requisitos `MUST` en `PENDING`/`MISSING` antes de certificar código productivo. |
 
@@ -48,7 +48,9 @@ Todos los objetivos se ejecutan serializados dentro de contenedores Docker Linux
 - `make qa-lint` — Escaneo de secretos, Ruff check/format, `mypy --strict`, Radon Grado A (`CC <= 5`, `MI >= A`), Bandit, validación de llaves JSON duplicadas, auditoría de workflows GitHub Actions (`lint_workflows.py`), `tsc --noEmit`, ShellCheck (`-x`) y `shfmt -i 2 -ci -d`.
 - `make qa-unit` — Pytest (`>= 95%` cobertura de ramas en `engine/`), suite TypeScript MCP SDK `InMemoryTransport` (`>= 95%` cobertura de líneas/funciones en `mcp-server/src/`) y BATS + `kcov` rootless (`>= 95%` cobertura de líneas en `.agents/.cache/coverage/bash.xml`).
 - `make qa-mutation` — Pruebas de mutación Python `mutmut` + compuerta determinista `mutmut_gates.py` (`MSI >= 80%`).
-- `make qa-deb` — Compilación reproducible offline de los `.deb` y verificación SHA-256 en Ubuntu `24.04` y Debian `12` (`SOURCE_DATE_EPOCH`).
-- `make qa-lab` — Laboratorio offline trimodal (`Virgin`/`Nominal`/`Degraded`) + dogfooding `qa-11x-hub` sobre red Docker `--internal` (`0` mutaciones vivas).
-- `make qa-spec` — `verify_roadmap_consistency.py` y `verify_spec_conformance.py` (`REQ-001`..`REQ-024`).
+- `make qa-payloads` — Valida los payloads manuales para Launchpad.net (`packaging/deb-payloads/`), manifiestos, permisos y BATS/kcov (`>= 95%`).
+- `make qa-dr` — Ejecuta el simulacro desechable serializado non-root de restore PG17 (`scripts/run-dr-restore-drill.sh`) sobre red Docker `--internal` (`0` `docker.sock` dentro de contenedores).
+- `make qa-tofu` — Perfil opcional `sinfallas/base-ops-11x` (`--profile ops-tools`) ejecutando `tofu test` (`mock_provider`) y Conftest OPA Rego v1.
+- `make qa-lab` — Laboratorio offline trimodal (`Virgin`/`Nominal`/`Degraded` + `Proxmox`/`Zot`/Blast-Radius/`Squawk`/`Gitleaks`/`OPS-GL-*`/Drift/DR) + dogfooding `qa-11x-hub` sobre red Docker `--internal` (`0` mutaciones vivas).
+- `make qa-spec` — `verify_roadmap_consistency.py` y `verify_spec_conformance.py` sobre `v010` (`REQ-001`..`REQ-024`, 3 `RETIRED`) y `v020` (`REQ-025`..`REQ-046`).
 - `make qa-ci` / `make qa-all` / `make certify` — Paridad completa de CI y compuerta de certificación QA-11X.

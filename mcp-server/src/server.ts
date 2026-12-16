@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Tecno Consultores
-// REQ-021, REQ-022 / OPS-DEPLOY-GATE-01: Minimalist 4-tool strictly read-only/plan/gate MCP server.
+// REQ-022, REQ-038, REQ-039 / OPS-DEPLOY-GATE-01: Minimalist 8-tool strictly read-only/plan/gate MCP server.
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { createPythonEngineExecutor, type EngineExecutor } from "./engineBridge";
 import { resolveSafeWorkspaceFile, resolveSafeWorkspaceRoot } from "./pathGuard";
 
-export const V010_MCP_TOOL_NAMES = [
+export const OPS11X_MCP_TOOL_NAMES = [
   "inspect_infra_topology",
   "audit_infra_hardening",
   "evaluate_deploy_gate",
   "generate_release_runbook",
+  "bootstrap_or_merge_ops",
+  "analyze_plan_blast_radius",
+  "verify_dr_backup_restore",
+  "audit_live_drift",
 ] as const;
 
 export const MAX_ALLOWED_MCP_TOOLS = 8;
@@ -190,16 +194,184 @@ function registerGenerateRunbookTool(
   );
 }
 
+function registerBootstrapOpsTool(
+  server: McpServer,
+  runEngine: EngineExecutor,
+): void {
+  server.tool(
+    "bootstrap_or_merge_ops",
+    "Hydrates starter ops-11x configs inside a confined local workspace (dry_run: true default, zero production overwrites).",
+    {
+      workspace_path: z.string().min(1),
+      client: z.string().min(2),
+      provider: z.enum(["ssh_existing", "proxmox", "aws", "azure"]).optional(),
+      profile: z.enum(["gitlab_registry", "zot", "zero_registry_zstd"]).optional(),
+      dry_run: z.boolean().optional(),
+      write_examples_on_conflict: z.boolean().optional(),
+    },
+    async (input) => {
+      try {
+        const ws = resolveSafeWorkspaceRoot(input.workspace_path);
+        const args = [
+          "--target",
+          ws,
+          "--client",
+          input.client,
+          "--provider",
+          input.provider ?? "ssh_existing",
+          "--profile",
+          input.profile ?? "gitlab_registry",
+        ];
+        if (input.dry_run === false) {
+          args.push("--apply");
+        }
+        if (input.write_examples_on_conflict === true) {
+          args.push("--write-examples");
+        }
+        const res = runEngine("engine.bootstrap_ops", args);
+        return formatToolText(
+          res.stdout.trim() || res.stderr.trim(),
+          res.exitCode !== 0,
+        );
+      } catch (error) {
+        return handleError(error);
+      }
+    },
+  );
+}
+
+function registerAnalyzeBlastRadiusTool(
+  server: McpServer,
+  runEngine: EngineExecutor,
+): void {
+  server.tool(
+    "analyze_plan_blast_radius",
+    "Offline blast-radius classifier for OpenTofu plans, Ansible --check diffs, Compose configs, and Squawk PG17 migrations (blocks destructive DB/volume actions).",
+    {
+      workspace_path: z.string().min(1),
+      plan_path: z.string().min(1),
+      backup_override_verified: z.boolean().optional(),
+    },
+    async ({ workspace_path, plan_path, backup_override_verified }) => {
+      try {
+        const ws = resolveSafeWorkspaceRoot(workspace_path);
+        const planFile = resolveSafeWorkspaceFile(ws, plan_path);
+        const args = ["--plan", planFile];
+        if (backup_override_verified === true) {
+          args.push("--backup-override-verified");
+        }
+        const res = runEngine("engine.analyze_plan", args);
+        const payload = res.stdout.trim() || res.stderr.trim();
+        const isHardError = res.exitCode !== 0 && !res.stdout.trim();
+        return formatToolText(payload, isHardError);
+      } catch (error) {
+        return handleError(error);
+      }
+    },
+  );
+}
+
+function registerVerifyDrRestoreTool(
+  server: McpServer,
+  runEngine: EngineExecutor,
+): void {
+  server.tool(
+    "verify_dr_backup_restore",
+    "Offline verification of backup topology and host-orchestrated disposable PG17 DR restore reports (zero docker.sock).",
+    {
+      workspace_path: z.string().min(1),
+      topology_path: z.string().min(1),
+      report_path: z.string().min(1).optional(),
+      max_age_hours: z.number().int().positive().optional(),
+      max_rto_seconds: z.number().positive().optional(),
+    },
+    async (input) => {
+      try {
+        const ws = resolveSafeWorkspaceRoot(input.workspace_path);
+        const topo = resolveSafeWorkspaceFile(ws, input.topology_path);
+        const args = ["--topology", topo];
+        if (input.report_path !== undefined) {
+          args.push("--report", resolveSafeWorkspaceFile(ws, input.report_path));
+        }
+        if (input.max_age_hours !== undefined) {
+          args.push("--max-age-hours", String(input.max_age_hours));
+        }
+        if (input.max_rto_seconds !== undefined) {
+          args.push("--max-rto-seconds", String(input.max_rto_seconds));
+        }
+        const res = runEngine("engine.dr_restore", args);
+        return formatToolText(
+          res.stdout.trim() || res.stderr.trim(),
+          res.exitCode !== 0 && !res.stdout.trim(),
+        );
+      } catch (error) {
+        return handleError(error);
+      }
+    },
+  );
+}
+
+function registerAuditLiveDriftTool(
+  server: McpServer,
+  runEngine: EngineExecutor,
+): void {
+  server.tool(
+    "audit_live_drift",
+    "Compares declared topology vs observed state snapshot (offline default) or opt-in read-only HTTPS probe with OWASP anti-SSRF -> SARIF 2.1.0 (SEC-06).",
+    {
+      workspace_path: z.string().min(1),
+      topology_path: z.string().min(1),
+      observed_state_path: z.string().min(1).optional(),
+      target_url: z.string().min(1).optional(),
+      allow_live_ro: z.boolean().optional(),
+      timeout_seconds: z.number().positive().max(5).optional(),
+    },
+    async (input) => {
+      try {
+        const ws = resolveSafeWorkspaceRoot(input.workspace_path);
+        const topo = resolveSafeWorkspaceFile(ws, input.topology_path);
+        const args = ["--topology", topo];
+        if (input.observed_state_path !== undefined) {
+          args.push(
+            "--observed-state",
+            resolveSafeWorkspaceFile(ws, input.observed_state_path),
+          );
+        }
+        if (input.target_url !== undefined) {
+          args.push("--target-url", input.target_url);
+        }
+        if (input.allow_live_ro === true) {
+          args.push("--allow-live-ro");
+        }
+        if (input.timeout_seconds !== undefined) {
+          args.push("--timeout", String(input.timeout_seconds));
+        }
+        const res = runEngine("engine.audit_drift", args);
+        return formatToolText(
+          res.stdout.trim() || res.stderr.trim(),
+          res.exitCode !== 0,
+        );
+      } catch (error) {
+        return handleError(error);
+      }
+    },
+  );
+}
+
 export function createOpsMcpServer(
   runEngine: EngineExecutor = createPythonEngineExecutor(),
 ): McpServer {
   const server = new McpServer({
     name: "@sinfallas/mcp-ops-11x",
-    version: "0.1.0",
+    version: "0.2.0",
   });
   registerInspectTopologyTool(server, runEngine);
   registerAuditHardeningTool(server, runEngine);
   registerEvaluateDeployGateTool(server, runEngine);
   registerGenerateRunbookTool(server, runEngine);
+  registerBootstrapOpsTool(server, runEngine);
+  registerAnalyzeBlastRadiusTool(server, runEngine);
+  registerVerifyDrRestoreTool(server, runEngine);
+  registerAuditLiveDriftTool(server, runEngine);
   return server;
 }

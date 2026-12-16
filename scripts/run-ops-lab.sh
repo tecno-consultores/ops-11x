@@ -42,8 +42,12 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from engine.analyze_plan import analyze_plan
+from engine.audit_drift import DriftOptions, audit_drift
 from engine.audit_hardening import audit_workspace
+from engine.bootstrap_ops import BootstrapOptions, bootstrap_workspace
 from engine.deploy_gate import DeployGateRequest, evaluate_deploy_gate
+from engine.dr_restore import DrVerifyOptions, verify_dr_restore
 from engine.inspect_topology import inspect_workspace_topology
 from engine.runbook_gen import RunbookBlockedError, generate_release_runbook
 
@@ -97,7 +101,9 @@ with tempfile.TemporaryDirectory(prefix="ops11x-degraded-") as tmp:
     deg = Path(tmp) / "degraded"
     shutil.copytree(LAB / "degraded", deg)
     (deg / ".env").write_text("API_KEY=fake-lab-degraded-secret-0001\n", encoding="utf-8")
-    d_sarif = audit_workspace(deg)
+    d_sarif = audit_workspace(
+        deg, external_sarif_paths=[deg / "gitleaks-redacted.json"]
+    )
     rule_ids = {r["ruleId"] for r in d_sarif["runs"][0]["results"]}
     expected = {
         "OPS-SEC-001",
@@ -107,9 +113,15 @@ with tempfile.TemporaryDirectory(prefix="ops11x-degraded-") as tmp:
         "OPS-CNT-002",
         "OPS-SOC-001",
         "OPS-CI-001",
+        "OPS-GL-001",
+        "OPS-GL-002",
+        "OPS-GL-003",
+        "OPS-GL-004",
+        "GITLEAKS-generic-api-key",
     }
     assert expected.issubset(rule_ids), f"Missing rules: {expected - rule_ids}"
     assert "fake-lab-degraded-secret-0001" not in json.dumps(d_sarif)
+    assert "REDACTED" not in json.dumps(d_sarif) or "REDACTED_SEC06" in json.dumps(d_sarif)
     d_gate = evaluate_deploy_gate(
         DeployGateRequest(
             topology_path=deg / "client-topology.yaml",
@@ -151,7 +163,35 @@ h_rb = generate_release_runbook(hub_dir / "client-topology.yaml", h_gate)
 assert h_rb["metadata"]["live_mutations_executed"] == 0
 assert DIGEST_PREV in h_rb["metadata"]["rollback_command"]
 
-print("✅ Trimodal offline lab (Virgin/Nominal/Degraded) + qa-11x-hub dogfooding PASSED (0 live mutations)")
+# 5. Milestone 2 (v0.2.0): Proxmox + Zot, OpenTofu/Squawk blast radius, Bootstrap, DR, Drift (REQ-045)
+pz_dir = LAB / "nominal-proxmox-zot"
+pz_info = inspect_workspace_topology(pz_dir)
+assert pz_info["provider"] == "proxmox" and pz_info["artifact_profile"] == "zot"
+
+tf_blast = analyze_plan(LAB / "degraded/tfplan-destructive-db.json")
+assert tf_blast["risk_level"] == "DESTRUCTIVE" and tf_blast["blocked"] is True
+
+sq_blast = analyze_plan(LAB / "degraded/squawk-unsafe-migration.json")
+assert sq_blast["risk_level"] == "DESTRUCTIVE" and sq_blast["blocked"] is True
+
+drift_sarif = audit_drift(
+    pz_dir / "client-topology.yaml",
+    DriftOptions(observed_state_path=LAB / "degraded/observed-drift.json"),
+)
+drift_rules = {r["ruleId"] for r in drift_sarif["runs"][0]["results"]}
+assert {"OPS-DRIFT-TLS", "OPS-DRIFT-HSTS", "OPS-DRIFT-TOFU", "OPS-DRIFT-ANSIBLE"}.issubset(drift_rules)
+
+dr_unverified = verify_dr_restore(pz_dir / "client-topology.yaml", DrVerifyOptions())
+assert dr_unverified["verdict"] == "UNVERIFIED"
+
+with tempfile.TemporaryDirectory(prefix="ops11x-bootstrap-") as boot_tmp:
+    boot_plan = bootstrap_workspace(
+        Path(boot_tmp),
+        BootstrapOptions(client="lab-boot", provider="proxmox", profile="zot", dry_run=True),
+    )
+    assert boot_plan["dry_run"] is True and not (Path(boot_tmp) / "client-topology.yaml").exists()
+
+print("✅ Trimodal offline lab (Virgin/Nominal/Degraded + Proxmox/Zot/Blast/Drift/DR) + qa-11x-hub dogfooding PASSED (0 live mutations)")
 PY
 }
 

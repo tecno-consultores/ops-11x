@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ops-11x.tecnoconsultores.net/schemas/ops-blast-radius.schema.json",
+  "title": "ops-11x Plan Blast Radius Verdict (v1.0.0)",
+  "description": "Deterministic offline blast-radius classification for OpenTofu plans, Ansible --check diffs, Compose configs, and Squawk PG17 migrations (OPS-BACKUP-BEFORE-MUTATE-01 / REQ-026 / REQ-034).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "source_format",
+    "risk_level",
+    "blocked",
+    "resource_counts",
+    "destructive_targets",
+    "warnings",
+    "generated_at_utc"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "source_format": {
+      "type": "string",
+      "enum": [
+        "opentofu_plan_json",
+        "ansible_check_diff",
+        "compose_config",
+        "squawk_migrations"
+      ]
+    },
+    "risk_level": {
+      "type": "string",
+      "enum": [
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "DESTRUCTIVE"
+      ]
+    },
+    "blocked": {
+      "type": "boolean"
+    },
+    "backup_override_verified": {
+      "type": "boolean",
+      "default": false
+    },
+    "resource_counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "create",
+        "update",
+        "replace",
+        "delete"
+      ],
+      "properties": {
+        "create": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "update": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "replace": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "delete": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "destructive_targets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "address",
+          "resource_type",
+          "action",
+          "reason"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resource_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "action": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "generated_at_utc": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    }
+  }
+}

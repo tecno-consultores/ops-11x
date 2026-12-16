@@ -1,2 +1,0 @@
-/etc/ops-11x/authorized_keys.template
-/etc/ssh/sshd_config.d/90-ops-11x-deploy-gate.conf

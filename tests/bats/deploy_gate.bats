@@ -5,7 +5,7 @@
 
 setup() {
   REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
-  GATE_SCRIPT="${REPO_ROOT}/packaging/deb/ops-11x-deploy-gate/usr/local/lib/ops-11x/deploy-gate"
+  GATE_SCRIPT="${REPO_ROOT}/packaging/deb-payloads/ops-11x-target-host/scripts/deploy-gate"
   TMP_DIR="$(mktemp -d /tmp/ops11x-bats-gate-XXXXXX)"
   export OPS11X_APPS_DIR="${TMP_DIR}/apps.d"
   export OPS11X_LOG_FILE="${TMP_DIR}/deploy-gate.jsonl"
@@ -24,7 +24,7 @@ teardown() {
 
 @test "REQ-006: deploy-gate script is executable (0755) and authorized_keys template enforces all 5 SSH restrictions" {
   [ -x "${GATE_SCRIPT}" ]
-  local tpl="${BATS_TEST_DIRNAME}/../../packaging/deb/ops-11x-deploy-gate/etc/ops-11x/authorized_keys.template"
+  local tpl="${REPO_ROOT}/packaging/deb-payloads/ops-11x-target-host/files/authorized_keys.template"
   grep -q 'command="/usr/local/lib/ops-11x/deploy-gate",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding' "${tpl}"
 }
 

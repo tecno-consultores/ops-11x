@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-029: GitLab Managed Terraform State backend template (zero static tokens in .tf).
+# Configure runtime credentials exclusively via CI/Semaphore environment variables:
+#   TF_HTTP_ADDRESS, TF_HTTP_LOCK_ADDRESS, TF_HTTP_UNLOCK_ADDRESS,
+#   TF_HTTP_USERNAME, TF_HTTP_PASSWORD (masked/protected CI token).
+
+terraform {
+  required_version = ">= 1.8.0"
+
+  backend "http" {
+    lock_method    = "POST"
+    unlock_method  = "DELETE"
+    retry_wait_min = 5
+  }
+}

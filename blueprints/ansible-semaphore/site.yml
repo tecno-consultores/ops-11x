@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# Master Ansible/Semaphore Playbook for ops-11x (REQ-009..REQ-013)
+# Master Ansible/Semaphore Playbook for ops-11x (REQ-009..REQ-013, REQ-031)
 ---
 - name: Harden and configure ops-11x target hosts
   hosts: ops11x_targets
@@ -8,6 +8,7 @@
   vars:
     proxy_engine: "{{ ops11x_proxy_engine | default('traefik') }}"
     enable_gitlab_registry: "{{ ops11x_enable_gitlab_registry | default(false) }}"
+    enable_zot_registry: "{{ ops11x_enable_zot_registry | default(false) }}"
   roles:
     - role: cis_hardening
     - role: docker_hardened
@@ -18,3 +19,5 @@
     - role: restic_backup
     - role: gitlab_registry
       when: enable_gitlab_registry | bool
+    - role: zot_registry
+      when: enable_zot_registry | bool

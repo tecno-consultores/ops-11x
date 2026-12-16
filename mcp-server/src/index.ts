@@ -4,16 +4,16 @@
 // REQ-022 / QA-CLI-TTY-01: Dual CLI/MCP entrypoint exiting immediately on interactive TTY without --stdio.
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { createOpsMcpServer, V010_MCP_TOOL_NAMES } from "./server";
+import { createOpsMcpServer, OPS11X_MCP_TOOL_NAMES } from "./server";
 
 export const CLI_USAGE_TEXT = [
-  "@sinfallas/mcp-ops-11x v0.1.0 — Sovereign Infrastructure Read-Only MCP Server (OPS-DEPLOY-GATE-01)",
+  "@sinfallas/mcp-ops-11x v0.2.0 — Sovereign Infrastructure Read-Only MCP Server (OPS-DEPLOY-GATE-01)",
   "",
   "Usage:",
   "  mcp-ops-11x --stdio    Start MCP server over stdio transport (strictly read-only/plan/gate)",
   "  mcp-ops-11x --help     Show this usage message and exit 0",
   "",
-  `Exposed v0.1.0 tools (${V010_MCP_TOOL_NAMES.length}): ${V010_MCP_TOOL_NAMES.join(", ")}`,
+  `Exposed tools (${OPS11X_MCP_TOOL_NAMES.length}/8): ${OPS11X_MCP_TOOL_NAMES.join(", ")}`,
 ].join("\n");
 
 export interface CliRuntime {

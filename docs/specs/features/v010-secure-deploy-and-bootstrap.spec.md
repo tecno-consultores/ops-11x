@@ -3,24 +3,24 @@
 - **Spec-ID:** SPEC-V010-SECURE-DEPLOY
 - **Status:** APPROVED
 - **Origin:** FORWARD
-- **Scope:** `schemas/`, `packaging/deb/`, `blueprints/ansible-semaphore/`, `blueprints/compose-prod/`, `blueprints/gitlab-cd-components/`, `engine/`, `mcp-server/`, `tests/lab/`, `scripts/`
-- **Updated:** 2026-12-15
+- **Scope:** `schemas/`, `packaging/deb-payloads/`, `blueprints/ansible-semaphore/`, `blueprints/compose-prod/`, `blueprints/gitlab-cd-components/`, `engine/`, `mcp-server/`, `tests/lab/`, `scripts/`
+- **Updated:** 2026-12-16
 
 ## 1. Requirements (EARS)
 
 ### A. Versioned Schemas & Cross-Repo Contracts
 
 - **REQ-001** `[MUST]` (`Ubiquitous`): THE SYSTEM SHALL publish `schemas/client-topology.schema.json` with `schema_version` constant `"1.0"`, `additionalProperties: false`, `provider` enum `["ssh_existing", "proxmox", "aws", "azure"]`, `artifact_delivery.profile` enum `["gitlab_registry", "zot", "zero_registry_zstd"]`, `artifact_delivery.require_qa11x_verdict` boolean, `proxy.engine` enum `["traefik", "nginx"]`, `proxy.tls_mode` enum `["letsencrypt", "corporate_ca", "internal"]`, `backup.engine` constant `"restic"`, and `nodes[]` entries declaring hostnames/addresses and valid roles.
-- **REQ-002** `[MUST]` (`Unwanted`): IF a topology input declares a `v0.2.0`-deferred provider (`proxmox`, `aws`, `azure`), `artifact_delivery.profile == "zot"`, unknown fields, or cleartext secret markers (`.env` assignments, `-----BEGIN ... PRIVATE KEY-----`, or unencrypted credentials) THEN THE SYSTEM SHALL reject the input fail-closed with exit code `!= 0` and a structured validation error without generating inventories, runbooks, or `"GO"` verdicts.
+<!-- REQ-002 retired in v0.2.0 -> superseded by SPEC-V020-IAC-ZOT-DR REQ-025 -->
 - **REQ-003** `[MUST]` (`Ubiquitous`): THE SYSTEM SHALL publish `schemas/ops-deploy-verdict.schema.json` with `schema_version` constant `"1.0.0"`, `additionalProperties: false`, `verdict` enum `["GO", "NO_GO"]`, `target_app`, `environment`, `image_digest` matching `^sha256:[a-f0-9]{64}$`, `rollback_digest` matching `^sha256:[a-f0-9]{64}$` (or `null` strictly when `stateful == false`), `checks[]`, `blockers[]`, and UTC RFC-3339 `generated_at_utc`.
 - **REQ-004** `[MUST]` (`Event-driven`): WHEN reading optional frozen QA-11X contracts (`pr_verdict_attestation.json`, `fleet.lock.json`, `architecture/*.calm.json`), THE SYSTEM SHALL accept `pr_verdict_attestation.json` with integer `schema_version == 1` and `manifest_sha256: string | null` (`R1`), `fleet.lock.json` with string `schema_version == "1.0"` (`R2`), and both `calm.json` and `*.calm.json` (`R5`) strictly in read-only mode without modifying upstream files.
 
 ### B. Reproducible Offline `.deb` Packaging (`Ubuntu LTS` & `Debian Stable`)
 
-- **REQ-005** `[MUST]` (`Event-driven`): WHEN `packaging/deb/build-deb-offline.sh` runs under Rule Zero (`QA_MAX_CONCURRENT_CONTAINERS=1`, non-root UID/GID, `--rm --restart=no --cap-drop=ALL --network none`, fixed `SOURCE_DATE_EPOCH`), THE SYSTEM SHALL build `.deb` packages for Ubuntu LTS (`24.04`) and Debian Stable (`12`) whose SHA-256 checksums are byte-for-byte identical across two consecutive offline builds and pass `dpkg-deb` and `lintian` validation with `0` errors.
-- **REQ-006** `[MUST]` (`Ubiquitous`): THE SYSTEM SHALL package `ops-11x-deploy-gate` (`Architecture: all`) provisioning dedicated non-login UNIX user `ops-deploy` and executable forced-command wrapper `/usr/local/lib/ops-11x/deploy-gate` (mode `0755`) accompanied by an `authorized_keys` template locking every key to `command="/usr/local/lib/ops-11x/deploy-gate",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding`.
+<!-- REQ-005 retired in v0.2.0 -> superseded by SPEC-V020-IAC-ZOT-DR REQ-041 (manual Launchpad.net payloads under packaging/deb-payloads/) -->
+- **REQ-006** `[MUST]` (`Ubiquitous`): THE SYSTEM SHALL provide the `ops-11x-deploy-gate` payload (consolidated under `packaging/deb-payloads/ops-11x-target-host/` in `v0.2.0`) provisioning dedicated non-login UNIX user `ops-deploy` and executable forced-command wrapper `/usr/local/lib/ops-11x/deploy-gate` (mode `0755`) accompanied by an `authorized_keys` template locking every key to `command="/usr/local/lib/ops-11x/deploy-gate",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding`.
 - **REQ-007** `[MUST]` (`Unwanted`): IF `SSH_ORIGINAL_COMMAND` passed to `/usr/local/lib/ops-11x/deploy-gate` does not match `^(deploy|rollback) [a-z0-9][a-z0-9-]{0,62} sha256:[a-f0-9]{64}$` (including shell metacharacters `; | & $ \` > <`, path traversal `..`, newlines, extra tokens, or empty input) THEN THE SYSTEM SHALL exit with code `126`, log a structured rejection event containing zero secret values, and perform `0` container or filesystem mutations.
-- **REQ-008** `[MUST]` (`Ubiquitous`): THE SYSTEM SHALL package `ops-11x-target-host` declaring `Depends: ops-11x-deploy-gate` and `Conflicts: gitlab-runner` (shipping hardened Docker daemon defaults `live-restore: true`, `no-new-privileges: true`, `icc: false`, `json-file` log rotation `max-size: 10m` / `max-file: 3`, and `0` TCP daemon listeners) AND package `ops-11x-runner-host` configuring `gitlab-runner` strictly with `executor = "docker"`, BuildKit cache, and `zstd` while forbidding `executor = "shell"` and forbidding `/var/run/docker.sock` bind mounts in runner job containers.
+- **REQ-008** `[MUST]` (`Ubiquitous`): THE SYSTEM SHALL provide the `ops-11x-target-host` payload declaring `Conflicts: gitlab-runner` (shipping hardened Docker daemon defaults `live-restore: true`, `no-new-privileges: true`, `icc: false`, `json-file` log rotation `max-size: 10m` / `max-file: 3`, and `0` TCP daemon listeners alongside `deploy-gate`) AND provide the `ops-11x-runner-host` payload configuring `gitlab-runner` strictly with `executor = "docker"`, BuildKit cache, and `zstd` while forbidding `executor = "shell"` and forbidding `/var/run/docker.sock` bind mounts in runner job containers.
 
 ### C. Ansible / Semaphore Roles & Hardened Production Compose
 
@@ -45,7 +45,7 @@
 
 ### F. Minimalist Read-Only MCP Server (`@sinfallas/mcp-ops-11x`)
 
-- **REQ-021** `[MUST]` (`Ubiquitous`): THE SYSTEM SHALL implement `mcp-server/` (`@sinfallas/mcp-ops-11x`, strict TypeScript, `.npmrc` `ignore-scripts=true`, `>= 95%` test coverage) exposing **exactly 4 strictly read-only/plan/gate tools** in `v0.1.0` (`inspect_infra_topology`, `audit_infra_hardening`, `evaluate_deploy_gate`, `generate_release_runbook`), maintaining `<= 8` tools across the product ceiling, providing `0` tools that execute live SSH, `ansible-playbook`, `tofu apply`, or remote container mutations (`OPS-DEPLOY-GATE-01`), and passing contract tests over the real MCP SDK `InMemoryTransport` (`QA-CONTRACT-SDK-01`).
+<!-- REQ-021 retired in v0.2.0 -> superseded by SPEC-V020-IAC-ZOT-DR REQ-038 (8/8 RO/plan/gate MCP ceiling) -->
 - **REQ-022** `[MUST]` (`Unwanted`): IF `@sinfallas/mcp-ops-11x` is invoked directly on an interactive `TTY` without `--stdio` THEN THE SYSTEM SHALL print usage help and exit with code `0` in `<= 5s` without blocking (`QA-CLI-TTY-01`); AND IF any MCP tool receives path traversal (`..`), a symlink escaping the target workspace root, or schema-invalid arguments THEN THE SYSTEM SHALL reject the call fail-closed with a structured error (`SEC-PATH-01`).
 
 ### G. Offline Trimodal Lab & `qa-11x-hub` Dogfooding Validation
@@ -84,13 +84,13 @@ The following capabilities are explicitly excluded from Milestone 1 (`v0.1.0`) a
 | REQ-ID | Priority | Status | Implementation | Verification Test | Notes |
 | :--- | :---: | :---: | :--- | :--- | :--- |
 | REQ-001 | MUST | PASS | `schemas/client-topology.schema.json:L1` | `tests/engine/test_yaml_and_topology.unit.py:L97` | Schema v1.0 validated |
-| REQ-002 | MUST | PASS | `engine/inspect_topology.py:L32` | `tests/engine/test_yaml_and_topology.unit.py:L107` | Fail-closed v0.2.0/secret guard |
+| REQ-002 | MUST | RETIRED | `n/a` | `n/a` | Superseded by SPEC-V020-IAC-ZOT-DR REQ-025 |
 | REQ-003 | MUST | PASS | `schemas/ops-deploy-verdict.schema.json:L1` | `tests/engine/test_deploy_gate_and_runbook.unit.py:L90` | SemVer 1.0.0 verdict schema |
-| REQ-004 | MUST | PASS | `engine/inspect_topology.py:L113` | `tests/engine/test_yaml_and_topology.unit.py:L206` | Frozen R1/R2/R5 contract parity |
-| REQ-005 | MUST | PASS | `packaging/deb/build-deb-offline.sh:L96` | `tests/bats/deb_packaging.bats:L15` | 6/6 identical SHA-256 offline |
-| REQ-006 | MUST | PASS | `packaging/deb/ops-11x-deploy-gate/usr/local/lib/ops-11x/deploy-gate:L35` | `tests/bats/deploy_gate.bats:L24` | Mode 0755 + 5 SSH restrictions |
-| REQ-007 | MUST | PASS | `packaging/deb/ops-11x-deploy-gate/usr/local/lib/ops-11x/deploy-gate:L35` | `tests/bats/deploy_gate.bats:L45` | Exit 126 fail-closed regex |
-| REQ-008 | MUST | PASS | `packaging/deb/ops-11x-target-host/DEBIAN/control:L1` | `tests/bats/deb_packaging.bats:L22` | Target/Runner split & Conflicts |
+| REQ-004 | MUST | PASS | `engine/inspect_topology.py:L113` | `tests/engine/test_yaml_and_topology.unit.py:L247` | Frozen R1/R2/R5 contract parity |
+| REQ-005 | MUST | RETIRED | `n/a` | `n/a` | Superseded by SPEC-V020-IAC-ZOT-DR REQ-041 |
+| REQ-006 | MUST | PASS | `packaging/deb-payloads/ops-11x-target-host/scripts/deploy-gate:L36` | `tests/bats/deploy_gate.bats:L25` | Mode 0755 + 5 SSH restrictions |
+| REQ-007 | MUST | PASS | `packaging/deb-payloads/ops-11x-target-host/scripts/deploy-gate:L36` | `tests/bats/deploy_gate.bats:L46` | Exit 126 fail-closed regex |
+| REQ-008 | MUST | PASS | `packaging/deb-payloads/ops-11x-target-host/MANIFEST.json:L1` | `tests/bats/deb_payloads.bats:L16` | Target/Runner payloads & Conflicts |
 | REQ-009 | MUST | PASS | `blueprints/ansible-semaphore/roles/cis_hardening/tasks/main.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L43` | CIS SSH, UFW, sysctl, upgrades |
 | REQ-010 | MUST | PASS | `blueprints/compose-prod/docker-compose.prod.template.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L66` | @sha256, read_only, internal DB |
 | REQ-011 | MUST | PASS | `blueprints/ansible-semaphore/roles/traefik_proxy/templates/traefik-compose.yml.j2:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L94` | Traefik RO proxy + Nginx + OSHP |
@@ -103,7 +103,7 @@ The following capabilities are explicitly excluded from Milestone 1 (`v0.1.0`) a
 | REQ-018 | MUST | PASS | `engine/audit_hardening.py:L261` | `tests/engine/test_audit_hardening.unit.py:L27` | SARIF 2.1.0 R6 + SEC-06 redaction |
 | REQ-019 | MUST | PASS | `engine/deploy_gate.py:L332` | `tests/engine/test_deploy_gate_and_runbook.unit.py:L90` | GO/NO_GO + Restic + N-1 rollback |
 | REQ-020 | MUST | PASS | `engine/runbook_gen.py:L91` | `tests/engine/test_deploy_gate_and_runbook.unit.py:L208` | Deterministic runbook, 0 live ops |
-| REQ-021 | MUST | PASS | `mcp-server/src/server.ts:L193` | `mcp-server/tests/mcp-server.test.ts:L97` | 4 RO tools + InMemoryTransport |
-| REQ-022 | MUST | PASS | `mcp-server/src/pathGuard.ts:L42` | `mcp-server/tests/mcp-server.test.ts:L188` | SEC-PATH-01 + QA-CLI-TTY-01 |
+| REQ-021 | MUST | RETIRED | `n/a` | `n/a` | Superseded by SPEC-V020-IAC-ZOT-DR REQ-038 |
+| REQ-022 | MUST | PASS | `mcp-server/src/pathGuard.ts:L42` | `mcp-server/tests/mcp-server.test.ts:L332` | SEC-PATH-01 + QA-CLI-TTY-01 |
 | REQ-023 | MUST | PASS | `scripts/run-ops-lab.sh:L23` | `tests/engine/test_lab_and_dogfood.unit.py:L30` | Trimodal lab on internal network |
 | REQ-024 | MUST | PASS | `tests/lab/dogfood-qa-11x-hub/client-topology.yaml:L1` | `tests/engine/test_lab_and_dogfood.unit.py:L101` | qa-11x-hub dogfood GO + runbook |

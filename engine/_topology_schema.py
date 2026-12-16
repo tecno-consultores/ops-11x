@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-"""REQ-001, REQ-002: Strict client-topology.schema.json validator helpers."""
+"""REQ-001, REQ-025: Strict client-topology.schema.json validator helpers."""
 
 from __future__ import annotations
 
@@ -8,7 +8,9 @@ import re
 from typing import Any
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
-_BACKUP_TARGET_RE = re.compile(r"^(sftp|s3|azure|r2)://[^\s]+$")
+_SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9.:-]+$")
+_SSH_USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+_BACKUP_TARGET_RE = re.compile(r"^(sftp|s3|azure|r2)://[A-Za-z0-9._:/@+-]+$")
 _PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
 _CLEARTEXT_SECRET_KEY_RE = re.compile(
     r"(?i)(password|passwd|secret|api_key|private_key|access_token|token)"
@@ -29,9 +31,8 @@ _ROOT_KEYS = frozenset(
 )
 _ENVIRONMENTS = frozenset({"development", "staging", "production", "lab"})
 _ALL_PROVIDERS = frozenset({"ssh_existing", "proxmox", "aws", "azure"})
-_V010_PROVIDERS = frozenset({"ssh_existing"})
+_PROVISIONED_PROVIDERS = frozenset({"proxmox", "aws", "azure"})
 _ALL_PROFILES = frozenset({"gitlab_registry", "zot", "zero_registry_zstd"})
-_V010_PROFILES = frozenset({"gitlab_registry", "zero_registry_zstd"})
 _PROXY_ENGINES = frozenset({"traefik", "nginx"})
 _TLS_MODES = frozenset({"letsencrypt", "corporate_ca", "internal"})
 _NODE_ROLES = frozenset(
@@ -122,10 +123,6 @@ def _validate_topology_mode(topo_mode: Any) -> None:
 def _validate_provider(provider: Any) -> None:
     if provider not in _ALL_PROVIDERS:
         raise TopologyValidationError(f"Unsupported provider: {provider!r}")
-    if provider not in _V010_PROVIDERS:
-        raise TopologyValidationError(
-            f"UNSUPPORTED_IN_V010: provider '{provider}' is deferred to v0.2.0; only 'ssh_existing' is active in v0.1.0"
-        )
 
 
 def _validate_deploy_trigger(raw_trigger: Any) -> None:
@@ -141,9 +138,12 @@ def _validate_deploy_trigger(raw_trigger: Any) -> None:
         raise TopologyValidationError(
             "deploy_trigger.mode must be semaphore_api|ssh_forced_command"
         )
-    if trigger.get("require_manual_gate") is False:
+    if (
+        "require_manual_gate" in trigger
+        and trigger.get("require_manual_gate") is not True
+    ):
         raise TopologyValidationError(
-            "deploy_trigger.require_manual_gate cannot be false"
+            "deploy_trigger.require_manual_gate must be boolean true"
         )
 
 
@@ -174,9 +174,9 @@ def _validate_artifact_delivery(data: dict[str, Any]) -> None:
         raise TopologyValidationError(
             f"Unsupported artifact_delivery.profile: {profile!r}"
         )
-    if profile not in _V010_PROFILES:
+    if profile == "zot" and not _is_nonempty_str(ad.get("registry_host")):
         raise TopologyValidationError(
-            f"UNSUPPORTED_IN_V010: profile '{profile}' is deferred to v0.2.0"
+            "artifact_delivery.registry_host is required when profile is 'zot'"
         )
     if not isinstance(ad.get("require_qa11x_verdict"), bool):
         raise TopologyValidationError(
@@ -184,9 +184,13 @@ def _validate_artifact_delivery(data: dict[str, Any]) -> None:
         )
 
 
+def _is_nonempty_str(val: Any) -> bool:
+    return isinstance(val, str) and bool(val.strip())
+
+
 def _validate_proxy_options(proxy: dict[str, Any]) -> None:
-    if proxy.get("oshp_headers") is False:
-        raise TopologyValidationError("proxy.oshp_headers cannot be disabled")
+    if "oshp_headers" in proxy and proxy.get("oshp_headers") is not True:
+        raise TopologyValidationError("proxy.oshp_headers must be boolean true")
     mode = proxy.get("traefik_provider_mode")
     if mode is not None and mode not in ("socket_proxy_ro", "file_provider"):
         raise TopologyValidationError(
@@ -211,8 +215,8 @@ def _validate_proxy(data: dict[str, Any]) -> None:
 
 
 def _validate_backup_options(backup: dict[str, Any]) -> None:
-    if backup.get("sops_encrypted") is False:
-        raise TopologyValidationError("backup.sops_encrypted cannot be false")
+    if "sops_encrypted" in backup and backup.get("sops_encrypted") is not True:
+        raise TopologyValidationError("backup.sops_encrypted must be boolean true")
     dump = backup.get("logical_dump")
     if dump is not None and dump not in ("pg_dump", "mysqldump", "none"):
         raise TopologyValidationError(
@@ -260,26 +264,79 @@ def _is_positive_int(val: Any, min_val: int) -> bool:
     return type(val) is int and val >= min_val
 
 
-def _validate_node_spec(raw_spec: Any, idx: int) -> None:
+def _check_spec_bounds(spec: dict[str, Any], idx: int) -> None:
+    bounds = {
+        "cpu": (1, 1024),
+        "ram_mb": (256, 1048576),
+        "disk_gb": (10, 65536),
+        "vlan": (1, 4094),
+    }
+    for field, (lo, hi) in bounds.items():
+        if field in spec and not _is_int_in_range(spec[field], lo, hi):
+            raise TopologyValidationError(
+                f"nodes[{idx}].spec.{field} must be an integer in {lo}..{hi}"
+            )
+
+
+def _is_int_in_range(val: Any, lo: int, hi: int) -> bool:
+    return type(val) is int and lo <= val <= hi
+
+
+def _validate_node_spec(raw_spec: Any, idx: int, require_spec: bool = False) -> None:
     if raw_spec is None:
+        if require_spec:
+            raise TopologyValidationError(
+                f"nodes[{idx}].spec (cpu, ram_mb, disk_gb) is required for provisioned providers"
+            )
         return
     spec = _ensure_dict(raw_spec, f"nodes[{idx}].spec")
-    bounds = {"cpu": 1, "ram_mb": 256, "disk_gb": 10, "vlan": 1}
-    _reject_unknown_keys(spec, frozenset(bounds.keys()), f"nodes[{idx}].spec")
-    for field, minimum in bounds.items():
-        if field in spec and not _is_positive_int(spec[field], minimum):
+    _reject_unknown_keys(
+        spec, frozenset({"cpu", "ram_mb", "disk_gb", "vlan"}), f"nodes[{idx}].spec"
+    )
+    if require_spec:
+        _require_provisioned_spec_fields(spec, idx)
+    _check_spec_bounds(spec, idx)
+
+
+def _require_provisioned_spec_fields(spec: dict[str, Any], idx: int) -> None:
+    for req_field in ("cpu", "ram_mb", "disk_gb"):
+        if req_field not in spec:
             raise TopologyValidationError(
-                f"nodes[{idx}].spec.{field} must be an integer >= {minimum}"
+                f"nodes[{idx}].spec.{req_field} is required for provisioned providers"
             )
 
 
 def _is_valid_node_roles(roles: Any) -> bool:
     if not isinstance(roles, list) or not roles:
         return False
-    return all(r in _NODE_ROLES for r in roles)
+    return len(set(roles)) == len(roles) and all(r in _NODE_ROLES for r in roles)
 
 
-def _validate_single_node(raw_node: Any, idx: int) -> None:
+def _matches_pattern(val: Any, pat: re.Pattern[str]) -> bool:
+    return isinstance(val, str) and bool(pat.fullmatch(val))
+
+
+def _validate_node_connectivity(node: dict[str, Any], idx: int) -> None:
+    addr = node.get("address")
+    if addr is not None and not _matches_pattern(addr, _SAFE_HOST_RE):
+        raise TopologyValidationError(
+            f"nodes[{idx}].address must be a valid hostname or IP without shell chars"
+        )
+    ssh_user = node.get("ssh_user")
+    if ssh_user is not None and not _matches_pattern(ssh_user, _SSH_USER_RE):
+        raise TopologyValidationError(f"nodes[{idx}].ssh_user is invalid")
+    _validate_node_port_and_stateful(node, idx)
+
+
+def _validate_node_port_and_stateful(node: dict[str, Any], idx: int) -> None:
+    port = node.get("ssh_port")
+    if port is not None and not _is_int_in_range(port, 1, 65535):
+        raise TopologyValidationError(f"nodes[{idx}].ssh_port must be 1..65535")
+    if "stateful" in node and not isinstance(node["stateful"], bool):
+        raise TopologyValidationError(f"nodes[{idx}].stateful must be a boolean")
+
+
+def _validate_single_node(raw_node: Any, idx: int, require_spec: bool = False) -> None:
     node = _ensure_dict(raw_node, f"nodes[{idx}]")
     _reject_unknown_keys(
         node,
@@ -293,13 +350,14 @@ def _validate_single_node(raw_node: Any, idx: int) -> None:
         raise TopologyValidationError(f"nodes[{idx}].name must be a valid slug")
     if not _is_valid_node_roles(node.get("roles")):
         raise TopologyValidationError(
-            f"nodes[{idx}].roles must contain valid ops-11x roles"
+            f"nodes[{idx}].roles must contain unique valid ops-11x roles"
         )
-    _validate_node_spec(node.get("spec"), idx)
+    _validate_node_connectivity(node, idx)
+    _validate_node_spec(node.get("spec"), idx, require_spec=require_spec)
 
 
 def validate_topology_dict(parsed: Any) -> dict[str, Any]:
-    """Validate parsed client topology structure strictly against v1.0 schema and v0.1.0 cut."""
+    """Validate parsed client topology structure strictly against v1.0 schema (v0.2.0)."""
     data = _ensure_dict(parsed, "topology")
     scan_dict_cleartext_secrets(data)
     _reject_unknown_keys(data, _ROOT_KEYS, "topology")
@@ -310,6 +368,7 @@ def validate_topology_dict(parsed: Any) -> dict[str, Any]:
     nodes = data.get("nodes")
     if not isinstance(nodes, list) or not nodes:
         raise TopologyValidationError("nodes must be a non-empty list")
+    require_spec = data.get("provider") in _PROVISIONED_PROVIDERS
     for idx, node in enumerate(nodes):
-        _validate_single_node(node, idx)
+        _validate_single_node(node, idx, require_spec=require_spec)
     return data

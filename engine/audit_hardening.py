@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-"""REQ-018: Offline infrastructure hardening audit emitting SEC-06 redacted SARIF 2.1.0."""
+"""REQ-018, REQ-043: Offline infrastructure hardening audit emitting SEC-06 redacted SARIF 2.1.0."""
 
 from __future__ import annotations
 
@@ -9,6 +9,12 @@ import json
 from pathlib import Path
 from typing import Any
 
+from engine._gitlab_rules import (
+    audit_gitlab_ci,
+    convert_gitleaks_entry,
+    is_gitlab_ci_file,
+    is_gitleaks_entry,
+)
 from engine._sarif_rules import (
     SEVERITY_TO_LEVEL,
     SEVERITY_TO_SCORE,
@@ -35,6 +41,10 @@ _RULE_CATALOG: dict[str, str] = {
     "OPS-CNT-002": "Compose services must set read_only: true and cap_drop: [ALL]",
     "OPS-SOC-001": "Writable /var/run/docker.sock mounts are forbidden (OPS-RULE-ZERO)",
     "OPS-CI-001": "GitLab shell executor is forbidden; use isolated Docker executor",
+    "OPS-GL-001": "GitLab CI jobs must not target production host tags or shell executor",
+    "OPS-GL-002": "GitLab CI include must pin immutable ref/SHA in protected ops-11x-templates",
+    "OPS-GL-003": "GitLab CI deploy tokens require protected-branch rules guard",
+    "OPS-GL-004": "GitLab CI production deploy jobs require when: manual (OPS-DEPLOY-GATE-01)",
 }
 
 
@@ -54,18 +64,29 @@ def _is_compose_file(path: Path) -> bool:
     return "compose" in name and path.suffix.lower() in (".yml", ".yaml")
 
 
-def _parse_compose_services(text: str) -> dict[str, Any]:
+def _parse_compose_services(text: str) -> dict[str, Any] | None:
     try:
         parsed = parse_structured_text(text)
     except YamlParseError:
-        return {}
+        return None
     services = parsed.get("services") if isinstance(parsed, dict) else None
     return services if isinstance(services, dict) else {}
 
 
 def _audit_compose_services(uri: str, text: str) -> list[HardeningFinding]:
+    services = _parse_compose_services(text)
+    if services is None:
+        return [
+            HardeningFinding(
+                rule_id="OPS-CNT-002",
+                severity="MEDIUM",
+                uri=uri,
+                start_line=1,
+                message="Compose file could not be parsed safely; fail-closed hardening check triggered.",
+            )
+        ]
     findings: list[HardeningFinding] = []
-    for svc_name, svc_cfg in _parse_compose_services(text).items():
+    for svc_name, svc_cfg in services.items():
         if isinstance(svc_cfg, dict):
             findings.extend(_check_compose_service(uri, str(svc_name), svc_cfg))
     return findings
@@ -236,6 +257,8 @@ def _scan_single_file(path: Path, workspace: Path) -> list[HardeningFinding]:
     hits = scan_file_lines(uri, text)
     if _is_compose_file(path):
         hits.extend(_audit_compose_services(uri, text))
+    if is_gitlab_ci_file(path):
+        hits.extend(audit_gitlab_ci(uri, text))
     return hits
 
 
@@ -280,14 +303,18 @@ def _convert_trivy_misconfig(uri: str, mis: dict[str, Any]) -> HardeningFinding:
     )
 
 
+def _is_conftest_entry(item: dict[str, Any]) -> bool:
+    return "failures" in item or "warnings" in item
+
+
 def _extract_list_entry(item: Any) -> list[HardeningFinding]:
     if not isinstance(item, dict):
         return []
-    if "failures" in item or "warnings" in item:
+    if is_gitleaks_entry(item):
+        return [convert_gitleaks_entry(item, _sanitize_uri)]
+    if _is_conftest_entry(item):
         return _extract_conftest_entry(item)
-    if "check_name" in item:
-        return [_convert_ansible_lint_entry(item)]
-    return []
+    return [_convert_ansible_lint_entry(item)] if "check_name" in item else []
 
 
 def _extract_list_scanner_findings(items: list[Any]) -> list[HardeningFinding]:
@@ -363,7 +390,7 @@ def audit_workspace(
                 "tool": {
                     "driver": {
                         "name": "ops-11x-hardening-auditor",
-                        "version": "0.1.0",
+                        "version": "0.2.0",
                         "informationUri": "https://github.com/tecno-consultores/ops-11x",
                         "rules": _build_sarif_rules(findings),
                     }

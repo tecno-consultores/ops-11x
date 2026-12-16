@@ -1,0 +1,20 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.0",
+  "resource_changes": [
+    {
+      "address": "module.db.aws_db_instance.stateful_postgres",
+      "type": "aws_db_instance",
+      "change": {
+        "actions": ["delete"]
+      }
+    },
+    {
+      "address": "module.app.aws_instance.web",
+      "type": "aws_instance",
+      "change": {
+        "actions": ["update"]
+      }
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0.0",
+  "package": "ops-11x-target-host",
+  "version": "0.2.0-1",
+  "section": "admin",
+  "priority": "optional",
+  "architecture": "all",
+  "target_distros": [
+    "ubuntu-24.04",
+    "debian-12"
+  ],
+  "maintainer": "Tecno Consultores <soporte@tecnoconsultores.net>",
+  "homepage": "https://github.com/tecno-consultores/ops-11x",
+  "depends": [
+    "ca-certificates",
+    "openssh-server",
+    "ufw | nftables"
+  ],
+  "conflicts": [
+    "gitlab-runner"
+  ],
+  "breaks": [
+    "gitlab-runner"
+  ],
+  "postinst_script": "scripts/postinst.sh",
+  "files": [
+    {
+      "source": "scripts/deploy-gate",
+      "destination": "/usr/local/lib/ops-11x/deploy-gate",
+      "mode": "0755",
+      "owner": "root",
+      "group": "root",
+      "conffile": false
+    },
+    {
+      "source": "files/authorized_keys.template",
+      "destination": "/etc/ops-11x/authorized_keys.template",
+      "mode": "0640",
+      "owner": "root",
+      "group": "ops-deploy",
+      "conffile": true
+    },
+    {
+      "source": "files/90-ops-11x-deploy-gate.conf",
+      "destination": "/etc/ssh/sshd_config.d/90-ops-11x-deploy-gate.conf",
+      "mode": "0644",
+      "owner": "root",
+      "group": "root",
+      "conffile": true
+    },
+    {
+      "source": "files/daemon.json.ops11x",
+      "destination": "/etc/docker/daemon.json.ops11x",
+      "mode": "0644",
+      "owner": "root",
+      "group": "root",
+      "conffile": true
+    }
+  ]
+}

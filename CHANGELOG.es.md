@@ -11,6 +11,23 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
+### Añadido
+- Especificación EARS de Milestone 2 (`v0.2.0`) redactada y certificada (`docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md`, `REQ-025`..`REQ-046`, `22/22 PASS`) con retiro Brownfield limpio de `REQ-002`, `REQ-005` y `REQ-021` en `v0.1.0`.
+- Esquemas JSON versionados publicados (`schemas/ops-blast-radius.schema.json` `"1.0.0"` y `schemas/ops-dr-report.schema.json` `"1.0.0"`) y activación de los 4 proveedores (`ssh_existing`, `proxmox`, `aws`, `azure`) y 3 perfiles (`gitlab_registry`, `zot`, `zero_registry_zstd`) con validación estricta de conectividad/spec y compatibilidad con campos aditivos `Waves 4–5` de `pr_verdict_attestation.json`.
+- Módulos OpenTofu `>= 1.8` unificados (`blueprints/opentofu/modules/{proxmox,aws,azure,ssh_existing,inventory_output}`), plantilla de GitLab Managed Terraform State (`backend-gitlab.tf.template`), políticas OPA/Conftest Rego v1 (`no_public_datastores.rego`, `require_encryption_and_imds.rego`, `block_destructive_stateful.rego`) y pruebas offline `mock_provider` `.tftest.hcl` (`0` hallazgos Trivy HIGH/CRITICAL).
+- Rol Ansible endurecido para registro OCI ligero `Zot` (`blueprints/ansible-semaphore/roles/zot_registry/`, integrado en `site.yml`) y plantilla GitLab CD `Perfil B` (`blueprints/gitlab-cd-components/profile-b-zot-registry.yml`).
+- Nuevos módulos de motor Python 3.15 stdlib puro (`engine/_gitlab_rules.py` con reglas `OPS-GL-001`..`OPS-GL-004`, manejo fail-closed de bloques escalares e ingesta `Gitleaks` MIT `--redact` `SEC-06`; `engine/analyze_plan.py` para OpenTofu/Ansible/Compose/migraciones PG17 `Squawk`; `engine/bootstrap_ops.py` con `dry_run: true` por defecto y cero sobrescritura de producción; `engine/dr_restore.py`; y `engine/audit_drift.py` con anti-SSRF OWASP por IP fijada contra IPv4-mapped IPv6/ULA/IMDS → SARIF 2.1.0 `SEC-06`).
+- Expansión de `@sinfallas/mcp-ops-11x` (`mcp-server/`) de `4` al techo ratificado de `8/8` tools solo lectura/plan/gate (`bootstrap_or_merge_ops`, `analyze_plan_blast_radius`, `verify_dr_backup_restore`, `audit_live_drift`) con protección `SEC-PATH-01` ante enlaces simbólicos rotos y cobertura SDK `InMemoryTransport` (`>= 95%`).
+- Simulacro desechable serializado non-root de restore PostgreSQL 17 orquestado desde host (`scripts/run-dr-restore-drill.sh` sobre red Docker `--internal` con paridad SHA-256 agnóstica al esquema y `0` `docker.sock` dentro de contenedores) y plantilla semanal Ansible (`restic-dr-drill.sh.j2`).
+- `docker/base-ops-11x/Dockerfile` multi-stage non-root endurecido (`USER 10001:10001`, verificación SHA-256 de lanzamientos upstream, `0` hallazgos Trivy) con perfil opcional `qa-ops-tools` en Docker Compose.
+- Actualización del modelo FINOS CALM (`architecture/ops-11x.calm.json`: `12` nodos, `12` relaciones, `5` controles), `skills/ops-11x-architect/SKILL.md` y laboratorio trimodal offline ampliado (`tests/lab/` + `scripts/run-ops-lab.sh`).
+
+### Cambiado
+- Migración de `packaging/deb/` hacia payloads limpios para empaquetado manual en Launchpad.net bajo `packaging/deb-payloads/ops-11x-{target,runner}-host/` (`MANIFEST.json`, scripts `0755` verificados, `Conflicts: gitlab-runner`, cobertura Bash `kcov >= 95%`), eliminando `build-deb-offline.sh` y constructores APT propios.
+- Endurecimiento de `engine/runbook_gen.py` con escape `shlex.quote` y reporte fail-closed ante fallos de parseo YAML Compose en `engine/audit_hardening.py`.
+
 ## [0.1.0] - 2026-12-16
 
 ### Añadido

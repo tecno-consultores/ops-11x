@@ -1,0 +1,15 @@
+{
+  "target": "https://app.degraded.example",
+  "tls_version": "TLSv1.1",
+  "cert_days_remaining": 5,
+  "headers": {
+    "server": "nginx/1.27.0",
+    "x-content-type-options": "nosniff"
+  },
+  "tofu_drift_resources": [
+    "module.proxmox.proxmox_virtual_environment_vm.stateful[\"app-prod-01\"]"
+  ],
+  "ansible_changed_tasks": [
+    "cis_hardening : Configure UFW deny-by-default"
+  ]
+}

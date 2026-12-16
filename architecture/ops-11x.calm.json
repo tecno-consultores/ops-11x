@@ -56,6 +56,24 @@
       "node-type": "database",
       "name": "Encrypted Restic Backup Repository",
       "description": "Off-host encrypted Restic target (SFTP/S3/Azure/R2) receiving pre-deploy consistent logical dumps (pg_dump/mysqldump) before stateful mutations."
+    },
+    {
+      "unique-id": "opentofu-iac-layer",
+      "node-type": "system",
+      "name": "Unified OpenTofu Provisioning Layer (Proxmox/AWS/Azure/ssh_existing)",
+      "description": "Declarative OpenTofu >= 1.8 modules with GitLab Managed Terraform State, OPA policies, prevent_destroy stateful guards, and unified Ansible inventory output."
+    },
+    {
+      "unique-id": "zot-oci-registry",
+      "node-type": "service",
+      "name": "Hardened Zot Lightweight OCI Registry (Profile B)",
+      "description": "Air-gapped non-root read-only OCI image registry pinned by @sha256 with TLS, SOPS+age authentication, GC/retention, and reverse-proxy-only ingress."
+    },
+    {
+      "unique-id": "dr-ephemeral-verifier",
+      "node-type": "service",
+      "name": "Host-Orchestrated Disposable PG17 DR Verifier",
+      "description": "Serialized non-root host drill (scripts/run-dr-restore-drill.sh) verifying pg_dump restore SHA-256 parity over Docker --internal network with zero docker.sock inside containers."
     }
   ],
   "relationships": [
@@ -184,6 +202,48 @@
           }
         }
       }
+    },
+    {
+      "unique-id": "rel-opentofu-emits-ops-inventory",
+      "description": "Unified OpenTofu modules generate identical Ansible inventory consumed by Semaphore / ops control repos.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "opentofu-iac-layer"
+          },
+          "destination": {
+            "node": "gitlab-ops-control-repos"
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-runner-pushes-zot-registry",
+      "description": "Isolated Docker runner publishes immutable @sha256 digests to air-gapped Zot OCI registry (Profile B).",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "isolated-runner-node"
+          },
+          "destination": {
+            "node": "zot-oci-registry"
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-dr-verifier-validates-backup",
+      "description": "Host-orchestrated disposable PG17 drill restores encrypted Restic dumps offline and emits dr_restore_report.json.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "dr-ephemeral-verifier"
+          },
+          "destination": {
+            "node": "restic-backup-vault"
+          }
+        }
+      }
     }
   ],
   "controls": {
@@ -202,11 +262,13 @@
       ],
       "nodes": [
         "isolated-runner-node",
-        "ops-11x-mcp-engine"
+        "ops-11x-mcp-engine",
+        "dr-ephemeral-verifier"
       ],
       "relationships": [
         "rel-app-to-runner",
-        "rel-engine-audits-ops-repos"
+        "rel-engine-audits-ops-repos",
+        "rel-dr-verifier-validates-backup"
       ]
     },
     "ops-deploy-gate-01": {
@@ -248,11 +310,15 @@
         "deploy-gate-control",
         "target-host-app",
         "target-host-datastore",
-        "restic-backup-vault"
+        "restic-backup-vault",
+        "opentofu-iac-layer",
+        "dr-ephemeral-verifier"
       ],
       "relationships": [
         "rel-gate-backups-before-mutate",
-        "rel-gate-deploys-target-app"
+        "rel-gate-deploys-target-app",
+        "rel-opentofu-emits-ops-inventory",
+        "rel-dr-verifier-validates-backup"
       ]
     },
     "ops-zero-cleartext-secrets-01": {
@@ -296,11 +362,13 @@
       "nodes": [
         "target-host-proxy",
         "target-host-app",
-        "target-host-datastore"
+        "target-host-datastore",
+        "zot-oci-registry"
       ],
       "relationships": [
         "rel-proxy-routes-to-app",
-        "rel-app-to-isolated-datastore"
+        "rel-app-to-isolated-datastore",
+        "rel-runner-pushes-zot-registry"
       ]
     }
   }

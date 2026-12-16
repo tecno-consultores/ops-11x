@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Tecno Consultores
-// REQ-021, REQ-022: SDK InMemoryTransport contract tests (QA-CONTRACT-SDK-01), SEC-PATH-01, and QA-CLI-TTY-01.
+// REQ-022, REQ-038, REQ-039: SDK InMemoryTransport contract tests (QA-CONTRACT-SDK-01), SEC-PATH-01, and QA-CLI-TTY-01.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -19,7 +19,7 @@ import {
 import {
   createOpsMcpServer,
   MAX_ALLOWED_MCP_TOOLS,
-  V010_MCP_TOOL_NAMES,
+  OPS11X_MCP_TOOL_NAMES,
 } from "../src/server";
 
 const DIGEST_NEW =
@@ -94,9 +94,9 @@ function getTextPayload(res: Record<string, unknown>): string {
 }
 
 describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
-  it("REQ-021: exposes exactly 4 strictly RO/plan/gate tools via real InMemoryTransport", async () => {
+  it("REQ-038: exposes exactly 8 strictly RO/plan/gate tools via real InMemoryTransport", async () => {
     const server = createOpsMcpServer();
-    const client = new Client({ name: "ops11x-test-client", version: "0.1.0" });
+    const client = new Client({ name: "ops11x-test-client", version: "0.2.0" });
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
 
@@ -107,9 +107,9 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
 
     const listed = await client.listTools();
     const names = listed.tools.map((t) => t.name).sort();
-    assert.equal(names.length, 4);
+    assert.equal(names.length, 8);
     assert.ok(names.length <= MAX_ALLOWED_MCP_TOOLS);
-    assert.deepEqual(names, [...V010_MCP_TOOL_NAMES].sort());
+    assert.deepEqual(names, [...OPS11X_MCP_TOOL_NAMES].sort());
 
     const ws = makeTempWorkspace();
     try {
@@ -178,6 +178,158 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       });
       const noGo = JSON.parse(getTextPayload(noGoRes));
       assert.equal(noGo.verdict, "NO_GO");
+
+      // Tool #5: bootstrap_or_merge_ops (dry_run default + apply without overwrite)
+      const bootDir = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-boot-"));
+      try {
+        const bootDry = await client.callTool({
+          name: "bootstrap_or_merge_ops",
+          arguments: {
+            workspace_path: bootDir,
+            client: "acme-boot",
+            provider: "proxmox",
+            profile: "zot",
+          },
+        });
+        const bootDryJson = JSON.parse(getTextPayload(bootDry));
+        assert.equal(bootDryJson.dry_run, true);
+        assert.equal(fs.existsSync(path.join(bootDir, "client-topology.yaml")), false);
+
+        const bootApply = await client.callTool({
+          name: "bootstrap_or_merge_ops",
+          arguments: {
+            workspace_path: bootDir,
+            client: "acme-boot",
+            provider: "proxmox",
+            profile: "zot",
+            dry_run: false,
+            write_examples_on_conflict: true,
+          },
+        });
+        const bootApplyJson = JSON.parse(getTextPayload(bootApply));
+        assert.equal(bootApplyJson.dry_run, false);
+        assert.equal(fs.existsSync(path.join(bootDir, "client-topology.yaml")), true);
+      } finally {
+        fs.rmSync(bootDir, { recursive: true, force: true });
+      }
+
+      // Tool #6: analyze_plan_blast_radius (blocks destructive DB plan + honors verified override)
+      fs.writeFileSync(
+        path.join(ws, "tfplan.json"),
+        JSON.stringify({
+          resource_changes: [
+            {
+              address: "aws_db_instance.prod_pg",
+              type: "aws_db_instance",
+              change: { actions: ["delete"] },
+            },
+          ],
+        }),
+      );
+      const blastRes = await client.callTool({
+        name: "analyze_plan_blast_radius",
+        arguments: { workspace_path: ws, plan_path: "tfplan.json" },
+      });
+      const blast = JSON.parse(getTextPayload(blastRes));
+      assert.equal(blast.risk_level, "DESTRUCTIVE");
+      assert.equal(blast.blocked, true);
+
+      const blastOverrideRes = await client.callTool({
+        name: "analyze_plan_blast_radius",
+        arguments: {
+          workspace_path: ws,
+          plan_path: "tfplan.json",
+          backup_override_verified: true,
+        },
+      });
+      assert.equal(JSON.parse(getTextPayload(blastOverrideRes)).blocked, false);
+
+      // Malformed plan triggers isError: true (REQ-039)
+      fs.writeFileSync(path.join(ws, "bad-plan.json"), '{"unknown": 1}');
+      const blastBadRes = await client.callTool({
+        name: "analyze_plan_blast_radius",
+        arguments: { workspace_path: ws, plan_path: "bad-plan.json" },
+      });
+      assert.equal(blastBadRes.isError, true);
+
+      // Tool #7: verify_dr_backup_restore (unverified without report, verified with fresh report)
+      const drMissRes = await client.callTool({
+        name: "verify_dr_backup_restore",
+        arguments: { workspace_path: ws, topology_path: "client-topology.json" },
+      });
+      assert.equal(JSON.parse(getTextPayload(drMissRes)).verdict, "UNVERIFIED");
+
+      const h64 = "a".repeat(64);
+      const nowUtc = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+      fs.writeFileSync(
+        path.join(ws, "dr_restore_report.json"),
+        JSON.stringify({
+          schema_version: "1.0.0",
+          engine: "postgres17",
+          dump_sha256: h64,
+          source_dataset_sha256: h64,
+          restored_dataset_sha256: h64,
+          checksum_match: true,
+          row_count_source: 3,
+          row_count_restored: 3,
+          restore_duration_seconds: 2,
+          container_destroyed: true,
+          verified_at_utc: nowUtc,
+        }),
+      );
+      const drOkRes = await client.callTool({
+        name: "verify_dr_backup_restore",
+        arguments: {
+          workspace_path: ws,
+          topology_path: "client-topology.json",
+          report_path: "dr_restore_report.json",
+          max_age_hours: 24,
+          max_rto_seconds: 60,
+        },
+      });
+      assert.equal(JSON.parse(getTextPayload(drOkRes)).verdict, "VERIFIED");
+
+      // Tool #8: audit_live_drift (offline observed snapshot + anti-SSRF fail-closed)
+      fs.writeFileSync(
+        path.join(ws, "observed.json"),
+        JSON.stringify({
+          target: "https://app.example.com",
+          tls_version: "TLSv1.3",
+          cert_days_remaining: 60,
+          headers: {
+            "strict-transport-security": "max-age=31536000",
+            "x-content-type-options": "nosniff",
+            "x-frame-options": "DENY",
+            "referrer-policy": "no-referrer",
+            "permissions-policy": "geolocation=()",
+            "content-security-policy": "default-src 'self'",
+          },
+        }),
+      );
+      const driftRes = await client.callTool({
+        name: "audit_live_drift",
+        arguments: {
+          workspace_path: ws,
+          topology_path: "client-topology.json",
+          observed_state_path: "observed.json",
+          timeout_seconds: 3,
+        },
+      });
+      const driftSarif = JSON.parse(getTextPayload(driftRes));
+      assert.equal(driftSarif.version, "2.1.0");
+      assert.equal(driftSarif.runs[0].results.length, 0);
+
+      const ssrfRes = await client.callTool({
+        name: "audit_live_drift",
+        arguments: {
+          workspace_path: ws,
+          topology_path: "client-topology.json",
+          target_url: "https://169.254.169.254/latest/meta-data/",
+          allow_live_ro: true,
+        },
+      });
+      assert.equal(ssrfRes.isError, true);
+      assert.ok(getTextPayload(ssrfRes).includes("SSRF_BLOCKED"));
     } finally {
       await client.close();
       await server.close();
@@ -185,13 +337,15 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
     }
   });
 
-  it("REQ-022: blocks path traversal ('..') and symlink escape fail-closed (SEC-PATH-01)", async () => {
+  it("REQ-022 REQ-039: blocks path traversal ('..') and symlink escape fail-closed (SEC-PATH-01)", async () => {
     const ws = makeTempWorkspace();
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-outside-"));
     const secretFile = path.join(outside, "secret.txt");
     fs.writeFileSync(secretFile, "outside");
     const linkPath = path.join(ws, "escape-link.json");
     fs.symlinkSync(secretFile, linkPath);
+    const danglingEscape = path.join(ws, "dangling-escape.json");
+    fs.symlinkSync(path.join(outside, "does-not-exist-yet.json"), danglingEscape);
 
     const server = createOpsMcpServer();
     const client = new Client({ name: "sec-client", version: "0.1.0" });
@@ -212,6 +366,10 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       );
       assert.throws(
         () => resolveSafeWorkspaceFile(ws, "escape-link.json"),
+        PathSecurityError,
+      );
+      assert.throws(
+        () => resolveSafeWorkspaceFile(ws, "dangling-escape.json"),
         PathSecurityError,
       );
       assert.equal(
@@ -246,6 +404,36 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
             workspace_path: ws,
             topology_path: "client-topology.json",
             verdict_path: "../verdict.json",
+          },
+        },
+        {
+          name: "bootstrap_or_merge_ops",
+          arguments: {
+            workspace_path: "../outside-dir",
+            client: "acme-sec",
+          },
+        },
+        {
+          name: "analyze_plan_blast_radius",
+          arguments: {
+            workspace_path: ws,
+            plan_path: "escape-link.json",
+          },
+        },
+        {
+          name: "verify_dr_backup_restore",
+          arguments: {
+            workspace_path: ws,
+            topology_path: "client-topology.json",
+            report_path: "../escape.json",
+          },
+        },
+        {
+          name: "audit_live_drift",
+          arguments: {
+            workspace_path: ws,
+            topology_path: "escape-link.json",
+            observed_state_path: "observed.json",
           },
         },
       ]) {

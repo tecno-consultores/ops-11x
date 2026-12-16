@@ -1,0 +1,47 @@
+schema_version: "1.0"
+client: "acme-airgap"
+environment: "production"
+provider: "proxmox"
+topology_mode: "separated"
+deploy_trigger:
+  mode: "semaphore_api"
+  protected_branch: "main"
+  require_manual_gate: true
+artifact_delivery:
+  profile: "zot"
+  registry_host: "zot.acme-airgap.internal"
+  require_qa11x_verdict: false
+proxy:
+  engine: "traefik"
+  tls_mode: "internal"
+  traefik_provider_mode: "file_provider"
+  oshp_headers: true
+backup:
+  engine: "restic"
+  target: "sftp://nas.internal/backups/acme-airgap"
+  verify_restore_cron: "0 4 * * 0"
+  logical_dump: "pg_dump"
+  sops_encrypted: true
+nodes:
+  - name: "ops-ctrl-01"
+    address: "10.20.0.10"
+    ssh_user: "ops-admin"
+    ssh_port: 22
+    stateful: false
+    roles: ["runner", "semaphore", "zot"]
+    spec:
+      cpu: 4
+      ram_mb: 8192
+      disk_gb: 80
+      vlan: 20
+  - name: "app-prod-01"
+    address: "10.30.0.10"
+    ssh_user: "ops-deploy"
+    ssh_port: 22
+    stateful: true
+    roles: ["target_host", "traefik", "postgres17"]
+    spec:
+      cpu: 8
+      ram_mb: 16384
+      disk_gb: 200
+      vlan: 30

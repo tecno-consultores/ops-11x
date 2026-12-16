@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-031: Deploy hardened Zot OCI registry behind reverse proxy (OPS-ZERO-EXPOSURE-01).
+---
+- name: Validate declared zot_tls_mode (letsencrypt | corporate_ca | internal)
+  ansible.builtin.assert:
+    that:
+      - zot_tls_mode in ['letsencrypt', 'corporate_ca', 'internal']
+    fail_msg: "Invalid zot_tls_mode; must be letsencrypt, corporate_ca, or internal"
+
+- name: Verify TLS certificate and key exist for corporate_ca or internal mode
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ zot_tls_cert_path }}"
+    - "{{ zot_tls_key_path }}"
+  when: zot_tls_mode in ['corporate_ca', 'internal']
+
+- name: Create Zot configuration and storage directories with non-root ownership
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "10001"
+    group: "10001"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ zot_config_dir }}", mode: "0750" }
+    - { path: "{{ zot_config_dir }}/certs", mode: "0700" }
+    - { path: "{{ zot_data_dir }}", mode: "0750" }
+
+- name: Install SOPS-decrypted Zot htpasswd credentials (zero cleartext in Git)
+  ansible.builtin.copy:
+    src: "{{ zot_sops_auth_src }}"
+    dest: "{{ zot_config_dir }}/users.auth"
+    owner: "10001"
+    group: "10001"
+    mode: "0400"
+    remote_src: true
+  no_log: true
+
+- name: Render hardened Zot JSON configuration (TLS + GC + retention + internal metrics)
+  ansible.builtin.template:
+    src: zot-config.json.j2
+    dest: "{{ zot_config_dir }}/config.json"
+    owner: "10001"
+    group: "10001"
+    mode: "0440"
+
+- name: Render hardened Zot Docker Compose manifest (@sha256, read_only, cap_drop ALL)
+  ansible.builtin.template:
+    src: zot-compose.yml.j2
+    dest: "{{ zot_config_dir }}/docker-compose.zot.yml"
+    owner: root
+    group: root
+    mode: "0640"

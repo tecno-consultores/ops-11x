@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Tecno Consultores
-// REQ-021 / OPS-DEPLOY-GATE-01: Read-only Python engine bridge (zero shell interpolation, zero live mutation).
+// REQ-038 / OPS-DEPLOY-GATE-01: Read-only/plan/gate Python engine bridge (zero shell interpolation, zero live mutation).
 
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
@@ -21,6 +21,10 @@ const ALLOWED_MODULES = new Set<string>([
   "engine.audit_hardening",
   "engine.deploy_gate",
   "engine.runbook_gen",
+  "engine.bootstrap_ops",
+  "engine.analyze_plan",
+  "engine.dr_restore",
+  "engine.audit_drift",
 ]);
 
 export function resolveDefaultRepoRoot(): string {

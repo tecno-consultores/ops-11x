@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-"""Unit tests for engine._yaml_lite and engine.inspect_topology (REQ-001, REQ-002, REQ-004, REQ-017)."""
+"""Unit tests for engine._yaml_lite and engine.inspect_topology (REQ-001, REQ-004, REQ-017, REQ-025)."""
 
 from __future__ import annotations
 
@@ -104,38 +104,123 @@ def test_req_001_load_valid_ssh_existing_topology(tmp_path: Path) -> None:
     assert loaded["client"] == "acme-corp"
 
 
-@pytest.mark.parametrize("provider", ["proxmox", "aws", "azure", "unknown"])
-def test_req_002_rejects_v020_or_unknown_providers_fail_closed(
+@pytest.mark.parametrize("provider", ["proxmox", "aws", "azure"])
+def test_req_025_accepts_all_provisioned_providers_with_spec_and_rejects_missing_spec(
     tmp_path: Path, provider: str
 ) -> None:
-    """REQ-002: Rejects v0.2.0-deferred providers (proxmox/aws/azure) fail-closed in v0.1.0."""
-    topo = tmp_path / "client-topology.yaml"
-    topo.write_text(
+    """REQ-025: Accepts proxmox/aws/azure with nodes[].spec and rejects missing spec."""
+    spec_line = "    spec: { cpu: 4, ram_mb: 8192, disk_gb: 80, vlan: 30 }\n"
+    topo_ok = tmp_path / f"{provider}-ok.yaml"
+    topo_ok.write_text(
         VALID_YAML.replace('provider: "ssh_existing"', f'provider: "{provider}"'),
         encoding="utf-8",
     )
-    with pytest.raises(TopologyValidationError):
-        load_topology(topo)
+    loaded = load_topology(topo_ok)
+    assert loaded["provider"] == provider
+
+    topo_no_spec = tmp_path / f"{provider}-nospec.yaml"
+    topo_no_spec.write_text(
+        VALID_YAML.replace(
+            'provider: "ssh_existing"', f'provider: "{provider}"'
+        ).replace(spec_line, ""),
+        encoding="utf-8",
+    )
+    with pytest.raises(TopologyValidationError, match="spec"):
+        load_topology(topo_no_spec)
+
+    topo_partial_spec = tmp_path / f"{provider}-partial.yaml"
+    topo_partial_spec.write_text(
+        VALID_YAML.replace(
+            'provider: "ssh_existing"', f'provider: "{provider}"'
+        ).replace(spec_line, "    spec: { cpu: 4 }\n"),
+        encoding="utf-8",
+    )
+    with pytest.raises(TopologyValidationError, match="ram_mb"):
+        load_topology(topo_partial_spec)
+
+    bad_prov = tmp_path / "unknown.yaml"
+    bad_prov.write_text(
+        VALID_YAML.replace('provider: "ssh_existing"', 'provider: "unknown"'),
+        encoding="utf-8",
+    )
+    with pytest.raises(TopologyValidationError, match="Unsupported provider"):
+        load_topology(bad_prov)
 
 
-def test_req_002_rejects_zot_profile_and_unknown_fields(tmp_path: Path) -> None:
-    """REQ-002: Rejects profile=zot and unknown schema fields fail-closed."""
-    zot_file = tmp_path / "zot.yaml"
-    zot_file.write_text(
+def test_req_025_accepts_zot_with_registry_host_and_rejects_missing_or_unknown(
+    tmp_path: Path,
+) -> None:
+    """REQ-025: Accepts profile=zot with registry_host, rejects missing registry_host or unknown fields."""
+    zot_ok = tmp_path / "zot-ok.yaml"
+    zot_ok.write_text(
+        VALID_YAML.replace(
+            '  profile: "gitlab_registry"',
+            '  profile: "zot"\n  registry_host: "zot.internal"',
+        ),
+        encoding="utf-8",
+    )
+    assert load_topology(zot_ok)["artifact_delivery"]["profile"] == "zot"
+
+    zot_missing_host = tmp_path / "zot-missing.yaml"
+    zot_missing_host.write_text(
         VALID_YAML.replace('profile: "gitlab_registry"', 'profile: "zot"'),
         encoding="utf-8",
     )
-    with pytest.raises(TopologyValidationError, match="UNSUPPORTED_IN_V010"):
-        load_topology(zot_file)
+    with pytest.raises(TopologyValidationError, match="registry_host"):
+        load_topology(zot_missing_host)
 
     extra_file = tmp_path / "extra.yaml"
     extra_file.write_text(VALID_YAML + "\nextra_undocumented: true\n", encoding="utf-8")
     with pytest.raises(TopologyValidationError, match="Unknown fields"):
         load_topology(extra_file)
 
+    # Connectivity & strict boolean validation regressions (#10)
+    bad_addr = tmp_path / "bad-addr.yaml"
+    bad_addr.write_text(
+        VALID_YAML.replace('address: "10.20.30.10"', 'address: "10.0.0.1; id"'),
+        encoding="utf-8",
+    )
+    with pytest.raises(TopologyValidationError, match="address"):
+        load_topology(bad_addr)
 
-def test_req_002_rejects_cleartext_secrets_and_env_lines(tmp_path: Path) -> None:
-    """REQ-002: Rejects private key headers, .env assignments, and raw secret keys."""
+    bad_vlan = tmp_path / "bad-vlan.yaml"
+    bad_vlan.write_text(VALID_YAML.replace("vlan: 30", "vlan: 9999"), encoding="utf-8")
+    with pytest.raises(TopologyValidationError, match="vlan"):
+        load_topology(bad_vlan)
+
+    bad_port = tmp_path / "bad-port.yaml"
+    bad_port.write_text(
+        VALID_YAML.replace(
+            'address: "10.20.30.10"', 'address: "10.20.30.10"\n    ssh_port: 70000'
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(TopologyValidationError, match="ssh_port"):
+        load_topology(bad_port)
+
+    bad_user = tmp_path / "bad-user.yaml"
+    bad_user.write_text(
+        VALID_YAML.replace(
+            'address: "10.20.30.10"', 'address: "10.20.30.10"\n    ssh_user: "BAD USER"'
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(TopologyValidationError, match="ssh_user"):
+        load_topology(bad_user)
+
+    bad_stateful = tmp_path / "bad-stateful.yaml"
+    bad_stateful.write_text(
+        VALID_YAML.replace(
+            'address: "10.20.30.10"', 'address: "10.20.30.10"\n    stateful: "yes"'
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(TopologyValidationError, match="stateful"):
+        load_topology(bad_stateful)
+
+
+def test_req_025_rejects_cleartext_secrets_and_env_lines(tmp_path: Path) -> None:
+    """REQ-025: Rejects private key headers, .env assignments, and raw secret keys."""
     priv = tmp_path / "priv.yaml"
     pem_header = "-----BEGIN " + "OPENSSH PRIVATE KEY-----"
     priv.write_text(f"{VALID_YAML}\n# {pem_header}\n", encoding="utf-8")

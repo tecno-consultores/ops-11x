@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-031: Hardened Zot lightweight OCI registry defaults (Profile B, air-gapped).
+---
+zot_image: "ghcr.io/project-zot/zot-linux-amd64@sha256:6b2f990c154b76e9fb801a9c00f3c6a8d3f258a997e6e11d8a4b25264f9a7d10"
+zot_data_dir: "/var/lib/ops-11x/zot"
+zot_config_dir: "/etc/ops-11x/zot"
+zot_tls_mode: "internal" # letsencrypt | corporate_ca | internal
+zot_tls_cert_path: "/etc/ops-11x/zot/certs/tls.crt"
+zot_tls_key_path: "/etc/ops-11x/zot/certs/tls.key"
+zot_sops_auth_src: "/run/semaphore-sops/zot-users.auth"
+zot_gc_delay: "24h"
+zot_gc_interval: "168h"
+zot_retention_keep_tags: 10
+zot_metrics_bind: "127.0.0.1"
+zot_proxy_network: "ops11x_proxy"

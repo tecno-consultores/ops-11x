@@ -5,8 +5,8 @@
 
 > 🌐 **Idioma:** [🇬🇧 Read in English (Canonical)](ops-11x-blueprint.md) · **Español (Espejo 1:1)**
 
-**Estado:** `CONCEPT_RATIFIED` (Post-QA-11X `v1.0.0` · 12/12 decisiones arquitectónicas ratificadas; ver [ADR-0001](../adr/0001-record-architecture-decisions.md))  
-**Licencia y Distribución:** 100% MIT Open Source (`github.com/tecno-consultores/ops-11x`, `npx @sinfallas/mcp-ops-11x`, `sinfallas/base-ops-11x`, `.deb` reproducibles vía Launchpad PPA + APT estático / GitLab Package Registry)  
+**Estado:** `CONCEPT_RATIFIED` (Post-QA-11X `v1.0.0` · 12/12 decisiones arquitectónicas ratificadas + investigación de herramientas 2026; ver [ADR-0001](../adr/0001-record-architecture-decisions.md))  
+**Licencia y Distribución:** 100% MIT Open Source (`github.com/tecno-consultores/ops-11x`, `npx @sinfallas/mcp-ops-11x`, `sinfallas/base-ops-11x`, payloads `.deb` verificados empaquetados manualmente por el operador en Launchpad.net)  
 **Relación con `qa-11x`:** Producto hermano independiente de Tecno Consultores; 100% utilizable de forma autónoma y conectado a `qa-11x-ecosystem` (`CONTRACTS.md`) exclusivamente mediante contratos JSON/SARIF congelados (`0` acoplamiento de código, `0` credenciales de producción dentro de `qa-11x`).
 
 ---
@@ -23,7 +23,7 @@
 
 | Ley | Regla Innegociable |
 | :--- | :--- |
-| **`OPS-RULE-ZERO`** | Toda auditoría, lint, empaquetado `.deb`, validación de planes y laboratorio corre en contenedores Linux efímeros non-root (`--rm --restart=no --cap-drop=ALL --network none`). La red solo se habilita explícitamente en comandos de operador (`plan`, `drift`, `apply`). Nunca se monta `/var/run/docker.sock` dentro de contenedores del agente. |
+| **`OPS-RULE-ZERO`** | Toda auditoría, lint, validación de payloads, verificación de planes y laboratorio corre en contenedores Linux efímeros non-root (`--rm --restart=no --cap-drop=ALL --network none`). La red solo se habilita explícitamente en comandos de operador (`plan`, `drift`, `apply`). Nunca se monta `/var/run/docker.sock` dentro de contenedores del agente. |
 | **`OPS-DEPLOY-GATE-01`** | **El agente IA y el servidor MCP nunca mutan infraestructura viva.** Jamás ejecutan `ansible-playbook` en vivo, `tofu apply`, `docker compose up` remoto ni borrados. Analizan, clasifican el riesgo (`LOW`/`MEDIUM`/`HIGH`/`DESTRUCTIVE`), verifican gates y generan el runbook/comando exacto + rollback para ejecución humana explícita (o botón manual en GitLab/Semaphore). |
 | **`OPS-BACKUP-BEFORE-MUTATE-01`** | Ningún despliegue sobre servicios con estado aprueba el gate sin respaldo cifrado previo (`Restic` + dump lógico consistente) y digest `@sha256:` anterior retenido para rollback determinista (`< 15s`). |
 | **`OPS-ZERO-CLEARTEXT-SECRETS-01`** | Cero `.env` ni llaves privadas en texto plano en Git o logs. Secretos declarativos cifrados con **`SOPS + age`** en Git; llaves SSH de ejecución custodiadas exclusivamente en **Semaphore Vault** (o SSH forced-command restringido). |
@@ -31,7 +31,7 @@
 
 ---
 
-## 2. Resumen de Decisiones Ratificadas (12/12)
+## 2. Resumen de Decisiones Ratificadas (12/12 + Herramientas 2026)
 
 | # | Rama de Diseño | Decisión Ratificada |
 | :-: | :--- | :--- |
@@ -40,13 +40,13 @@
 | 3 | **Entrega de imágenes** | 3 perfiles inmutables por `@sha256:`: **A)** GitLab Container Registry (gestionado por Ansible con TLS + retención + GC semanal), **B)** `Zot` OCI ultraligero (~50 MB RAM, ideal *air-gapped*), **C)** Cero Registro (`BuildKit cache` en Runner + `docker save \| zstd` hacia target, cero compilación en producción). |
 | 4 | **Proveedores de infra** | Núcleo inicial: **Proxmox VE** (`bpg/proxmox`) + **Host Linux existente por SSH** (adaptador universal para bare-metal/VMware/Hyper-V/VPS) + **AWS** + **Azure**. VMware/vSphere y KVM/libvirt diferidos a demanda real. |
 | 5 | **Estado y secretos** | **GitLab Managed Terraform State** como backend principal (funciona igual on-prem para Proxmox y en nube, con S3/Azure Blob opcional) + **`SOPS + age`** en Git + **Semaphore Vault** para llaves de ejecución. |
-| 6 | **SO y paquetes `.deb`** | **Ubuntu LTS + Debian Stable**; `.deb` reproducibles por rol construidos en Docker y publicables en **Launchpad PPA** + repo APT estático / **GitLab Package Registry** (para Debian puro y entornos *air-gapped*). RHEL/Rocky diferido. *(Según [ADR-0001](../adr/0001-record-architecture-decisions.md), `ops-11x-deploy-gate` se empaqueta por separado para que `ops-11x-target-host` dependa de él manteniendo `Conflicts: gitlab-runner` sin romper el fallback de servidor único.)* |
-| 7 | **Stack interno** | TypeScript/Node (`@sinfallas/mcp-ops-11x`) + Python 3.15 stdlib puro (motor de validación, análisis de planes y SARIF) + Bash/BATS (wrappers y `.deb`) + 1 imagen nueva `sinfallas/base-ops-11x`. |
+| 6 | **SO y payloads `.deb`** | **Ubuntu LTS + Debian Stable**; `ops-11x` entrega únicamente payloads verificados bajo `packaging/deb-payloads/` (scripts validados con ShellCheck/BATS, permisos exactos, lista de dependencias y manifiesto de rutas destino) y **el operador arma y publica los `.deb` manualmente en Launchpad.net**. RHEL/Rocky diferido. |
+| 7 | **Stack interno** | TypeScript/Node (`@sinfallas/mcp-ops-11x`) + Python 3.15 stdlib puro (motor de validación, análisis de planes y SARIF) + Bash/BATS (wrappers y payloads `.deb`) + 1 imagen herramienta `sinfallas/base-ops-11x`. |
 | 8 | **Reverse proxy y TLS** | **Traefik** estándar para hosts Docker multi-app (enrutamiento dinámico sin editar configs compartidas, TLS Let's Encrypt o CA corporativa, cabeceras OSHP, métricas Prometheus, vía *socket proxy* solo lectura o *file provider* por app) + perfil opcional **Nginx**. |
 | 9 | **Backups y DR** | **`Restic`** cifrado como transporte universal (NAS/SFTP on-prem, MinIO/S3, Azure Blob, R2) + dumps lógicos consistentes (`pg_dump`/`mysqldump`) + **simulacro efímero automático de restore en Docker** disparado desde Semaphore (coexistiendo con Proxmox PBS o snapshots RDS). |
 | 10 | **Repos en GitLab cliente** | Separación estricta en **3 capas**: (1) grupo protegido `ops-11x-templates` (solo lectura para devs), (2) repo central `<cliente>-ops` (OpenTofu, inventarios, Semaphore, SOPS, cero escritura para devs), (3) repos de aplicación (solo `include:` + variables seguras). |
 | 11 | **Nombre y licencia** | `ops-11x` (`tecno-consultores/ops-11x`), **100% MIT Open Source**. |
-| 12 | **Corte MVP `v0.1` → `v0.2`** | **`v0.1`**: Despliegue seguro + Bootstrap (`.deb` por rol, Ansible/Semaphore hardening/Traefik/Restic/GitLab Registry, templates GitLab CD, CLI/MCP base + SARIF + puente QA-11X) validado con `qa-11x-hub` y lab Docker offline. **`v0.2`**: OpenTofu unificado (`Proxmox + AWS + Azure`), `Zot` y simulacro DR automatizado. |
+| 12 | **Herramientas 2026** | Adoptar **`Gitleaks`** (MIT, offline `--redact`; descartando `TruffleHog` AGPL/online), reglas estáticas GitLab CI **`OPS-GL-*`**, **`Squawk`** (migraciones PG17), **`Greenmask`** (Apache-2.0, `Prod -> Staging` sin extensiones en PG), **`observability-lite/`** (`< 1 GB RAM`: `VictoriaMetrics`, `VictoriaLogs`, `GlitchTip`, `CrowdSec` logs `:ro` con `0` `docker.sock`, `Beszel`) y **`Ollama` + `Bifrost`** opt-in (Go Apache-2.0; descartando explícitamente **`LiteLLM Proxy`** por incidentes 2026 de supply-chain/CISA KEV y licencia comercial). |
 
 ---
 
@@ -101,7 +101,7 @@ flowchart LR
 
 ## 4. Modelo Declarativo Unificado (`client-topology.yaml`)
 
-Para eliminar la reescritura de scripts locales por cliente, el **qué** (datos del cliente) se separa completamente del **cómo** (módulos OpenTofu + roles Ansible idénticos):
+Para eliminar la reescritura de scripts locales por cliente (Proxmox u otros), el **qué** (datos del cliente) se separa completamente del **cómo** (módulos OpenTofu + roles Ansible idénticos):
 
 ```yaml
 # Ejemplo conceptual en <cliente>-ops/topology/prod.yaml (sin secretos en claro)
@@ -146,28 +146,33 @@ ops-11x/
 ├── Makefile & docker-compose.qa.yml          # Regla Cero + auto-certificación QA-11X
 ├── schemas/                                  # JSON Schemas versionados
 │   ├── client-topology.schema.json           # "1.0"
-│   └── ops-deploy-verdict.schema.json        # "1.0.0" (SemVer según CONTRACTS.md)
-├── packaging/deb/                            # Paquetes .deb reproducibles (Ubuntu + Debian)
-│   ├── ops-11x-deploy-gate/                  # Usuario ops-deploy + wrapper forced-command
-│   ├── ops-11x-target-host/                  # Docker endurecido + Depends: ops-11x-deploy-gate (Conflicts: gitlab-runner)
-│   ├── ops-11x-runner-host/                  # gitlab-runner (Docker executor) + BuildKit + zstd
-│   └── build-deb-offline.sh                  # Build Docker -> PPA Launchpad / APT estático
+│   ├── ops-deploy-verdict.schema.json        # "1.0.0" (SemVer según CONTRACTS.md)
+│   ├── ops-blast-radius.schema.json          # "1.0.0" [v0.2.0]
+│   └── ops-dr-report.schema.json             # "1.0.0" [v0.2.0]
+├── packaging/deb-payloads/                   # Payloads limpios + manifiestos para empaquetado manual en Launchpad.net
+│   ├── ops-11x-target-host/                  # Scripts verificados + MANIFEST.json (Docker endurecido + deploy-gate, SIN runner)
+│   └── ops-11x-runner-host/                  # Scripts verificados + MANIFEST.json (gitlab-runner Docker executor + BuildKit + zstd)
 ├── blueprints/
-│   ├── ansible-semaphore/                    # Roles CIS, Docker, Traefik, Nginx, Restic, GitLab Registry, Zot
+│   ├── ansible-semaphore/                    # Roles: CIS, Docker, Traefik, Nginx, Restic, GitLab Registry, Zot, CrowdSec, Beszel, Greenmask
 │   ├── gitlab-cd-components/                 # Templates GitLab CI/CD (Perfil A/B/C + Semaphore API + manual gate)
-│   ├── opentofu/                             # Módulos Proxmox (bpg/proxmox), AWS, Azure, ssh_existing + OPA policies
-│   └── compose-prod/                         # Plantillas Compose endurecidas (@sha256, read_only, internal: true)
+│   ├── opentofu/                             # Módulos: Proxmox (bpg/proxmox), AWS, Azure, ssh_existing + políticas OPA
+│   ├── compose-prod/                         # Plantillas Compose endurecidas (@sha256, read_only, internal: true)
+│   ├── observability-lite/                   # (<1 GB RAM, v0.3.0): VictoriaMetrics, VictoriaLogs, GlitchTip, CrowdSec logs :ro, Beszel
+│   └── ai-gateway/                           # (v0.4.0 opt-in): Gateway LLM/MCP soberano (Ollama + Bifrost Go Apache-2.0, cero LiteLLM)
 ├── engine/                                   # Python 3.15 stdlib puro (dependencies = [], CC <= 5, mypy --strict, >=95% cov)
-│   ├── _yaml_lite.py                         # Parser stdlib acotado fail-closed para YAML-1.2 subset
+│   ├── _yaml_lite.py                         # Parser acotado y fail-closed de subconjunto YAML-1.2
 │   ├── inspect_topology.py                   # Valida client-topology y detecta proveedor/roles/SOPS/contratos QA-11X
-│   ├── audit_hardening.py                    # Orquesta ansible-lint/trivy/conftest/SOPS -> SARIF 2.1.0 (SEC-06)
-│   ├── analyze_plan.py                       # Clasifica blast-radius (tofu plan -json / ansible --check) [v0.2.0]
+│   ├── audit_hardening.py                    # Orquesta ansible-lint/trivy/conftest/tflint/gitleaks/OPS-GL-*/SOPS -> SARIF 2.1.0
+│   ├── analyze_plan.py                       # Clasifica blast-radius (tofu plan -json / ansible --check / compose / Squawk) [v0.2.0]
+│   ├── bootstrap_ops.py                      # Hidratador local de blueprints (dry_run por defecto, 0 sobrescrituras) [v0.2.0]
 │   ├── deploy_gate.py                        # Valida pr_verdict QA-11X, fleet.lock, backup y rollback N-1 -> veredicto
-│   └── runbook_gen.py                        # Genera checklist y comandos deterministas de deploy/rollback
-├── mcp-server/                               # TypeScript/Node (@sinfallas/mcp-ops-11x, <= 8 tools RO; 4 en v0.1.0)
+│   ├── dr_restore.py                         # Valida reportes de simulacro DR y SLA de respaldo offline [v0.2.0]
+│   ├── runbook_gen.py                        # Emite checklist y comandos deterministas de deploy/rollback
+│   └── audit_drift.py                        # Snapshot offline + sonda HTTPS RO anti-SSRF opt-in -> SARIF 2.1.0 [v0.2.0]
+├── mcp-server/                               # TypeScript/Node (@sinfallas/mcp-ops-11x, <= 8 tools RO/plan/gate)
 ├── skills/                                   # Skills progresivos para agentes IA (ops-11x-architect)
-├── docker/base-ops-11x/                      # Imagen sinfallas/base-ops-11x (binarios Go + ansible-core)
-└── tests/lab/                                # Lab offline (Virgin/Nominal/Degraded + restore drill Docker)
+├── docker/base-ops-11x/                      # Dockerfile endurecido para sinfallas/base-ops-11x (binarios Go/Rust + ansible-core)
+└── tests/lab/                                # Lab offline (Virgin/Nominal/Degraded + simulacro restore PG17 Docker)
 ```
 
 ---
@@ -177,13 +182,13 @@ ops-11x/
 | # | Tool MCP (`@sinfallas/mcp-ops-11x`) | Modo | Hito | Salida / Contrato |
 | :-: | :--- | :---: | :---: | :--- |
 | 1 | `inspect_infra_topology` | Offline | `v0.1.0` | Detecta proveedor, roles, estado SOPS y contratos `qa-11x` presentes. |
-| 2 | `audit_infra_hardening` | Offline Docker | `v0.1.0` | Ejecuta `ansible-lint`, `trivy config`, `conftest` (OPA), chequeo SOPS, `@sha256:` y exposición → **SARIF 2.1.0 (`SEC-06`)**. |
-| 3 | `evaluate_deploy_gate` | Offline | `v0.1.0` | Verifica `pr_verdict_attestation.json` opt-in (`v1`), `fleet.lock.json` (`"1.0"`), política de backup y digest `N-1` → `ops_deploy_verdict.json` (`"1.0.0"`). |
+| 2 | `audit_infra_hardening` | Offline Docker | `v0.1.0` (`+Gitleaks/OPS-GL-* v0.2.0`) | Ejecuta `ansible-lint`, `trivy config`, `conftest` (OPA), `tflint`, `gitleaks` MIT `--redact`, reglas GitLab `OPS-GL-*`, chequeo SOPS y `@sha256:` → **SARIF 2.1.0 (`SEC-06`)**. |
+| 3 | `evaluate_deploy_gate` | Offline | `v0.1.0` | Verifica `pr_verdict_attestation.json` (v1, opt-in), `fleet.lock.json` (`"1.0"`), política de backup y digest `N-1` → `ops_deploy_verdict.json` (`"1.0.0"`). |
 | 4 | `generate_release_runbook` | Offline | `v0.1.0` | Emite checklist determinista con los comandos exactos de deploy y rollback para el operador humano. |
-| 5 | `bootstrap_or_merge_ops` | Local workspace | `v0.2.0` | Hidrata blueprints `.example` sin sobreescribir configs productivas. |
-| 6 | `analyze_plan_blast_radius` | Offline | `v0.2.0` | Analiza `tofu plan -json`, `ansible --check --diff` o `compose config` → riesgo `LOW`..`DESTRUCTIVE` (bloquea `destroy` accidental de BD/volúmenes). |
-| 7 | `verify_dr_backup_restore` | Offline Docker | `v0.2.0` | Restaura un respaldo en contenedor PG17/MySQL desechable, valida integridad/checksums y destruye el contenedor. |
-| 8 | `audit_live_drift` | Opt-in RO | `v0.2.0` | Compara estado declarado vs. entorno vivo (TLS, cabeceras OSHP, drift Ansible/OpenTofu) → **SARIF 2.1.0** sin mutar nada. |
+| 5 | `bootstrap_or_merge_ops` | Workspace local | `v0.2.0` | Hidrata blueprints iniciales (`dry_run: true` por defecto) sin sobrescribir configs productivas. |
+| 6 | `analyze_plan_blast_radius` | Offline | `v0.2.0` | Analiza `tofu plan -json`, `ansible --check --diff`, `compose config` y migraciones PG17 `Squawk` → riesgo `LOW`..`DESTRUCTIVE` (bloquea `destroy` accidental de BD/volúmenes). |
+| 7 | `verify_dr_backup_restore` | Offline / Simulacro Host | `v0.2.0` | Verifica `dr_restore_report.json` emitido por el simulacro desechable PG17 ejecutado desde el host (`0` `docker.sock` dentro de contenedores). |
+| 8 | `audit_live_drift` | Offline / Opt-in RO | `v0.2.0` | Compara estado declarado vs. snapshot observado o sonda HTTPS RO anti-SSRF opt-in (TLS, cabeceras OSHP, drift Ansible/OpenTofu) → **SARIF 2.1.0 (`SEC-06`)** sin mutar nada. |
 
 ---
 
@@ -191,7 +196,7 @@ ops-11x/
 
 | Dirección | Contrato | Comportamiento Standalone (sin `qa-11x`) | Comportamiento Integrado (con `qa-11x`) |
 | :--- | :--- | :--- | :--- |
-| `qa-11x` → `ops-11x` | `pr_verdict_attestation.json` (`v1`, int) | Omitido si `require_qa11x_verdict: false`. | Fail-closed: rechaza deploy si la app no está `CERTIFIED_CLEAN` (acepta `manifest_sha256: string \| null`, `R1`). |
+| `qa-11x` → `ops-11x` | `pr_verdict_attestation.json` (`v1`, int) | Omitido si `require_qa11x_verdict: false`. | Fail-closed: rechaza deploy si la app no está `CERTIFIED_CLEAN` / `APTO PARA MERGE` (acepta `manifest_sha256: string \| null` (`R1`) y campos aditivos `Waves 4–5`). |
 | `qa-11x` → `ops-11x` | `fleet.lock.json` (`"1.0"`, `qa-11x-fleet-sync`) | Valida digests `@sha256:` locales. | Exige que imágenes base/runtime coincidan con digests certificados de la flota (`R2`). |
 | `qa-11x` → `ops-11x` | `architecture/*.calm.json` (`R5`) | Aplica políticas OPA base de `ops-11x`. | Valida reglas de aislamiento/mTLS definidas en CALM contra el compose/OpenTofu real. |
 | `ops-11x` → `qa-11x` | `*.sarif` (`2.1.0`, `SEC-06` redactado, `R6`) | Reporte local y anotaciones GitLab MR. | Ingesta nativa en `qa-11x-hub`, `qa-11x-ui` y `qa-11x-compliance-bundle` (OSCAL) con **0 cambios en `qa-11x`**. |
@@ -201,25 +206,25 @@ ops-11x/
 
 ## 8. Imagen Herramienta `sinfallas/base-ops-11x` y Laboratorio Offline
 
-- **Composición liviana:** Priorizar binarios Go estáticos (`opentofu`, `tflint`, `sops`, `age`, `conftest`, `trivy`, `restic`, `zstd`) + Python minimalista para `ansible-core` y `ansible-lint`. Pinned por `@sha256:` y gestionable después por `qa-11x-fleet-sync`.
+- **Composición liviana:** Binarios estáticos Go/Rust (`opentofu`, `tflint`, `sops`, `age`, `conftest`, `trivy`, `restic`, `zstd`, `cosign`, `squawk`, `gitleaks`, `greenmask`) + Python minimalista para `ansible-core` y `ansible-lint`. Pinned por `@sha256:` (repo Docker Hub `sinfallas/base-ops-11x` aprovisionado) y gestionable por `qa-11x-fleet-sync`.
 - **Laboratorio embebido (`tests/lab/`):**
-  - Fixtures trimodales (**Virgin**, **Nominal**, **Degraded** con secretos en claro, `:latest`, `0.0.0.0:5432`, `privileged: true`, montaje `/var/run/docker.sock`, `.gitlab-ci.yml` con shell executor inseguro).
-  - Orquestado desde el host (`scripts/run-ops-lab.sh`, `QA_MAX_CONCURRENT_CONTAINERS=1`, `0` `docker.sock` dentro de contenedores) sobre red Docker `internal: true` para probar flujos offline de punta a punta.
+  - Fixtures trimodales (**Virgin**, **Nominal**, **Degraded** con secretos en claro, hallazgos `Gitleaks`, GitLab CI inseguro `OPS-GL-*`, `:latest`, `0.0.0.0:5432`, `privileged: true`, montaje `/var/run/docker.sock`, plan OpenTofu destructivo sobre BD y migración insegura `Squawk`).
+  - Orquestado desde el host (`scripts/run-ops-lab.sh` + `scripts/run-dr-restore-drill.sh`, `QA_MAX_CONCURRENT_CONTAINERS=1`, `0` `docker.sock` dentro de contenedores) sobre red Docker `internal: true`.
 
 ---
 
-## 9. Hoja de Ruta
+## 9. Hitos de la Hoja de Ruta
 
-1. **`v0.1.0` — Núcleo de Despliegue Seguro y Bootstrap (Dogfood con `qa-11x-hub`):**
-   - Esquema `client-topology.schema.json` (`"1.0"`, `ssh_existing` listo) + `ops-deploy-verdict.schema.json` (`"1.0.0"`).
-   - Paquetes `.deb` por rol (`ops-11x-deploy-gate`, `ops-11x-target-host`, `ops-11x-runner-host`) compilados offline en Docker para Ubuntu LTS y Debian Stable.
-   - Roles Ansible/Semaphore: hardening CIS base, Docker endurecido, Traefik (TLS + OSHP + socket-proxy RO / file provider), Nginx opcional, Restic backup, configuración gestionada de GitLab Container Registry (retención + GC semanal).
-   - Templates GitLab CD (`Perfil A` GitLab Registry + `Perfil C` BuildKit/`zstd` + trigger API Semaphore + fallback SSH forced-command + `when: manual` + puente opt-in con veredicto QA-11X).
-   - Motor Python 3.15 stdlib + MCP base de 4 tools (`inspect_infra_topology`, `audit_infra_hardening`, `evaluate_deploy_gate`, `generate_release_runbook`) + lab offline trimodal + validación de dogfooding de `qa-11x-hub`.
-2. **`v0.2.0` — Infraestructura Declarativa Unificada, `Zot` y DR Automatizado:**
-   - Módulos OpenTofu unificados: **Proxmox VE (`bpg/proxmox` + `cloud-init`)**, **AWS** y **Azure** con GitLab Managed Terraform State + `tofu test` (`mock_provider`, `\$0` offline) + `analyze_plan_blast_radius`.
-   - Rol Ansible para **`Zot`** (`Perfil B` OCI ligero para *air-gapped*).
-   - `bootstrap_or_merge_ops`, `verify_dr_backup_restore` y `audit_live_drift` operativos + espejo APT/GitLab Package Registry.
-3. **`v0.4.0` → `v1.0.0` — Cloud-Native y Certificación de Suite:**
-   - Capa 2 opcional: `k8s-helm/` (`kubeconform`, `helm unittest`, Pod Security `restricted`, GitOps ArgoCD/Flux).
-   - Registro de `sinfallas/base-ops-11x` en `qa-11x-fleet-sync`, publicación de guías de integración bilingües y congelación de contratos `v1.0.0`.
+1. **`v0.1.0` — Núcleo de Despliegue Seguro y Bootstrap (Publicado, Dogfooding con `qa-11x-hub`):**
+   - `client-topology.schema.json` (`"1.0"`) + `ops-deploy-verdict.schema.json` (`"1.0.0"`), roles Ansible/Semaphore (hardening CIS, Docker, Traefik, Nginx, Restic, GitLab Registry), templates GitLab CD Perfiles A/C, motor Python 3.15, MCP RO base (4 tools) y lab trimodal offline.
+2. **`v0.2.0` — Payloads Launchpad, `Gitleaks`/`OPS-GL-*`, OpenTofu Unificado, `Zot`, Simulacro DR y MCP `8/8`:**
+   - Migrar `packaging/deb/` → `packaging/deb-payloads/` limpio para empaquetado manual en Launchpad.net + `docker/base-ops-11x/Dockerfile`.
+   - Incorporar `Gitleaks` MIT (`--redact`) + reglas estáticas GitLab CI `OPS-GL-*` + ingesta de `Squawk` en `analyze_plan_blast_radius`.
+   - Módulos OpenTofu unificados (`Proxmox bpg/proxmox` + `cloud-init`, `AWS`, `Azure`, `ssh_existing`) + GitLab Managed TF State + OPA `.rego` + pruebas offline `mock_provider` `.tftest.hcl`.
+   - Registro OCI `Zot` (`Perfil B`), `bootstrap_or_merge_ops`, `analyze_plan_blast_radius`, `verify_dr_backup_restore` (simulacro PG17 desde host) y `audit_live_drift` (SARIF 2.1.0 `SEC-06` + anti-SSRF) → techo `8/8` MCP.
+3. **`v0.3.0` — Staging Anonimizado (`Greenmask`) y `observability-lite/` Día-2 (`< 1 GB RAM`):**
+   - Rol Ansible `pg-anonymize` con `Greenmask` (Apache-2.0, `Prod -> Staging` íntegro sin PII ni extensiones PG + semilla en SOPS).
+   - `blueprints/observability-lite/` (`VictoriaMetrics`, `VictoriaLogs`, `GlitchTip`, `CrowdSec` solo logs `:ro` con `0` `docker.sock`, `Beszel` hub/agente) en 1 solo LXC Proxmox de 2 GB RAM.
+4. **`v0.4.0` → `v1.0.0` — Capa Cloud-Native, Gateway LLM Soberano y Congelación `v1.0.0`:**
+   - Capa 2 opcional: `k8s-helm/` (`kubeconform`, `helm unittest`, Pod Security `restricted`, ArgoCD/Flux) + `blueprints/ai-gateway/` opt-in (**`Ollama`** + **`Bifrost`** Go Apache-2.0, excluyendo explícitamente `LiteLLM`).
+   - Registro de `sinfallas/base-ops-11x` en `qa-11x-fleet-sync`, guía bilingüe de integración y congelación de contratos `v1.0.0`.

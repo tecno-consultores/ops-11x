@@ -100,3 +100,32 @@ services:
     volumes:
       - .:/app:ro
     working_dir: /app
+
+  qa-ops-tools:
+    profiles:
+      - ops-tools
+    image: "${OPS_TOOLS_IMAGE:-sinfallas/base-ops-11x@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653}"
+    build:
+      context: ./docker/base-ops-11x
+      dockerfile: Dockerfile
+    hostname: ops11x_qa_ops_tools
+    pull_policy: if_not_present
+    mem_limit: 2g
+    restart: "no"
+    cpus: "${QA_CPU_LIMIT:-2.0}"
+    pids_limit: 256
+    network_mode: none
+    read_only: true
+    user: "${QA_UID:-1000}:${QA_GID:-1000}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev
+    environment:
+      HOME: /tmp
+      QA_OFFLINE: "${QA_OFFLINE:-1}"
+    volumes:
+      - .:/app:ro
+    working_dir: /app

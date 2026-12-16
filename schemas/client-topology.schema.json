@@ -33,7 +33,7 @@
     "provider": {
       "type": "string",
       "enum": ["ssh_existing", "proxmox", "aws", "azure"],
-      "description": "Infrastructure provider adapter (ssh_existing active in v0.1.0; proxmox/aws/azure reserved for v0.2.0)."
+      "description": "Infrastructure provider adapter (ssh_existing, proxmox, aws, azure all active in v0.2.0)."
     },
     "topology_mode": {
       "type": "string",
@@ -68,7 +68,7 @@
         "profile": {
           "type": "string",
           "enum": ["gitlab_registry", "zot", "zero_registry_zstd"],
-          "description": "Image delivery profile (gitlab_registry and zero_registry_zstd active in v0.1.0; zot reserved for v0.2.0)."
+          "description": "Image delivery profile (gitlab_registry, zot, and zero_registry_zstd all active in v0.2.0)."
         },
         "require_qa11x_verdict": {
           "type": "boolean",

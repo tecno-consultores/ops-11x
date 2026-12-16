@@ -36,25 +36,26 @@ ops-11x/
 │   ├── adr/                                # Architecture Decision Records (ADR-0001+)
 │   ├── architecture/ops-11x-blueprint.md   # Ratified 12/12 architectural blueprint (EN + ES)
 │   └── specs/features/                     # EARS REQ-NNN specifications (SDD lifecycle)
-├── schemas/                                # Versioned JSON Schemas (client-topology, ops-deploy-verdict)
-├── packaging/deb/                          # Reproducible offline Docker .deb packages (Ubuntu LTS + Debian Stable)
-├── blueprints/                             # Ansible/Semaphore roles, GitLab CD components, Compose prod, OpenTofu (v0.2)
-├── engine/                                 # Pure Python 3.15 stdlib engine (dependencies = [], CC <= 5, mypy --strict)
-├── mcp-server/                             # TypeScript @sinfallas/mcp-ops-11x (<= 8 RO/plan/gate tools; 4 in v0.1.0)
-├── skills/ops-11x-architect/SKILL.md       # Progressive AI agent skill for ops-11x
-└── tests/lab/                              # Offline trimodal lab (Virgin / Nominal / Degraded)
+├── schemas/                                # Versioned JSON Schemas (client-topology, ops-deploy-verdict, ops-blast-radius, ops-dr-report)
+├── packaging/deb-payloads/                 # Clean verified scripts, perms & MANIFEST.json for manual Launchpad.net .deb builds
+├── docker/base-ops-11x/                    # Hardened non-root Dockerfile for sinfallas/base-ops-11x (2026 static toolset)
+├── blueprints/                             # Ansible/Semaphore roles (+Zot), GitLab CD (Profiles A/B/C), Compose prod, OpenTofu (Proxmox/AWS/Azure/ssh_existing + OPA)
+├── engine/                                 # Pure Python 3.15 stdlib engine (dependencies = [], CC <= 5, mypy --strict, Gitleaks/OPS-GL-*, Squawk, DR, Drift)
+├── mcp-server/                             # TypeScript @sinfallas/mcp-ops-11x (8/8 RO/plan/gate tools ceiling)
+├── skills/ops-11x-architect/SKILL.md       # Progressive AI agent skill for ops-11x (8/8 tools)
+└── tests/lab/                              # Offline trimodal lab + Proxmox/Zot/Blast/Drift/DR + qa-11x-hub dogfooding
 ```
 
 ---
 
 ## 🗺️ Project Status & Documentation
 
-- **Current Release:** `v0.1.0` (Secure Deploy Core, Role `.deb`, Ansible/Semaphore Roles, GitLab CD, Pure Stdlib Engine, 4-Tool RO MCP & Offline Lab)
+- **Current Release:** `v0.2.0` (Launchpad `.deb` Payloads, `Gitleaks`/`OPS-GL-*`, `base-ops-11x`, Unified OpenTofu `Proxmox`/`AWS`/`Azure`/`ssh_existing`, `Zot` Profile B, `Squawk` Blast-Radius, Disposable PG17 DR Drill, Anti-SSRF Drift Audit & Full `8/8` RO MCP)
 - **AI Agent Skill:** [skills/ops-11x-architect/SKILL.md](skills/ops-11x-architect/SKILL.md)
 - **CI Workflow:** [.github/workflows/qa-11x-pr.yml](.github/workflows/qa-11x-pr.yml)
 
 - **Architecture Blueprint:** [docs/architecture/ops-11x-blueprint.md](docs/architecture/ops-11x-blueprint.md) ([ES](docs/architecture/ops-11x-blueprint.es.md))
-- **Active Feature Spec (`v0.1.0`):** [docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md](docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md)
+- **Feature Specs (`v0.1.0` & `v0.2.0`):** [v010-secure-deploy-and-bootstrap.spec.md](docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md) · [v020-unified-iac-zot-dr-and-mcp.spec.md](docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md)
 - **Living Roadmap:** [ROADMAP.md](ROADMAP.md) ([ES](ROADMAP.es.md))
 - **Changelog:** [CHANGELOG.md](CHANGELOG.md) ([ES](CHANGELOG.es.md))
 - **Testing & Rule Zero:** [TESTING.md](TESTING.md) ([ES](TESTING.es.md))

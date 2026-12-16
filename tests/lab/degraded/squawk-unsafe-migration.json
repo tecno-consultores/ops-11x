@@ -1,0 +1,14 @@
+[
+  {
+    "file": "migrations/20261216_drop_orders.sql",
+    "rule_name": "ban-drop-table",
+    "level": "error",
+    "message": "DROP TABLE orders destroys stateful data without backup verification"
+  },
+  {
+    "file": "migrations/20261216_drop_orders.sql",
+    "rule_name": "adding-field-with-default",
+    "level": "warning",
+    "message": "Adding column with volatile default locks table"
+  }
+]

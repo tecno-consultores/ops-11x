@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# OPS-DEPLOY-GATE-01 / REQ-006 / REQ-007 / REQ-041: Restricted SSH forced-command wrapper.
+# Accepts strictly: deploy|rollback <app-slug> sha256:<64-lowercase-hex>
+set -euo pipefail
+
+readonly APPS_DIR="${OPS11X_APPS_DIR:-/etc/ops-11x/apps.d}"
+readonly LOG_FILE="${OPS11X_LOG_FILE:-/var/log/ops-11x/deploy-gate.jsonl}"
+readonly DRY_RUN="${OPS11X_DRY_RUN:-0}"
+readonly COMPOSE_BIN="${OPS11X_COMPOSE_BIN:-docker}"
+readonly CMD_REGEX='^(deploy|rollback) ([a-z0-9][a-z0-9-]{0,62}) (sha256:[a-f0-9]{64})$'
+
+log_event() {
+  local event="$1"
+  local action="$2"
+  local app="$3"
+  local detail="$4"
+  local ts
+  ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  local line
+  printf -v line '{"ts":"%s","event":"%s","action":"%s","app":"%s","detail":"%s"}' \
+    "${ts}" "${event}" "${action}" "${app}" "${detail}"
+  if [ -w "$(dirname "${LOG_FILE}")" ] || [ -w "${LOG_FILE}" ]; then
+    printf '%s\n' "${line}" >>"${LOG_FILE}" 2>/dev/null || true
+  fi
+  printf '%s\n' "${line}" >&2
+}
+
+reject_command() {
+  local reason="$1"
+  log_event "deploy_gate_rejected" "none" "none" "${reason}"
+  exit 126
+}
+
+main() {
+  local raw_cmd="${SSH_ORIGINAL_COMMAND:-}"
+
+  if [ -z "${raw_cmd}" ]; then
+    reject_command "empty_command"
+  fi
+
+  case "${raw_cmd}" in
+    *$'\n'* | *$'\r'* | *'..'* | *';'* | *'|'* | *'&'* | *'$'* | *'`'* | *'>'* | *'<'*)
+      reject_command "forbidden_characters"
+      ;;
+  esac
+
+  if [[ ! "${raw_cmd}" =~ ${CMD_REGEX} ]]; then
+    reject_command "invalid_command_syntax"
+  fi
+
+  local action="${BASH_REMATCH[1]}"
+  local app="${BASH_REMATCH[2]}"
+  local digest="${BASH_REMATCH[3]}"
+  local app_conf="${APPS_DIR}/${app}.conf"
+
+  if [ ! -f "${app_conf}" ] || [ -L "${app_conf}" ]; then
+    reject_command "unregistered_app"
+  fi
+
+  local compose_file=""
+  local service_name=""
+  while IFS='=' read -r key val; do
+    case "${key}" in
+      COMPOSE_FILE) compose_file="${val}" ;;
+      SERVICE_NAME) service_name="${val}" ;;
+    esac
+  done <"${app_conf}"
+
+  if [ -z "${compose_file}" ] || [ -z "${service_name}" ]; then
+    reject_command "invalid_app_config"
+  fi
+
+  if [ "${DRY_RUN}" = "1" ]; then
+    log_event "deploy_gate_accepted_dry_run" "${action}" "${app}" "${digest}"
+    printf '{"status":"DRY_RUN_ACCEPTED","action":"%s","app":"%s","digest":"%s","service":"%s"}\n' \
+      "${action}" "${app}" "${digest}" "${service_name}"
+    exit 0
+  fi
+
+  if [ ! -f "${compose_file}" ]; then
+    reject_command "missing_compose_file"
+  fi
+
+  log_event "deploy_gate_executing" "${action}" "${app}" "${digest}"
+  OPS11X_IMAGE_DIGEST="${digest}" "${COMPOSE_BIN}" compose -f "${compose_file}" up -d --no-build --remove-orphans "${service_name}"
+  log_event "deploy_gate_completed" "${action}" "${app}" "${digest}"
+}
+
+main "$@"

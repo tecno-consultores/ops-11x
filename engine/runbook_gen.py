@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 from pathlib import Path
 from typing import Any
@@ -34,7 +35,8 @@ def _deploy_trigger_mode(topology: dict[str, Any]) -> str:
 
 def _build_deploy_command(mode: str, host: str, app: str, digest: str) -> str:
     if mode == "ssh_forced_command":
-        return f'ssh -o IdentitiesOnly=yes ops-deploy@{host} "deploy {app} {digest}"'
+        safe_target = shlex.quote(f"ops-deploy@{host}")
+        return f'ssh -o IdentitiesOnly=yes {safe_target} "deploy {app} {digest}"'
     return (
         f"# Trigger GitLab protected branch 'when: manual' job -> Semaphore API\n"
         f"# Payload: app={app}, image_digest={digest} (SSH/SOPS keys remain in Semaphore Vault)"
@@ -47,7 +49,8 @@ def _build_rollback_command(
     if rollback_digest is None:
         return f"# Stateless service '{app}': re-run previous verified tag digest if rollback is needed."
     if mode == "ssh_forced_command":
-        return f'ssh -o IdentitiesOnly=yes ops-deploy@{host} "rollback {app} {rollback_digest}"'
+        safe_target = shlex.quote(f"ops-deploy@{host}")
+        return f'ssh -o IdentitiesOnly=yes {safe_target} "rollback {app} {rollback_digest}"'
     return (
         f"# Trigger Semaphore rollback template (< 15s container switchover)\n"
         f"# Payload: app={app}, rollback_digest={rollback_digest}"
@@ -117,7 +120,7 @@ def generate_release_runbook(
         "image_digest": digest,
         "rollback_digest": rollback,
         "backup_target": backup_target,
-        "pre_deploy_backup_cmd": f"restic -r '{backup_target}' snapshots --tag ops-11x --latest 3",
+        "pre_deploy_backup_cmd": f"restic -r {shlex.quote(backup_target)} snapshots --tag ops-11x --latest 3",
         "deploy_command": _build_deploy_command(mode, host, app, digest),
         "post_deploy_verify_cmd": (
             f"curl -sSI https://{app}.{topology['client']}.internal/health "

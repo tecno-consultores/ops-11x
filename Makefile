@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
 
-.PHONY: qa-lint qa-unit qa-mutation qa-ci qa-deb qa-lab qa-spec certify qa-all clean-cache clean qa-clean
+.PHONY: qa-lint qa-unit qa-mutation qa-ci qa-payloads qa-dr qa-tofu qa-lab qa-spec certify qa-all clean-cache clean qa-clean
 
 COMPOSE_FILE ?= docker-compose.qa.yml
 PROJECT_DIR ?= $(CURDIR)
@@ -34,7 +34,7 @@ qa-lint:
 		fi'
 	@$(COMPOSE_RUN) qa-bash bash -euo pipefail -c '\
 		shopt -s nullglob; \
-		scripts_list=(packaging/deb/build-deb-offline.sh packaging/deb/ops-11x-deploy-gate/usr/local/lib/ops-11x/deploy-gate packaging/deb/*/DEBIAN/postinst packaging/deb/*/DEBIAN/prerm scripts/run-ops-lab.sh); \
+		scripts_list=(packaging/deb-payloads/ops-11x-target-host/scripts/deploy-gate packaging/deb-payloads/*/scripts/postinst.sh scripts/run-ops-lab.sh scripts/run-dr-restore-drill.sh); \
 		if [ "$${#scripts_list[@]}" -gt 0 ]; then \
 			shellcheck -x "$${scripts_list[@]}" && \
 			shfmt -i 2 -ci -d "$${scripts_list[@]}"; \
@@ -76,11 +76,25 @@ qa-spec:
 	@echo "📐 [ops-11x | 11X] Validating EARS spec conformance, ROADMAP consistency, and boundaries..."
 	@$(COMPOSE_RUN) qa-python bash -euo pipefail -c '\
 		python3 .agents/scripts/verify_roadmap_consistency.py && \
-		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md'
+		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md && \
+		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md'
 
-qa-deb:
-	@echo "📦 [ops-11x | 11X] Building reproducible offline .deb packages (Ubuntu 24.04 + Debian 12)..."
-	@./packaging/deb/build-deb-offline.sh --verify-reproducible
+qa-payloads:
+	@echo "📦 [ops-11x | 11X] Verifying manual Launchpad.net .deb payloads, manifests, and BATS/kcov..."
+	@$(COMPOSE_RUN) qa-bash bash -euo pipefail -c 'python3 scripts/run-bash-kcov.py'
+
+qa-dr:
+	@echo "🗄️  [ops-11x | 11X] Running serialized non-root disposable PG17 DR backup restore drill..."
+	@mkdir -p "$(PROJECT_DIR)/.agents/.cache"
+	@./scripts/run-dr-restore-drill.sh --output "$(PROJECT_DIR)/.agents/.cache/dr_restore_report.json"
+
+qa-tofu:
+	@echo "🏗️  [ops-11x | 11X] Running opt-in OpenTofu mock_provider tests & Conftest OPA checks (requires sinfallas/base-ops-11x)..."
+	@docker compose --profile ops-tools --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" qa-ops-tools -c '\
+		cp -r /app/blueprints/opentofu /tmp/opentofu-check && \
+		tofu -chdir=/tmp/opentofu-check/tests init -backend=false && \
+		tofu -chdir=/tmp/opentofu-check/tests test && \
+		conftest test -p /tmp/opentofu-check/policies /app/tests/lab/degraded/tfplan-destructive-db.json'
 
 qa-lab:
 	@echo "🧪 [ops-11x | 11X] Running offline trimodal lab and qa-11x-hub dogfooding..."
@@ -92,7 +106,7 @@ qa-ci: qa-lint qa-unit qa-spec
 certify:
 	@./.agents/scripts/certify_task_completion.sh
 
-qa-all: qa-lint qa-unit qa-mutation qa-deb qa-lab qa-spec
+qa-all: qa-lint qa-unit qa-mutation qa-payloads qa-dr qa-lab qa-spec
 	@echo "✅ [ops-11x | 11X] Full offline pipeline completed."
 
 clean-cache:

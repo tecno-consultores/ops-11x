@@ -1,4 +1,0 @@
-# SPDX-License-Identifier: MIT
-# Template for /home/ops-deploy/.ssh/authorized_keys (OPS-DEPLOY-GATE-01 / REQ-006)
-# Replace the placeholder public key with the Semaphore Vault or isolated runner SSH public key.
-command="/usr/local/lib/ops-11x/deploy-gate",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 PLACEHOLDER_PUBLIC_KEY_MATERIAL ops-11x-deploy

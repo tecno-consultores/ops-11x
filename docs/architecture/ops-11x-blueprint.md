@@ -5,8 +5,8 @@
 
 > 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](ops-11x-blueprint.es.md)
 
-**Status:** `CONCEPT_RATIFIED` (Post-QA-11X `v1.0.0` · 12/12 ratified architectural decisions; see [ADR-0001](../adr/0001-record-architecture-decisions.md))  
-**License & Distribution:** 100% MIT Open Source (`github.com/tecno-consultores/ops-11x`, `npx @sinfallas/mcp-ops-11x`, `sinfallas/base-ops-11x`, reproducible `.deb` via Launchpad PPA + static APT / GitLab Package Registry)  
+**Status:** `CONCEPT_RATIFIED` (Post-QA-11X `v1.0.0` · 12/12 ratified architectural decisions + 2026 external tools research; see [ADR-0001](../adr/0001-record-architecture-decisions.md))  
+**License & Distribution:** 100% MIT Open Source (`github.com/tecno-consultores/ops-11x`, `npx @sinfallas/mcp-ops-11x`, `sinfallas/base-ops-11x`, verified `.deb` payloads packaged manually by the operator on Launchpad.net)  
 **Relationship with `qa-11x`:** Independent sibling product by Tecno Consultores; 100% usable standalone and connected to `qa-11x-ecosystem` (`CONTRACTS.md`) strictly through frozen JSON/SARIF contracts (`0` code coupling, `0` production credentials inside `qa-11x`).
 
 ---
@@ -23,7 +23,7 @@
 
 | Law | Non-Negotiable Rule |
 | :--- | :--- |
-| **`OPS-RULE-ZERO`** | All audits, linters, `.deb` packaging, plan validations, and offline labs run in ephemeral non-root Linux containers (`--rm --restart=no --cap-drop=ALL --network none`). Networking is enabled explicitly only on operator commands (`plan`, `drift`, `apply`). `/var/run/docker.sock` is NEVER mounted inside agent containers. |
+| **`OPS-RULE-ZERO`** | All audits, linters, payload checks, plan validations, and offline labs run in ephemeral non-root Linux containers (`--rm --restart=no --cap-drop=ALL --network none`). Networking is enabled explicitly only on operator commands (`plan`, `drift`, `apply`). `/var/run/docker.sock` is NEVER mounted inside agent containers. |
 | **`OPS-DEPLOY-GATE-01`** | **AI agents and the MCP server never mutate live infrastructure.** They never run live `ansible-playbook`, `tofu apply`, remote `docker compose up`, or destructive commands. They analyze, classify blast radius (`LOW`/`MEDIUM`/`HIGH`/`DESTRUCTIVE`), verify gates, and generate the exact runbook/command + rollback for explicit human execution (or manual button in GitLab/Semaphore). |
 | **`OPS-BACKUP-BEFORE-MUTATE-01`** | No deployment targeting stateful services passes the gate without prior encrypted backup (`Restic` + consistent logical dump) and retained previous `@sha256:` digest for deterministic rollback (`< 15s`). |
 | **`OPS-ZERO-CLEARTEXT-SECRETS-01`** | Zero `.env` files or private keys in cleartext in Git or logs. Declarative secrets are encrypted with **`SOPS + age`** in Git; execution SSH keys are custodied strictly inside **Semaphore Vault** (or restricted SSH forced-command). |
@@ -31,7 +31,7 @@
 
 ---
 
-## 2. Summary of Ratified Decisions (12/12)
+## 2. Summary of Ratified Decisions (12/12 + 2026 Tooling)
 
 | # | Design Branch | Ratified Decision |
 | :-: | :--- | :--- |
@@ -40,13 +40,13 @@
 | 3 | **Image Delivery** | 3 immutable `@sha256:` profiles: **A)** GitLab Container Registry (Ansible-managed with TLS + retention + weekly GC), **B)** lightweight `Zot` OCI (~50 MB RAM, ideal for *air-gapped*), **C)** Zero-Registry (`BuildKit cache` on Runner + `docker save \| zstd` to target, zero builds in production). |
 | 4 | **Infra Providers** | Initial core: **Proxmox VE** (`bpg/proxmox`) + **Existing Linux Host via SSH** (universal adapter for bare-metal/VMware/Hyper-V/VPS) + **AWS** + **Azure**. VMware/vSphere and KVM/libvirt deferred to real demand. |
 | 5 | **State & Secrets** | **GitLab Managed Terraform State** as primary backend (works identically on-prem for Proxmox and in cloud, optional S3/Azure Blob) + **`SOPS + age`** in Git + **Semaphore Vault** for execution keys. |
-| 6 | **OS & `.deb` Packages** | **Ubuntu LTS + Debian Stable**; reproducible role-based `.deb` packages built in Docker and publishable to **Launchpad PPA** + static APT / **GitLab Package Registry** (for pure Debian and *air-gapped* setups). RHEL/Rocky deferred. *(Per [ADR-0001](../adr/0001-record-architecture-decisions.md), `ops-11x-deploy-gate` is packaged independently so `ops-11x-target-host` can both depend on it and keep `Conflicts: gitlab-runner` without breaking single-host fallback.)* |
-| 7 | **Internal Stack** | TypeScript/Node (`@sinfallas/mcp-ops-11x`) + pure Python 3.15 stdlib (validation, plan analysis, SARIF engine) + Bash/BATS (wrappers and `.deb`) + 1 new tool image `sinfallas/base-ops-11x`. |
+| 6 | **OS & `.deb` Payloads** | **Ubuntu LTS + Debian Stable**; `ops-11x` delivers strictly verified payloads under `packaging/deb-payloads/` (ShellCheck/BATS-tested scripts, exact permissions, dependencies list, and installation path manifests) and **the operator packages and publishes `.deb` artifacts manually on Launchpad.net**. RHEL/Rocky deferred. |
+| 7 | **Internal Stack** | TypeScript/Node (`@sinfallas/mcp-ops-11x`) + pure Python 3.15 stdlib (validation, plan analysis, SARIF engine) + Bash/BATS (wrappers and `.deb` payloads) + 1 tool image `sinfallas/base-ops-11x`. |
 | 8 | **Reverse Proxy & TLS** | Standard **Traefik** for multi-app Docker hosts (dynamic routing without editing shared configs, Let's Encrypt or corporate CA TLS, OSHP headers, Prometheus metrics, via read-only *socket proxy* or per-app *file provider*) + optional **Nginx** profile. |
 | 9 | **Backups & DR** | Encrypted **`Restic`** as universal transport (on-prem NAS/SFTP, MinIO/S3, Azure Blob, R2) + consistent logical dumps (`pg_dump`/`mysqldump`) + **automated ephemeral Docker restore drill** triggered from Semaphore (coexisting with Proxmox PBS or RDS snapshots). |
 | 10 | **Client GitLab Repos** | Strict **3-layer separation**: (1) protected group `ops-11x-templates` (read-only for devs), (2) central repo `<client>-ops` (OpenTofu, inventories, Semaphore, SOPS, zero write access for devs), (3) app repos (`include:` + safe variables only). |
 | 11 | **Name & License** | `ops-11x` (`tecno-consultores/ops-11x`), **100% MIT Open Source**. |
-| 12 | **MVP Cut `v0.1` → `v0.2`** | **`v0.1`**: Secure deploy + bootstrap (role `.deb` packages, Ansible/Semaphore hardening/Traefik/Restic/GitLab Registry, GitLab CD templates, base CLI/MCP + SARIF + QA-11X bridge) validated with `qa-11x-hub` and offline Docker lab. **`v0.2`**: Unified OpenTofu (`Proxmox + AWS + Azure`), `Zot`, and automated DR restore drill. |
+| 12 | **2026 External Tooling** | Adopt **`Gitleaks`** (MIT, offline `--redact`; reject AGPL/online `TruffleHog`), dedicated GitLab CI static rules **`OPS-GL-*`**, **`Squawk`** (PG17 migrations), **`Greenmask`** (Apache-2.0, `Prod -> Staging` without PG extensions), **`observability-lite/`** (`< 1 GB RAM`: `VictoriaMetrics`, `VictoriaLogs`, `GlitchTip`, `CrowdSec` logs `:ro` with `0` `docker.sock`, `Beszel`), and opt-in **`Ollama` + `Bifrost`** (Apache-2.0 Go; explicitly rejecting **`LiteLLM Proxy`** due to 2026 supply-chain/CISA KEV incidents and commercial licensing). |
 
 ---
 
@@ -146,28 +146,33 @@ ops-11x/
 ├── Makefile & docker-compose.qa.yml          # Rule Zero + QA-11X self-certification
 ├── schemas/                                  # Versioned JSON Schemas
 │   ├── client-topology.schema.json           # "1.0"
-│   └── ops-deploy-verdict.schema.json        # "1.0.0" (SemVer per CONTRACTS.md)
-├── packaging/deb/                            # Reproducible .deb packages (Ubuntu + Debian)
-│   ├── ops-11x-deploy-gate/                  # Dedicated ops-deploy user + forced-command wrapper
-│   ├── ops-11x-target-host/                  # Hardened Docker + Depends: ops-11x-deploy-gate (Conflicts: gitlab-runner)
-│   ├── ops-11x-runner-host/                  # gitlab-runner (Docker executor) + BuildKit + zstd
-│   └── build-deb-offline.sh                  # Docker build -> Launchpad PPA / static APT
+│   ├── ops-deploy-verdict.schema.json        # "1.0.0" (SemVer per CONTRACTS.md)
+│   ├── ops-blast-radius.schema.json          # "1.0.0" [v0.2.0]
+│   └── ops-dr-report.schema.json             # "1.0.0" [v0.2.0]
+├── packaging/deb-payloads/                   # Clean payloads + manifests for manual Launchpad.net packaging
+│   ├── ops-11x-target-host/                  # Verified scripts + MANIFEST.json (hardened Docker + deploy-gate, NO runner)
+│   └── ops-11x-runner-host/                  # Verified scripts + MANIFEST.json (gitlab-runner Docker executor + BuildKit + zstd)
 ├── blueprints/
-│   ├── ansible-semaphore/                    # Roles: CIS, Docker, Traefik, Nginx, Restic, GitLab Registry, Zot
+│   ├── ansible-semaphore/                    # Roles: CIS, Docker, Traefik, Nginx, Restic, GitLab Registry, Zot, CrowdSec, Beszel, Greenmask
 │   ├── gitlab-cd-components/                 # GitLab CI/CD templates (Profile A/B/C + Semaphore API + manual gate)
 │   ├── opentofu/                             # Modules: Proxmox (bpg/proxmox), AWS, Azure, ssh_existing + OPA policies
-│   └── compose-prod/                         # Hardened Compose templates (@sha256, read_only, internal: true)
+│   ├── compose-prod/                         # Hardened Compose templates (@sha256, read_only, internal: true)
+│   ├── observability-lite/                   # (<1 GB RAM, v0.3.0): VictoriaMetrics, VictoriaLogs, GlitchTip, CrowdSec RO logs, Beszel
+│   └── ai-gateway/                           # (v0.4.0 opt-in): Sovereign LLM/MCP gateway (Ollama + Bifrost Go Apache-2.0, zero LiteLLM)
 ├── engine/                                   # Pure Python 3.15 stdlib (dependencies = [], CC <= 5, mypy --strict, >=95% cov)
 │   ├── _yaml_lite.py                         # Bounded, fail-closed stdlib YAML-1.2 subset parser
 │   ├── inspect_topology.py                   # Validates client-topology & detects provider/roles/SOPS/QA-11X contracts
-│   ├── audit_hardening.py                    # Orchestrates ansible-lint/trivy/conftest/SOPS -> SARIF 2.1.0 (SEC-06)
-│   ├── analyze_plan.py                       # Classifies blast radius (tofu plan -json / ansible --check) [v0.2.0]
+│   ├── audit_hardening.py                    # Orchestrates ansible-lint/trivy/conftest/tflint/gitleaks/OPS-GL-*/SOPS -> SARIF 2.1.0
+│   ├── analyze_plan.py                       # Classifies blast radius (tofu plan -json / ansible --check / compose / Squawk) [v0.2.0]
+│   ├── bootstrap_ops.py                      # Local workspace blueprint hydrator (dry_run default, 0 prod overwrites) [v0.2.0]
 │   ├── deploy_gate.py                        # Verifies QA-11X pr_verdict, fleet.lock, backup & N-1 rollback -> verdict
-│   └── runbook_gen.py                        # Emits deterministic operator deploy & rollback runbooks
-├── mcp-server/                               # TypeScript/Node (@sinfallas/mcp-ops-11x, <= 8 RO tools; 4 in v0.1.0)
+│   ├── dr_restore.py                         # Validates offline DR restore reports & backup SLA [v0.2.0]
+│   ├── runbook_gen.py                        # Emits deterministic operator deploy & rollback runbooks
+│   └── audit_drift.py                        # Offline snapshot + opt-in RO HTTPS anti-SSRF drift -> SARIF 2.1.0 [v0.2.0]
+├── mcp-server/                               # TypeScript/Node (@sinfallas/mcp-ops-11x, <= 8 RO/plan/gate tools)
 ├── skills/                                   # Progressive AI agent skills (ops-11x-architect)
-├── docker/base-ops-11x/                      # Tool image sinfallas/base-ops-11x (static Go binaries + ansible-core)
-└── tests/lab/                                # Offline lab (Virgin/Nominal/Degraded + Docker restore drill)
+├── docker/base-ops-11x/                      # Hardened Dockerfile for sinfallas/base-ops-11x (static Go/Rust + ansible-core)
+└── tests/lab/                                # Offline lab (Virgin/Nominal/Degraded + PG17 Docker restore drill)
 ```
 
 ---
@@ -177,13 +182,13 @@ ops-11x/
 | # | MCP Tool (`@sinfallas/mcp-ops-11x`) | Mode | Milestone | Output / Contract |
 | :-: | :--- | :---: | :---: | :--- |
 | 1 | `inspect_infra_topology` | Offline | `v0.1.0` | Detects provider, roles, SOPS status, and present `qa-11x` contracts. |
-| 2 | `audit_infra_hardening` | Offline Docker | `v0.1.0` | Runs `ansible-lint`, `trivy config`, `conftest` (OPA), SOPS check, `@sha256:` & exposure checks → **SARIF 2.1.0 (`SEC-06`)**. |
+| 2 | `audit_infra_hardening` | Offline Docker | `v0.1.0` (`+Gitleaks/OPS-GL-* v0.2.0`) | Runs `ansible-lint`, `trivy config`, `conftest` (OPA), `tflint`, `gitleaks` MIT `--redact`, GitLab `OPS-GL-*`, SOPS & `@sha256:` checks → **SARIF 2.1.0 (`SEC-06`)**. |
 | 3 | `evaluate_deploy_gate` | Offline | `v0.1.0` | Verifies opt-in `pr_verdict_attestation.json` (v1), `fleet.lock.json` (`"1.0"`), backup policy, and `N-1` digest → `ops_deploy_verdict.json` (`"1.0.0"`). |
 | 4 | `generate_release_runbook` | Offline | `v0.1.0` | Emits deterministic checklist with exact human operator deploy and rollback commands. |
-| 5 | `bootstrap_or_merge_ops` | Local workspace | `v0.2.0` | Hydrates `.example` blueprints without overwriting production configs. |
-| 6 | `analyze_plan_blast_radius` | Offline | `v0.2.0` | Analyzes `tofu plan -json`, `ansible --check --diff`, or `compose config` → risk `LOW`..`DESTRUCTIVE` (blocks accidental DB/volume `destroy`). |
-| 7 | `verify_dr_backup_restore` | Offline Docker | `v0.2.0` | Restores backup inside disposable PG17/MySQL container, verifies integrity/checksums, and destroys container. |
-| 8 | `audit_live_drift` | Opt-in RO | `v0.2.0` | Compares declared state vs. live environment (TLS, OSHP headers, Ansible/OpenTofu drift) → **SARIF 2.1.0** without mutating anything. |
+| 5 | `bootstrap_or_merge_ops` | Local workspace | `v0.2.0` | Hydrates starter blueprints (`dry_run: true` default) without overwriting production configs. |
+| 6 | `analyze_plan_blast_radius` | Offline | `v0.2.0` | Analyzes `tofu plan -json`, `ansible --check --diff`, `compose config`, and `Squawk` PG17 migrations → risk `LOW`..`DESTRUCTIVE` (blocks accidental DB/volume `destroy`). |
+| 7 | `verify_dr_backup_restore` | Offline / Host Drill | `v0.2.0` | Verifies `dr_restore_report.json` produced by host-orchestrated disposable PG17 restore drill (`0` `docker.sock` inside containers). |
+| 8 | `audit_live_drift` | Offline / Opt-in RO | `v0.2.0` | Compares declared state vs. observed snapshot or opt-in anti-SSRF HTTPS probe (TLS, OSHP headers, Ansible/OpenTofu drift) → **SARIF 2.1.0 (`SEC-06`)** without mutating anything. |
 
 ---
 
@@ -191,7 +196,7 @@ ops-11x/
 
 | Direction | Contract | Standalone Behavior (without `qa-11x`) | Integrated Behavior (with `qa-11x`) |
 | :--- | :--- | :--- | :--- |
-| `qa-11x` → `ops-11x` | `pr_verdict_attestation.json` (`v1`, int) | Skipped when `require_qa11x_verdict: false`. | Fail-closed: rejects deploy unless app is `CERTIFIED_CLEAN` (accepts `manifest_sha256: string \| null`, `R1`). |
+| `qa-11x` → `ops-11x` | `pr_verdict_attestation.json` (`v1`, int) | Skipped when `require_qa11x_verdict: false`. | Fail-closed: rejects deploy unless app is `CERTIFIED_CLEAN` / `APTO PARA MERGE` (accepts `manifest_sha256: string \| null` (`R1`) and `Waves 4–5` additive fields). |
 | `qa-11x` → `ops-11x` | `fleet.lock.json` (`"1.0"`, `qa-11x-fleet-sync`) | Validates local `@sha256:` digests. | Requires base/runtime images to match certified fleet lock digests (`R2`). |
 | `qa-11x` → `ops-11x` | `architecture/*.calm.json` (`R5`) | Enforces baseline `ops-11x` OPA policies. | Validates CALM isolation/mTLS rules against real Compose/OpenTofu manifests. |
 | `ops-11x` → `qa-11x` | `*.sarif` (`2.1.0`, `SEC-06` redacted, `R6`) | Local report and GitLab MR annotations. | Native ingestion by `qa-11x-hub`, `qa-11x-ui`, and `qa-11x-compliance-bundle` (OSCAL) with **0 changes in `qa-11x`**. |
@@ -201,25 +206,25 @@ ops-11x/
 
 ## 8. Tool Image `sinfallas/base-ops-11x` and Offline Lab
 
-- **Lightweight composition:** Prioritize static Go binaries (`opentofu`, `tflint`, `sops`, `age`, `conftest`, `trivy`, `restic`, `zstd`) + minimal Python for `ansible-core` and `ansible-lint`. Pinned by `@sha256:` and manageable later via `qa-11x-fleet-sync`.
+- **Lightweight composition:** Static Go/Rust binaries (`opentofu`, `tflint`, `sops`, `age`, `conftest`, `trivy`, `restic`, `zstd`, `cosign`, `squawk`, `gitleaks`, `greenmask`) + minimal Python for `ansible-core` and `ansible-lint`. Pinned by `@sha256:` (Docker Hub repo `sinfallas/base-ops-11x` provisioned) and manageable via `qa-11x-fleet-sync`.
 - **Embedded lab (`tests/lab/`):**
-  - Trimodal fixtures (**Virgin**, **Nominal**, **Degraded** containing cleartext secrets, `:latest`, `0.0.0.0:5432`, `privileged: true`, `/var/run/docker.sock` mount, `.gitlab-ci.yml` with insecure `shell` executor).
-  - Host-orchestrated (`scripts/run-ops-lab.sh`, `QA_MAX_CONCURRENT_CONTAINERS=1`, `0` `docker.sock` inside containers) over Docker `internal: true` network to verify offline end-to-end flows.
+  - Trimodal fixtures (**Virgin**, **Nominal**, **Degraded** including cleartext secrets, `Gitleaks` findings, insecure GitLab CI `OPS-GL-*`, `:latest`, `0.0.0.0:5432`, `privileged: true`, `/var/run/docker.sock` mount, OpenTofu destructive DB plan, and `Squawk` unsafe migration).
+  - Host-orchestrated (`scripts/run-ops-lab.sh` + `scripts/run-dr-restore-drill.sh`, `QA_MAX_CONCURRENT_CONTAINERS=1`, `0` `docker.sock` inside containers) over Docker `internal: true` network.
 
 ---
 
 ## 9. Roadmap Milestones
 
-1. **`v0.1.0` — Secure Deploy Core & Bootstrap (Dogfooding with `qa-11x-hub`):**
-   - `client-topology.schema.json` (`"1.0"`, `ssh_existing` active) + `ops-deploy-verdict.schema.json` (`"1.0.0"`).
-   - Reproducible `.deb` packages (`ops-11x-deploy-gate`, `ops-11x-target-host`, `ops-11x-runner-host`) built offline in Docker for Ubuntu LTS & Debian Stable.
-   - Ansible/Semaphore roles: CIS base hardening, hardened Docker, Traefik (TLS + OSHP + socket-proxy RO / file provider), optional Nginx, Restic backup, managed GitLab Container Registry (retention + weekly GC).
-   - GitLab CD templates (`Profile A` GitLab Registry + `Profile C` BuildKit/`zstd` + Semaphore API trigger + SSH forced-command fallback + `when: manual` + opt-in QA-11X verdict bridge).
-   - Python 3.15 stdlib engine + 4-tool base MCP (`inspect_infra_topology`, `audit_infra_hardening`, `evaluate_deploy_gate`, `generate_release_runbook`) + offline trimodal lab + `qa-11x-hub` dogfooding validation.
-2. **`v0.2.0` — Unified Declarative Infrastructure, `Zot`, and Automated DR:**
-   - Unified OpenTofu modules (`Proxmox bpg/proxmox` + `cloud-init`, `AWS`, `Azure`) with GitLab Managed Terraform State + `tofu test` (`mock_provider`, `\$0` offline) + `analyze_plan_blast_radius`.
-   - Ansible role for `Zot` (`Profile B` lightweight OCI for *air-gapped* environments).
-   - `bootstrap_or_merge_ops`, `verify_dr_backup_restore`, and `audit_live_drift` + APT / GitLab Package Registry mirror.
-3. **`v0.4.0` → `v1.0.0` — Cloud-Native Layer and Suite Certification:**
-   - Optional Layer 2: `k8s-helm/` (`kubeconform`, `helm unittest`, Pod Security `restricted`, ArgoCD/Flux GitOps).
+1. **`v0.1.0` — Secure Deploy Core & Bootstrap (Shipped, Dogfooding with `qa-11x-hub`):**
+   - `client-topology.schema.json` (`"1.0"`) + `ops-deploy-verdict.schema.json` (`"1.0.0"`), Ansible/Semaphore hardening/Traefik/Nginx/Restic/GitLab Registry roles, GitLab CD Profiles A/C, pure Python 3.15 engine, 4-tool RO MCP, and offline trimodal lab.
+2. **`v0.2.0` — Launchpad Payloads, `Gitleaks`/`OPS-GL-*`, Unified OpenTofu, `Zot`, DR Drill & Full `8/8` MCP:**
+   - Migrate `packaging/deb/` → clean `packaging/deb-payloads/` for manual Launchpad.net builds + `docker/base-ops-11x/Dockerfile`.
+   - Add `Gitleaks` MIT (`--redact`) + GitLab CI `OPS-GL-*` static auditor rules + `Squawk` PG17 migration blast-radius ingestion.
+   - Unified OpenTofu modules (`Proxmox bpg/proxmox` + `cloud-init`, `AWS`, `Azure`, `ssh_existing`) + GitLab Managed TF State + OPA `.rego` + offline `mock_provider` `.tftest.hcl`.
+   - `Zot` OCI registry (`Profile B`), `bootstrap_or_merge_ops`, `analyze_plan_blast_radius`, `verify_dr_backup_restore` (host PG17 drill), and `audit_live_drift` (SARIF 2.1.0 `SEC-06` + anti-SSRF) → `8/8` MCP ceiling.
+3. **`v0.3.0` — Anonymized Staging (`Greenmask`) & Day-2 `observability-lite/` (`< 1 GB RAM`):**
+   - `Greenmask` (Apache-2.0) `Prod -> Staging` referential subsetting + PII masking Ansible role (`pg-anonymize` + SOPS seed, zero PG extensions).
+   - `blueprints/observability-lite/` (`VictoriaMetrics`, `VictoriaLogs`, `GlitchTip`, `CrowdSec` logs `:ro` with `0` `docker.sock`, `Beszel` hub/agent) fitting inside a single 2 GB RAM Proxmox LXC.
+4. **`v0.4.0` → `v1.0.0` — Cloud-Native Layer, Sovereign AI Gateway & Suite Freeze:**
+   - Optional Layer 2: `k8s-helm/` (`kubeconform`, `helm unittest`, Pod Security `restricted`, ArgoCD/Flux GitOps) + opt-in `blueprints/ai-gateway/` (**`Ollama`** + **`Bifrost`** Go Apache-2.0, explicitly excluding `LiteLLM`).
    - Register `sinfallas/base-ops-11x` in `qa-11x-fleet-sync`, publish bilingual integration guides, and freeze `v1.0.0` contracts.
