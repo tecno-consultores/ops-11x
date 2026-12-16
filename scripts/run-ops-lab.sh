@@ -122,6 +122,12 @@ with tempfile.TemporaryDirectory(prefix="ops11x-degraded-") as tmp:
         "OPS-OBS-001",
         "OPS-OBS-002",
         "OPS-OBS-003",
+        "OPS-K8S-001",
+        "OPS-K8S-002",
+        "OPS-K8S-003",
+        "OPS-AI-001",
+        "OPS-AI-002",
+        "OPS-AI-003",
         "GITLEAKS-generic-api-key",
     }
     assert expected.issubset(rule_ids), f"Missing rules: {expected - rule_ids}"
@@ -132,6 +138,7 @@ with tempfile.TemporaryDirectory(prefix="ops11x-degraded-") as tmp:
         "leaked.user@corp-test.io",
         "123-45-6789",
         "4532-0151-1283-0366",
+        "fake-cleartext-provider-key",
     ):
         assert forbidden_leak not in d_sarif_json, f"SEC-06 leak detected: {forbidden_leak}"
     assert "REDACTED" not in d_sarif_json or "REDACTED_SEC06" in d_sarif_json
@@ -213,7 +220,15 @@ assert obs_info["anonymization"]["target_environment"] == "staging"
 obs_sarif = audit_workspace(obs_dir)
 assert obs_sarif["runs"][0]["results"] == [], f"Unexpected M3 findings: {obs_sarif['runs'][0]['results']}"
 
-print("✅ Trimodal offline lab (Virgin/Nominal/Degraded + M2 Proxmox/Zot/DR/Drift + M3 Greenmask/Obs-Lite) + qa-11x-hub dogfooding PASSED (0 live mutations)")
+# 7. Milestone 4 (v1.0.0): k8s-helm (restricted) + sovereign ai-gateway (Ollama/Bifrost) (REQ-070)
+k8s_ai_dir = LAB / "nominal-k8s-ai-gateway"
+k8s_ai_info = inspect_workspace_topology(k8s_ai_dir)
+assert k8s_ai_info["kubernetes"]["pod_security_standard"] == "restricted"
+assert k8s_ai_info["ai_gateway"]["gateway_engine"] == "bifrost"
+k8s_ai_sarif = audit_workspace(k8s_ai_dir)
+assert k8s_ai_sarif["runs"][0]["results"] == [], f"Unexpected M4 findings: {k8s_ai_sarif['runs'][0]['results']}"
+
+print("✅ Trimodal offline lab (Virgin/Nominal/Degraded + M2 Proxmox/Zot/DR/Drift + M3 Greenmask/Obs-Lite + M4 K8s/AI-Gateway) + qa-11x-hub dogfooding PASSED (0 live mutations)")
 PY
 }
 

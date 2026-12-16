@@ -86,6 +86,18 @@
       "node-type": "service",
       "name": "Greenmask Prod -> Staging PII Anonymizer",
       "description": "Manual Semaphore workflow running Apache-2.0 Greenmask read-only against production with SOPS+age hash seed, zero PostgreSQL server extensions, referential subsetting, and pre-restore OPS-PII-002 leak verification."
+    },
+    {
+      "unique-id": "k8s-helm-gitops",
+      "node-type": "service",
+      "name": "Optional Layer 2 Kubernetes/Helm & Manual GitOps (ArgoCD/Flux)",
+      "description": "Hardened Helm v2 chart enforcing Pod Security Admission restricted, @sha256 pinning, default-deny NetworkPolicy, and manual production GitOps promotion gates (OPS-K8S-001..003)."
+    },
+    {
+      "unique-id": "sovereign-ai-gateway",
+      "node-type": "service",
+      "name": "Opt-In Sovereign AI Gateway (Ollama + Bifrost)",
+      "description": "Hardened non-root MIT Ollama + Apache-2.0 Go Bifrost inference and MCP gateway behind Traefik TLS/OSHP/rate-limit with SOPS+age secrets, budget caps, VictoriaMetrics /metrics, and permanent LiteLLM ban (OPS-AI-001..003)."
     }
   ],
   "relationships": [
@@ -284,6 +296,34 @@
           }
         }
       }
+    },
+    {
+      "unique-id": "rel-gitops-promotes-k8s-app",
+      "description": "Human-approved manual ArgoCD/Flux GitOps promotion deploys Pod Security restricted Helm releases pinned by @sha256.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "deploy-gate-control"
+          },
+          "destination": {
+            "node": "k8s-helm-gitops"
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-proxy-routes-to-ai-gateway",
+      "description": "Hardened Traefik routes TLS + OSHP + rate-limited private CIDR traffic to loopback-bound Ollama + Bifrost with zero 0.0.0.0 exposure.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "target-host-proxy"
+          },
+          "destination": {
+            "node": "sovereign-ai-gateway"
+          }
+        }
+      }
     }
   ],
   "controls": {
@@ -304,13 +344,16 @@
         "isolated-runner-node",
         "ops-11x-mcp-engine",
         "dr-ephemeral-verifier",
-        "observability-lite-stack"
+        "observability-lite-stack",
+        "k8s-helm-gitops",
+        "sovereign-ai-gateway"
       ],
       "relationships": [
         "rel-app-to-runner",
         "rel-engine-audits-ops-repos",
         "rel-dr-verifier-validates-backup",
-        "rel-target-emits-to-observability"
+        "rel-target-emits-to-observability",
+        "rel-gitops-promotes-k8s-app"
       ]
     },
     "ops-deploy-gate-01": {
@@ -329,12 +372,14 @@
       "nodes": [
         "ops-11x-mcp-engine",
         "deploy-gate-control",
-        "greenmask-anonymizer"
+        "greenmask-anonymizer",
+        "k8s-helm-gitops"
       ],
       "relationships": [
         "rel-runner-to-deploy-gate",
         "rel-gate-deploys-target-app",
-        "rel-greenmask-anonymizes-datastore"
+        "rel-greenmask-anonymizes-datastore",
+        "rel-gitops-promotes-k8s-app"
       ]
     },
     "ops-backup-before-mutate-01": {
@@ -383,13 +428,15 @@
         "gitlab-ops-control-repos",
         "ops-11x-mcp-engine",
         "deploy-gate-control",
-        "greenmask-anonymizer"
+        "greenmask-anonymizer",
+        "sovereign-ai-gateway"
       ],
       "relationships": [
         "rel-app-includes-templates",
         "rel-ops-repo-to-semaphore",
         "rel-engine-audits-ops-repos",
-        "rel-greenmask-anonymizes-datastore"
+        "rel-greenmask-anonymizes-datastore",
+        "rel-proxy-routes-to-ai-gateway"
       ]
     },
     "ops-zero-exposure-01": {
@@ -410,13 +457,16 @@
         "target-host-app",
         "target-host-datastore",
         "zot-oci-registry",
-        "observability-lite-stack"
+        "observability-lite-stack",
+        "k8s-helm-gitops",
+        "sovereign-ai-gateway"
       ],
       "relationships": [
         "rel-proxy-routes-to-app",
         "rel-app-to-isolated-datastore",
         "rel-runner-pushes-zot-registry",
-        "rel-target-emits-to-observability"
+        "rel-target-emits-to-observability",
+        "rel-proxy-routes-to-ai-gateway"
       ]
     }
   }

@@ -11,6 +11,17 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-16
+
+### Añadido
+- Especificación EARS de Milestone 4 (`v0.4.0` → `v1.0.0`) redactada y certificada (`docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md`, `REQ-059`..`REQ-070`, `12/12 PASS`), graduando la suite completa de infraestructura soberana y entrega segura `ops-11x` a **`v1.0.0`**.
+- Extensión aditiva final de `schemas/client-topology.schema.json` (`"1.0"`), `engine/_topology_m4.py`, `engine/_topology_schema.py` e `engine/inspect_topology.py` con bloques opcionales `kubernetes` (`pod_security_standard: "restricted"`), `ai_gateway` (`ollama` + `bifrost`, prohibiendo `litellm`) y roles de nodo `"k8s_control"`, `"k8s_worker"` y `"ai_gateway"`.
+- Capa 2 opcional `blueprints/k8s-helm/` con chart Helm v2 endurecido `charts/ops11x-app/` (Pod Security Admission `restricted`, digests `@sha256:` obligatorios, `automountServiceAccountToken: false`, `readOnlyRootFilesystem: true`, `capabilities.drop: [ALL]`, seccomp `RuntimeDefault`, `NetworkPolicy` deny-by-default, `Ingress` TLS+OSHP, `PodDisruptionBudget` y suite `helm unittest`) más plantillas GitOps con compuerta manual `gitops/{argocd-application,flux-helmrelease}.yaml` (`OPS-DEPLOY-GATE-01`).
+- Módulo soberano opt-in `blueprints/ai-gateway/` (`Ollama` MIT + `Bifrost` Go Apache-2.0, prohibiendo permanentemente `LiteLLM Proxy`, enlaces solo loopback `127.0.0.1`, llaves SOPS+age en tiempo de ejecución, topes positivos `budget_usd_monthly`, `/metrics` internos para `VictoriaMetrics`, ruta Traefik TLS+OSHP+rate-limit+allowlist CIDR) y rol Ansible `blueprints/ansible-semaphore/roles/ai_gateway/` integrado en `site.yml`.
+- Auditores en Python 3.15 stdlib puro `engine/_k8s_rules.py` (`OPS-K8S-001`..`OPS-K8S-003`) y `engine/_ai_rules.py` (`OPS-AI-001`..`OPS-AI-003`) integrados en `engine/audit_hardening.py` (`SARIF 2.1.0` redactado `SEC-06`, `CC <= 5`, `MI >= A`, `mypy --strict`, Bandit `0`, cobertura de ramas `>= 95%`, `mutmut` `MSI >= 80%`).
+- Artefacto autosuficiente de registro para `qa-11x-fleet-sync` `"1.0"` en `docker/base-ops-11x/fleet-manifest-entry.json` (`amd64`/`arm64`, non-root, Trivy `0/0`, 16 sondas runtime; `0` escrituras en repos hermanos).
+- Registro de contratos congelados `v1.0.0` (`CONTRACTS.{md,es.md}` + `contracts/v1.0.0-freeze.json` verificable por máquina con SHA-256 de los 4 JSON Schemas, `fleet-manifest-entry.json` y el catálogo congelado de **`8/8` herramientas MCP**), guías bilingües de operación e integración con `qa-11x` (`docs/guides/integration-guide.{md,es.md}`), laboratorio offline ampliado (`tests/lab/nominal-k8s-ai-gateway/` + fixtures degradados M4) y actualización de FINOS CALM (`architecture/ops-11x.calm.json`: `16` nodos, `16` relaciones, `5` controles), `skills/ops-11x-architect/SKILL.md`, `Makefile` (`qa-spec` sobre `v010`–`v040`) y graduación de `ROADMAP.{md,es.md}`.
+
 ## [0.3.0] - 2026-12-16
 
 ### Añadido

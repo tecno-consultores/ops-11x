@@ -1,0 +1,40 @@
+{
+  "schema_version": "1.0",
+  "gateway": "bifrost",
+  "budget_usd_monthly": 250,
+  "metrics": {
+    "enabled": true,
+    "path": "/metrics",
+    "port": 8085
+  },
+  "providers": {
+    "ollama": {
+      "enabled": true,
+      "base_url": "http://ollama:11434",
+      "default_model": "qwen2.5-coder:7b",
+      "air_gapped": true
+    },
+    "openai_compatible_failover": {
+      "enabled": false,
+      "base_url": "https://api.internal.invalid/v1",
+      "api_key": "${BIFROST_PROVIDER_API_KEY}",
+      "timeout_seconds": 30
+    }
+  },
+  "virtual_keys": [
+    {
+      "team": "engineering",
+      "key_ref": "${BIFROST_TEAM_KEY_ENG}",
+      "budget_usd_monthly": 100,
+      "rate_limit_rpm": 60
+    }
+  ],
+  "mcp_gateway": {
+    "enabled": true,
+    "allow_mutating_tools": false,
+    "allowed_servers": [
+      "ops-11x-ro",
+      "qa-11x-ro"
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+# `ai-gateway/` — Opt-In Sovereign LLM & MCP Gateway (`Ollama` + `Bifrost`, Zero `LiteLLM`)
+
+`blueprints/ai-gateway/` deploys an optional sovereign AI inference and MCP gateway for clients requiring local *air-gapped* LLM inference, multi-provider budget enforcement, Prometheus `/metrics` telemetry for `VictoriaMetrics`, and strict SOPS+age secret custody.
+
+## Architectural Decision: `Ollama` (MIT) + `Bifrost` (Go, Apache-2.0)
+
+- **`Ollama` (MIT):** Air-gapped local LLM runtime running non-root (`read_only: true`, `cap_drop: [ALL]`, `127.0.0.1:11434` loopback + `ai_internal` `internal: true` network).
+- **`Bifrost` (Go, Apache-2.0):** Lightweight multi-provider LLM & MCP gateway supporting virtual team keys, mandatory `budget_usd_monthly` caps, automatic failover, and Prometheus `/metrics` (`127.0.0.1:8085`).
+- **`LiteLLM Proxy` Permanently Excluded (`OPS-AI-001`):** Following 2026 PyPI supply-chain compromises, CISA KEV authorization/file-read vulnerabilities, and commercial `enterprise/` licensing requirements, any `LiteLLM` image, service, or `LITELLM_MASTER_KEY` is mechanically blocked by `OPS-AI-001`.
+
+## Integration with `qa-11x` (`ai-evals/`) & `observability-lite/`
+
+1. **`qa-11x` (`ai-evals/` & `qa-11x-bench`):** Point evaluation profiles at the internal gateway over private LAN/VPN:
+   ```bash
+   export OLLAMA_BASE_URL="http://127.0.0.1:11434"
+   export BIFROST_BASE_URL="https://ai.<client-domain>/v1"
+   ```
+2. **`VictoriaMetrics` (`/metrics`):** Scrape `bifrost:8085/metrics` over the internal Docker network (`prometheus-scrape.yml`).
+3. **Secrets (`OPS-ZERO-CLEARTEXT-SECRETS-01`):** Inject `BIFROST_PROVIDER_API_KEY` and `BIFROST_TEAM_KEY_*` strictly from SOPS+age / Semaphore Vault at runtime (`no_log: true`); cleartext keys or missing spending caps fail `OPS-AI-003`.

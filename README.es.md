@@ -39,23 +39,26 @@ ops-11x/
 ├── schemas/                                    # JSON Schemas versionados (client-topology, ops-deploy-verdict, ops-blast-radius, ops-dr-report)
 ├── packaging/deb-payloads/                     # Scripts verificados, permisos y MANIFEST.json para empaquetado manual en Launchpad.net
 ├── docker/base-ops-11x/                        # Dockerfile endurecido non-root para sinfallas/base-ops-11x (herramientas 2026)
-├── blueprints/                                 # Roles Ansible/Semaphore (+Zot, Greenmask, CrowdSec, Beszel), observability-lite (<1GB RAM), GitLab CD (Perfiles A/B/C), Compose prod, OpenTofu (Proxmox/AWS/Azure/ssh_existing + OPA)
-├── engine/                                     # Motor Python 3.15 stdlib puro (dependencies = [], CC <= 5, mypy --strict, Gitleaks/OPS-GL-*, OPS-PII-*, OPS-OBS-*, Squawk, DR, Drift)
-├── mcp-server/                                 # TypeScript @sinfallas/mcp-ops-11x (techo 8/8 tools RO/plan/gate)
+├── blueprints/                                 # Roles Ansible/Semaphore (+Zot, Greenmask, CrowdSec, Beszel, IA), observability-lite (<1GB), k8s-helm (restricted), ai-gateway (Ollama+Bifrost), GitLab CD, OpenTofu
+├── contracts/v1.0.0-freeze.json                # Registro SHA-256 congelado v1.0.0 (4 esquemas, entrada fleet-sync y catálogo 8/8 MCP)
+├── engine/                                     # Motor Python 3.15 stdlib puro (dependencies = [], CC <= 5, mypy --strict, OPS-GL/PII/OBS/K8S/AI-*, Squawk, DR, Drift)
+├── mcp-server/                                 # TypeScript @sinfallas/mcp-ops-11x (techo congelado 8/8 tools RO/plan/gate)
 ├── skills/ops-11x-architect/SKILL.md           # Skill progresivo de agente IA para ops-11x (8/8 tools)
-└── tests/lab/                                  # Laboratorio offline trimodal + Proxmox/Zot/DR/Drift + Greenmask/observability-lite + dogfooding qa-11x-hub
+└── tests/lab/                                  # Laboratorio offline trimodal + Proxmox/Zot/DR/Drift + Greenmask/Obs-Lite + K8s/AI-Gateway + dogfooding qa-11x-hub
 ```
 
 ---
 
 ## 🗺️ Estado del Proyecto y Documentación
 
-- **Versión Actual:** `v0.3.0` (`Greenmask` `Prod -> Staging` sin PII ni extensiones PG, stack endurecido `observability-lite/` `< 1 GB RAM`, auditores SARIF `OPS-PII-*` y `OPS-OBS-*`, techo MCP RO `8/8` preservado)
+- **Versión Actual:** `v1.0.0` (Congelación Suite Soberana Completa: `k8s-helm/` Pod Security `restricted` + GitOps Manual, `ai-gateway/` Soberano `Ollama`+`Bifrost` prohibiendo `LiteLLM`, `OPS-K8S-*`/`OPS-AI-*`, `fleet-manifest-entry.json`, Guías Bilingües y Contratos MCP RO `8/8` Congelados)
+- **Registro de Contratos Congelados:** [CONTRACTS.es.md](CONTRACTS.es.md) ([EN](CONTRACTS.md)) · [contracts/v1.0.0-freeze.json](contracts/v1.0.0-freeze.json)
+- **Guía de Integración:** [docs/guides/integration-guide.es.md](docs/guides/integration-guide.es.md) ([EN](docs/guides/integration-guide.md))
 - **Skill de Agente IA:** [skills/ops-11x-architect/SKILL.md](skills/ops-11x-architect/SKILL.md)
 - **Workflow de CI:** [.github/workflows/qa-11x-pr.yml](.github/workflows/qa-11x-pr.yml)
 
 - **Blueprint Arquitectónico:** [docs/architecture/ops-11x-blueprint.es.md](docs/architecture/ops-11x-blueprint.es.md) ([EN](docs/architecture/ops-11x-blueprint.md))
-- **Especificaciones (`v0.1.0`–`v0.3.0`):** [v010](docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md) · [v020](docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md) · [v030](docs/specs/features/v030-greenmask-and-observability-lite.spec.md)
+- **Especificaciones (`v0.1.0`–`v1.0.0`):** [v010](docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md) · [v020](docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md) · [v030](docs/specs/features/v030-greenmask-and-observability-lite.spec.md) · [v040/v1.0.0](docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md)
 - **Hoja de Ruta Viva:** [ROADMAP.es.md](ROADMAP.es.md) ([EN](ROADMAP.md))
 - **Registro de Cambios:** [CHANGELOG.es.md](CHANGELOG.es.md) ([EN](CHANGELOG.md))
 - **Pruebas y Regla Cero:** [TESTING.es.md](TESTING.es.md) ([EN](TESTING.md))

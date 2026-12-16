@@ -3,7 +3,7 @@
 # REQ-014: 3-Layer App Repository Consumer Template (include: from protected RO ops-11x-templates only)
 include:
   - project: "ops-11x-templates/gitlab-cd-components"
-    ref: "v0.1.0"
+    ref: "v1.0.0"
     file:
       - "/ops-11x-qa-gate.yml"
       - "/profile-a-gitlab-registry.yml"

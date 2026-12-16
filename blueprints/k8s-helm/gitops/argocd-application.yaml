@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-061 / OPS-DEPLOY-GATE-01: ArgoCD Application with pinned revision & manual production sync (zero unattended auto-sync).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ops11x-app-prod
+  namespace: argocd
+  labels:
+    ops-11x.tecno-consultores.com/environment: production
+spec:
+  project: ops11x-production
+  source:
+    repoURL: https://gitlab.internal.invalid/ops/client-ops.git
+    targetRevision: v1.0.0
+    path: blueprints/k8s-helm/charts/ops11x-app
+    helm:
+      valueFiles:
+        - values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ops11x-app
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false
+      - PruneLast=true
+      - ApplyOutOfSyncOnly=true

@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "id": "base-ops-11x",
+  "group": "ops-11x",
+  "source_dir": "docker/base-ops-11x",
+  "repo": "sinfallas/base-ops-11x",
+  "tag": "1.0.0",
+  "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "digest_rotation_note": "Replace placeholder digest via qa-11x-fleet-sync rotate -> export-lock after publishing multi-arch build to Docker Hub.",
+  "required_platforms": [
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "require_non_root": true,
+  "trivy_gate": {
+    "max_high": 0,
+    "max_critical": 0
+  },
+  "runtime_probes": [
+    "tofu version >/dev/null",
+    "tflint --version >/dev/null",
+    "sops --version >/dev/null",
+    "age --version >/dev/null",
+    "conftest --version >/dev/null",
+    "trivy --version >/dev/null",
+    "restic version >/dev/null",
+    "zstd --version >/dev/null",
+    "cosign version >/dev/null",
+    "squawk --version >/dev/null",
+    "gitleaks version >/dev/null",
+    "greenmask --version >/dev/null",
+    "ansible-playbook --version >/dev/null",
+    "ansible-lint --version >/dev/null",
+    "test \"$(id -u)\" != \"0\"",
+    "python3 -c \"import json; d=json.load(open('/opt/ops11x/tool-versions.json')); assert d['schema_version']=='1.0.0'\""
+  ]
+}

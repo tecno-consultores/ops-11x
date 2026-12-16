@@ -39,23 +39,26 @@ ops-11x/
 ├── schemas/                                # Versioned JSON Schemas (client-topology, ops-deploy-verdict, ops-blast-radius, ops-dr-report)
 ├── packaging/deb-payloads/                 # Clean verified scripts, perms & MANIFEST.json for manual Launchpad.net .deb builds
 ├── docker/base-ops-11x/                    # Hardened non-root Dockerfile for sinfallas/base-ops-11x (2026 static toolset)
-├── blueprints/                             # Ansible/Semaphore roles (+Zot, Greenmask, CrowdSec, Beszel), observability-lite (<1GB RAM), GitLab CD (Profiles A/B/C), Compose prod, OpenTofu (Proxmox/AWS/Azure/ssh_existing + OPA)
-├── engine/                                 # Pure Python 3.15 stdlib engine (dependencies = [], CC <= 5, mypy --strict, Gitleaks/OPS-GL-*, OPS-PII-*, OPS-OBS-*, Squawk, DR, Drift)
-├── mcp-server/                             # TypeScript @sinfallas/mcp-ops-11x (8/8 RO/plan/gate tools ceiling)
+├── blueprints/                             # Ansible/Semaphore (+Zot, Greenmask, CrowdSec, Beszel, AI), observability-lite (<1GB), k8s-helm (restricted), ai-gateway (Ollama+Bifrost), GitLab CD, OpenTofu
+├── contracts/v1.0.0-freeze.json            # Frozen v1.0.0 SHA-256 ledger (4 schemas, fleet-sync entry & 8/8 MCP catalog)
+├── engine/                                 # Pure Python 3.15 stdlib engine (dependencies = [], CC <= 5, mypy --strict, OPS-GL/PII/OBS/K8S/AI-*, Squawk, DR, Drift)
+├── mcp-server/                             # TypeScript @sinfallas/mcp-ops-11x (frozen 8/8 RO/plan/gate tools ceiling)
 ├── skills/ops-11x-architect/SKILL.md       # Progressive AI agent skill for ops-11x (8/8 tools)
-└── tests/lab/                              # Offline trimodal lab + Proxmox/Zot/DR/Drift + Greenmask/observability-lite + qa-11x-hub dogfooding
+└── tests/lab/                              # Offline trimodal lab + Proxmox/Zot/DR/Drift + Greenmask/Obs-Lite + K8s/AI-Gateway + qa-11x-hub dogfooding
 ```
 
 ---
 
 ## 🗺️ Project Status & Documentation
 
-- **Current Release:** `v0.3.0` (`Greenmask` `Prod -> Staging` PII-Free Anonymization without PG Extensions, Hardened `observability-lite/` `< 1 GB RAM` Stack, `OPS-PII-*` & `OPS-OBS-*` SARIF Auditors, Preserved `8/8` RO MCP Ceiling)
+- **Current Release:** `v1.0.0` (Full Sovereign Suite Freeze: `k8s-helm/` Pod Security `restricted` + Manual GitOps, Sovereign `ai-gateway/` `Ollama`+`Bifrost` banning `LiteLLM`, `OPS-K8S-*`/`OPS-AI-*`, `fleet-manifest-entry.json`, Bilingual Integration Guides & Frozen `8/8` RO MCP Contracts)
+- **Frozen Contracts Ledger:** [CONTRACTS.md](CONTRACTS.md) ([ES](CONTRACTS.es.md)) · [contracts/v1.0.0-freeze.json](contracts/v1.0.0-freeze.json)
+- **Integration Guide:** [docs/guides/integration-guide.md](docs/guides/integration-guide.md) ([ES](docs/guides/integration-guide.es.md))
 - **AI Agent Skill:** [skills/ops-11x-architect/SKILL.md](skills/ops-11x-architect/SKILL.md)
 - **CI Workflow:** [.github/workflows/qa-11x-pr.yml](.github/workflows/qa-11x-pr.yml)
 
 - **Architecture Blueprint:** [docs/architecture/ops-11x-blueprint.md](docs/architecture/ops-11x-blueprint.md) ([ES](docs/architecture/ops-11x-blueprint.es.md))
-- **Feature Specs (`v0.1.0`–`v0.3.0`):** [v010](docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md) · [v020](docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md) · [v030](docs/specs/features/v030-greenmask-and-observability-lite.spec.md)
+- **Feature Specs (`v0.1.0`–`v1.0.0`):** [v010](docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md) · [v020](docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md) · [v030](docs/specs/features/v030-greenmask-and-observability-lite.spec.md) · [v040/v1.0.0](docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md)
 - **Living Roadmap:** [ROADMAP.md](ROADMAP.md) ([ES](ROADMAP.es.md))
 - **Changelog:** [CHANGELOG.md](CHANGELOG.md) ([ES](CHANGELOG.es.md))
 - **Testing & Rule Zero:** [TESTING.md](TESTING.md) ([ES](TESTING.es.md))

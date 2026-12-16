@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+# REQ-070: Degraded Kubernetes manifest violating Pod Security restricted, @sha256 pinning, and limits.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: unsafe-ns
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: unsafe-app
+  namespace: unsafe-ns
+spec:
+  template:
+    spec:
+      hostNetwork: true
+      containers:
+        - name: app
+          image: "nginx:latest"
+          securityContext:
+            privileged: true
+            runAsUser: 0
+            allowPrivilegeEscalation: true
+            readOnlyRootFilesystem: false

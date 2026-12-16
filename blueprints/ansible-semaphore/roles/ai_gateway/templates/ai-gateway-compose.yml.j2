@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-063: Hardened sovereign AI gateway Compose template (non-root, read_only, cap_drop ALL, loopback bind).
+services:
+{% if ai_gateway_local_runtime == 'ollama' %}
+  ollama:
+    image: "{{ ai_gateway_ollama_image }}"
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 4096m
+    pids_limit: 256
+    restart: unless-stopped
+    environment:
+      OLLAMA_HOST: ":11434"
+      OLLAMA_MODELS: "/var/lib/ollama"
+      HOME: "/tmp"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    ports:
+      - "{{ ai_gateway_bind_ip }}:11434:11434"
+    volumes:
+      - "ollama_models:/var/lib/ollama:rw"
+    networks:
+      - ai_internal
+      - ai_egress
+{% endif %}
+
+{% if ai_gateway_engine == 'bifrost' %}
+  bifrost:
+    image: "{{ ai_gateway_bifrost_image }}"
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 128
+    restart: unless-stopped
+    env_file:
+      - "{{ ai_gateway_config_dir }}/ai-gateway.env"
+    environment:
+      BIFROST_CONFIG: "/etc/bifrost/config.json"
+      BIFROST_LISTEN_ADDR: ":8085"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    ports:
+      - "{{ ai_gateway_bind_ip }}:8085:8085"
+    volumes:
+      - "{{ ai_gateway_config_dir }}/bifrost-config.json:/etc/bifrost/config.json:ro"
+    networks:
+      - ai_internal
+      - ai_egress
+{% endif %}
+
+networks:
+  ai_internal:
+    driver: bridge
+    internal: true
+  ai_egress:
+    driver: bridge
+
+volumes:
+  ollama_models:

@@ -142,6 +142,8 @@ def inspect_workspace_topology(
         "sops_configured": sops_present,
         "observability": topology.get("observability"),
         "anonymization": topology.get("anonymization"),
+        "kubernetes": topology.get("kubernetes"),
+        "ai_gateway": topology.get("ai_gateway"),
         "qa11x_contracts": {
             "pr_verdict_attestation": _inspect_qa11x_attestation(workspace),
             "fleet_lock": _inspect_fleet_lock(workspace),

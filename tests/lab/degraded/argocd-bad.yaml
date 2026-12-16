@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+# REQ-070: Degraded GitOps manifests enabling unattended production auto-sync (violates OPS-DEPLOY-GATE-01).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: app-prod
+  namespace: argocd
+spec:
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: app-prod
+  namespace: flux-system
+spec:
+  suspend: false

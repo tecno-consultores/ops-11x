@@ -3,7 +3,7 @@
 
 [project]
 name = "ops-11x"
-version = "0.3.0"
+version = "1.0.0"
 description = "Sovereign infrastructure and secure delivery engine (pure Python 3.15 stdlib)."
 readme = "README.md"
 license = { text = "MIT" }
@@ -43,7 +43,7 @@ exclude_lines = [
 
 [tool.ruff]
 line-length = 88
-target-version = "py314"
+target-version = "py313"
 src = ["engine", "tests"]
 
 [tool.ruff.lint]
@@ -77,6 +77,10 @@ only_mutate = [
     "engine/_obs_rules.py",
     "engine/_obs_ports.py",
     "engine/_topology_m3.py",
+    "engine/_topology_m4.py",
+    "engine/_k8s_security.py",
+    "engine/_k8s_rules.py",
+    "engine/_ai_rules.py",
 ]
 mutate_only_covered_lines = true
 pytest_add_cli_args = ["-x", "--no-cov", "-p", "no:deepeval", "-m", "not integration"]

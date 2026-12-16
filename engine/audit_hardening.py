@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-"""REQ-018, REQ-043, REQ-054, REQ-055: Offline infrastructure hardening audit emitting SEC-06 redacted SARIF 2.1.0."""
+"""REQ-018, REQ-043, REQ-054, REQ-055, REQ-065, REQ-066: Offline infrastructure hardening audit emitting SEC-06 redacted SARIF 2.1.0."""
 
 from __future__ import annotations
 
@@ -10,8 +10,16 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from engine._ai_rules import (
+    audit_ai_compose,
+    audit_ai_config,
+    is_ai_compose_path,
+    is_ai_config_file,
+    scan_litellm_lines,
+)
 from engine._external_scanners import load_external_findings
 from engine._gitlab_rules import audit_gitlab_ci, is_gitlab_ci_file
+from engine._k8s_rules import audit_k8s_manifest, is_k8s_yaml_candidate
 from engine._obs_rules import (
     audit_crowdsec_acquis,
     audit_observability_compose,
@@ -59,6 +67,12 @@ _RULE_CATALOG: dict[str, str] = {
     "OPS-OBS-001": "CrowdSec must never mount /var/run/docker.sock or declare source: docker",
     "OPS-OBS-002": "Observability-lite Compose services require mem_limit summing <= 1024 MiB",
     "OPS-OBS-003": "Observability ports (8428/9428/8000/8080/8090) must never bind 0.0.0.0",
+    "OPS-K8S-001": "Kubernetes workloads and namespaces must enforce Pod Security restricted",
+    "OPS-K8S-002": "Kubernetes containers require @sha256 image digests and resource limits",
+    "OPS-K8S-003": "Production ArgoCD/Flux GitOps manifests require manual promotion gates",
+    "OPS-AI-001": "LiteLLM Proxy is permanently forbidden; use Ollama + Bifrost (Apache-2.0)",
+    "OPS-AI-002": "AI inference/gateway ports (11434/8085/4000) must never bind 0.0.0.0/host",
+    "OPS-AI-003": "AI gateway configs require SOPS/env API keys and positive budget_usd_monthly",
 }
 
 
@@ -195,12 +209,20 @@ def _is_scannable_regular_file(path: Path, workspace: Path) -> bool:
 
 
 def _is_compose_or_obs_yaml(path: Path) -> bool:
-    return _is_compose_file(path) or is_obs_compose_path(path)
+    return (
+        _is_compose_file(path) or is_obs_compose_path(path) or is_ai_compose_path(path)
+    )
 
 
 def _audit_compose_all(path: Path, uri: str, text: str) -> list[HardeningFinding]:
     hits = _audit_compose_services(uri, text) if _is_compose_file(path) else []
-    return hits + audit_observability_compose(path, uri, text)
+    hits.extend(audit_observability_compose(path, uri, text))
+    hits.extend(audit_ai_compose(path, uri, text))
+    return hits
+
+
+def _audit_k8s_file(path: Path, uri: str, text: str) -> list[HardeningFinding]:
+    return audit_k8s_manifest(path, uri, text)
 
 
 def _wrap_uri_text(
@@ -221,13 +243,15 @@ _SPECIALIZED_AUDITORS: tuple[
     (is_crowdsec_acquis_file, _wrap_uri_text(audit_crowdsec_acquis)),
     (is_greenmask_file, _wrap_uri_text(audit_greenmask_config)),
     (is_staging_sql_file, _wrap_uri_text(audit_staging_sql)),
+    (is_k8s_yaml_candidate, _audit_k8s_file),
+    (is_ai_config_file, audit_ai_config),
 )
 
 
 def _scan_single_file(path: Path, workspace: Path) -> list[HardeningFinding]:
     uri = _sanitize_uri(path.relative_to(workspace).as_posix())
     text = path.read_text(encoding="utf-8", errors="replace")
-    hits = scan_file_lines(uri, text)
+    hits = scan_file_lines(uri, text) + scan_litellm_lines(uri, text)
     for matcher, auditor in _SPECIALIZED_AUDITORS:
         if matcher(path):
             hits.extend(auditor(path, uri, text))
@@ -258,7 +282,7 @@ def audit_workspace(
                 "tool": {
                     "driver": {
                         "name": "ops-11x-hardening-auditor",
-                        "version": "0.3.0",
+                        "version": "1.0.0",
                         "informationUri": "https://github.com/tecno-consultores/ops-11x",
                         "rules": _build_sarif_rules(findings),
                     }

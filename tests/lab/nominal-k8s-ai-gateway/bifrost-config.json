@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "gateway": "bifrost",
+  "budget_usd_monthly": 250,
+  "providers": {
+    "ollama": {
+      "enabled": true,
+      "base_url": "http://ollama:11434"
+    },
+    "openai_compatible": {
+      "enabled": false,
+      "api_key": "${BIFROST_PROVIDER_API_KEY}"
+    }
+  }
+}

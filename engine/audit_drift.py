@@ -210,7 +210,7 @@ def _cert_days_remaining(cert: dict[str, Any] | None) -> int | None:
 def _execute_pinned_head(
     conn: _PinnedHTTPSConnection, path: str, url: str
 ) -> dict[str, Any]:
-    conn.request("HEAD", path, headers={"User-Agent": "ops-11x-drift-ro/0.3.0"})
+    conn.request("HEAD", path, headers={"User-Agent": "ops-11x-drift-ro/1.0.0"})
     resp = conn.getresponse()
     headers = {k.lower(): v for k, v in resp.getheaders()}
     sock = conn.sock
@@ -424,7 +424,7 @@ def _build_drift_sarif(findings: list[HardeningFinding]) -> dict[str, Any]:
                 "tool": {
                     "driver": {
                         "name": "ops-11x-audit-drift",
-                        "version": "0.3.0",
+                        "version": "1.0.0",
                         "rules": rules,
                     }
                 },

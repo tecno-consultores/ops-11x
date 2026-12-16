@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-"""REQ-001, REQ-025, REQ-047: Strict client-topology.schema.json validator helpers."""
+"""REQ-001, REQ-025, REQ-047, REQ-059: Strict client-topology.schema.json validator helpers."""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 from engine._topology_m3 import validate_anonymization, validate_observability
+from engine._topology_m4 import validate_ai_gateway, validate_kubernetes
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 _SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9.:-]+$")
@@ -30,6 +32,8 @@ _ROOT_KEYS = frozenset(
         "backup",
         "observability",
         "anonymization",
+        "kubernetes",
+        "ai_gateway",
         "nodes",
     }
 )
@@ -52,12 +56,15 @@ _NODE_ROLES = frozenset(
         "gitlab_registry",
         "zot",
         "observability",
+        "k8s_control",
+        "k8s_worker",
+        "ai_gateway",
     }
 )
 
 
 class TopologyValidationError(ValueError):
-    """Raised fail-closed when a client topology violates schema or v0.1.0 invariants."""
+    """Raised fail-closed when a client topology violates schema or v1.0.0 invariants."""
 
 
 def _ensure_dict(obj: Any, label: str) -> dict[str, Any]:
@@ -98,10 +105,17 @@ def scan_raw_cleartext_secrets(raw: str) -> None:
             )
 
 
+_SAFE_BOOL_POLICY_KEYS = frozenset({"sops_secrets_encrypted"})
+
+
+def _is_sops_encrypted_str(val: Any) -> bool:
+    return isinstance(val, str) and val.startswith("ENC[AES256_GCM,")
+
+
 def _assert_not_cleartext_entry(key: str, val: Any, path: str) -> None:
-    if _CLEARTEXT_SECRET_KEY_RE.search(key) and not (
-        isinstance(val, str) and val.startswith("ENC[AES256_GCM,")
-    ):
+    if key in _SAFE_BOOL_POLICY_KEYS and isinstance(val, bool):
+        return
+    if _CLEARTEXT_SECRET_KEY_RE.search(key) and not _is_sops_encrypted_str(val):
         raise TopologyValidationError(
             f"Cleartext secret field '{path}.{key}' forbidden"
         )
@@ -311,10 +325,14 @@ def _require_provisioned_spec_fields(spec: dict[str, Any], idx: int) -> None:
             )
 
 
+def _is_known_role(role: Any) -> bool:
+    return isinstance(role, str) and role in _NODE_ROLES
+
+
 def _is_valid_node_roles(roles: Any) -> bool:
     if not isinstance(roles, list) or not roles:
         return False
-    return len(set(roles)) == len(roles) and all(r in _NODE_ROLES for r in roles)
+    return all(_is_known_role(r) for r in roles) and len(set(roles)) == len(roles)
 
 
 def _matches_pattern(val: Any, pat: re.Pattern[str]) -> bool:
@@ -361,25 +379,41 @@ def _validate_single_node(raw_node: Any, idx: int, require_spec: bool = False) -
     _validate_node_spec(node.get("spec"), idx, require_spec=require_spec)
 
 
-def _validate_optional_m3(data: dict[str, Any]) -> None:
-    if "observability" in data:
-        validate_observability(
-            data["observability"],
-            _ensure_dict,
-            _reject_unknown_keys,
-            TopologyValidationError,
-        )
-    if "anonymization" in data:
-        validate_anonymization(
-            data["anonymization"],
-            _ensure_dict,
-            _reject_unknown_keys,
-            TopologyValidationError,
-        )
+_OPTIONAL_VALIDATORS: tuple[
+    tuple[
+        str,
+        Callable[
+            [
+                Any,
+                Callable[[Any, str], dict[str, Any]],
+                Callable[[dict[str, Any], frozenset[str], str], None],
+                type[ValueError],
+            ],
+            None,
+        ],
+    ],
+    ...,
+] = (
+    ("observability", validate_observability),
+    ("anonymization", validate_anonymization),
+    ("kubernetes", validate_kubernetes),
+    ("ai_gateway", validate_ai_gateway),
+)
+
+
+def _validate_optional_extensions(data: dict[str, Any]) -> None:
+    for key, validator in _OPTIONAL_VALIDATORS:
+        if key in data:
+            validator(
+                data[key],
+                _ensure_dict,
+                _reject_unknown_keys,
+                TopologyValidationError,
+            )
 
 
 def validate_topology_dict(parsed: Any) -> dict[str, Any]:
-    """Validate parsed client topology structure strictly against v1.0 schema (v0.3.0 additive)."""
+    """Validate parsed client topology structure strictly against v1.0 schema (v1.0.0 frozen)."""
     data = _ensure_dict(parsed, "topology")
     scan_dict_cleartext_secrets(data)
     _reject_unknown_keys(data, _ROOT_KEYS, "topology")
@@ -387,7 +421,7 @@ def validate_topology_dict(parsed: Any) -> dict[str, Any]:
     _validate_artifact_delivery(data)
     _validate_proxy(data)
     _validate_backup(data)
-    _validate_optional_m3(data)
+    _validate_optional_extensions(data)
     nodes = data.get("nodes")
     if not isinstance(nodes, list) or not nodes:
         raise TopologyValidationError("nodes must be a non-empty list")

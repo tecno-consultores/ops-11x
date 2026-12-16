@@ -38,7 +38,7 @@ Every design, pull request, test, and AI agent action MUST uphold these **5 non-
 
 | Subsystem | Stack | Mandatory Quality Bar |
 | :--- | :--- | :--- |
-| `mcp-server/` (`@sinfallas/mcp-ops-11x`) | `node-backend` (TypeScript strict) | `<= 8` RO/plan/gate tools (`4` in `v0.1.0`), `.npmrc` `ignore-scripts=true`, `QA-CLI-TTY-01`, SDK `InMemoryTransport` tests (`QA-CONTRACT-SDK-01`), `>= 95%` coverage. |
+| `mcp-server/` (`@sinfallas/mcp-ops-11x`) | `node-backend` (TypeScript strict) | `<= 8` RO/plan/gate tools (`8/8` frozen in `v1.0.0`), `.npmrc` `ignore-scripts=true`, `QA-CLI-TTY-01`, SDK `InMemoryTransport` tests (`QA-CONTRACT-SDK-01`), `>= 95%` coverage. |
 | `engine/` | `python` (Python 3.15 pure stdlib) | `dependencies = []`, `CC <= 5`, `mypy --strict`, `>= 95%` branch/diff coverage, deterministic JSON/YAML-1.2 subset parser. |
-| `packaging/deb/` & `scripts/` | `bash-scripts` (Bash + dpkg) | ShellCheck (`-x`), BATS unit/integration suites, reproducible offline Docker `.deb` builds (`SOURCE_DATE_EPOCH`, Ubuntu LTS + Debian Stable), mode `100755` (`QA-GIT-MODE-01`). |
+| `packaging/deb-payloads/` & `scripts/` | `bash-scripts` (Bash + Launchpad.net payloads) | ShellCheck (`-x`), BATS unit/integration suites + rootless `kcov >= 95%`, verified Launchpad.net `MANIFEST.json` payloads (Ubuntu LTS + Debian Stable), mode `100755` (`QA-GIT-MODE-01`). |
 | `blueprints/` & `schemas/` | Ansible / GitLab CI / Compose / JSON Schema | `ansible-lint`, `trivy config`, OPA/Conftest policies, strict schema validation, zero `:latest` tags. |

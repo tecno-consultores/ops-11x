@@ -1,7 +1,7 @@
 # Feature Spec: Milestone 4 (`v0.4.0` → `v1.0.0` Freeze) — `k8s-helm/`, Sovereign `ai-gateway/` (`Ollama`+`Bifrost`), Fleet Sync Manifest & `v1.0.0` Suite Freeze
 
 - **Spec-ID:** SPEC-V040-K8S-AI-V100
-- **Status:** DRAFT
+- **Status:** APPROVED
 - **Origin:** FORWARD
 - **Scope:** `schemas/`, `blueprints/k8s-helm/`, `blueprints/ai-gateway/`, `blueprints/ansible-semaphore/`, `engine/`, `docker/base-ops-11x/`, `contracts/`, `CONTRACTS.{md,es.md}`, `docs/guides/`, `mcp-server/`, `tests/lab/`, `scripts/`, `architecture/`, `skills/`
 - **Updated:** 2026-12-16
@@ -44,7 +44,7 @@
 
 ## 3. Contracts & Behavioral Invariants
 
-- **`v1.0.0` Freeze Immutability:** Every frozen schema in `schemas/*.schema.json`, `docker/base-ops-11x/fleet-manifest-entry.json`, and the `8/8` MCP tool list matches the exact SHA-256 recorded in `contracts/v1.0.0-freeze.json`, verified mechanically by both Python and TypeScript unit suites.
+- **`v1.0.0` Freeze Immutability:** Every frozen schema in `schemas/*.schema.json`, `docker/base-ops-11x/fleet-manifest-entry.json`, `architecture/ops-11x.calm.json`, and the `8/8` MCP tool list matches the exact SHA-256 recorded in `contracts/v1.0.0-freeze.json`, verified mechanically by both Python and TypeScript unit suites.
 - **Pod Security `restricted` Default:** Every Kubernetes/Helm template under `blueprints/k8s-helm/` enforces `restricted` Pod Security Admission, non-root `readOnlyRootFilesystem: true`, `cap_drop: [ALL]`, `@sha256:` pinning, and default-deny `NetworkPolicy`.
 - **Sovereign AI Security:** `blueprints/ai-gateway/` ships exclusively MIT `Ollama` + Apache-2.0 Go `Bifrost`, zero `LiteLLM`, zero `0.0.0.0` bindings, mandatory spending caps, and `SEC-06` redacted auditing (`0` raw keys leaked).
 
@@ -52,15 +52,15 @@
 
 | REQ-ID | Priority | Status | Implementation | Verification Test | Notes |
 | :--- | :---: | :---: | :--- | :--- | :--- |
-| REQ-059 | MUST | PENDING | TBD | TBD | Additive kubernetes & ai_gateway schema v1.0 |
-| REQ-060 | MUST | PENDING | TBD | TBD | Hardened Helm v2 chart (Pod Security restricted) |
-| REQ-061 | MUST | PENDING | TBD | TBD | Manual-gate ArgoCD & Flux GitOps manifests |
-| REQ-062 | MUST | PENDING | TBD | TBD | Sovereign ai-gateway (Ollama + Bifrost, 0 LiteLLM) |
-| REQ-063 | MUST | PENDING | TBD | TBD | Ansible ai_gateway role (SOPS no_log, 0 wildcard) |
-| REQ-064 | MUST | PENDING | TBD | TBD | Pure Python 3.15 stdlib quality bar & MSI >= 80% |
-| REQ-065 | MUST | PENDING | TBD | TBD | OPS-K8S-001..003 SARIF SEC-06 auditor |
-| REQ-066 | MUST | PENDING | TBD | TBD | OPS-AI-001..003 LiteLLM/exposure/budget auditor |
-| REQ-067 | MUST | PENDING | TBD | TBD | Self-contained fleet-manifest-entry.json (0 sibling writes) |
-| REQ-068 | MUST | PENDING | TBD | TBD | Frozen v1.0.0 contracts ledger & SHA-256 freeze |
-| REQ-069 | MUST | PENDING | TBD | TBD | Bilingual EN/ES integration guides |
-| REQ-070 | MUST | PENDING | TBD | TBD | Preserved 8/8 MCP, M4 lab, CALM 16 nodes & v1.0.0 docs |
+| REQ-059 | MUST | PASS | `schemas/client-topology.schema.json:L192`, `engine/_topology_m4.py:L43`, `engine/_topology_m4.py:L78`, `engine/inspect_topology.py:L118` | `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L101`, `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L201` | Additive kubernetes & ai_gateway schema v1.0 |
+| REQ-060 | MUST | PASS | `blueprints/k8s-helm/charts/ops11x-app/Chart.yaml:L1`, `blueprints/k8s-helm/charts/ops11x-app/templates/deployment.yaml:L5`, `blueprints/k8s-helm/charts/ops11x-app/templates/serviceaccount.yaml:L1` | `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L211` | Hardened Helm v2 chart (Pod Security restricted) |
+| REQ-061 | MUST | PASS | `blueprints/k8s-helm/gitops/argocd-application.yaml:L4`, `blueprints/k8s-helm/gitops/flux-helmrelease.yaml:L1` | `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L211` | Manual-gate ArgoCD & Flux GitOps manifests |
+| REQ-062 | MUST | PASS | `blueprints/ai-gateway/docker-compose.ai.yml:L5`, `blueprints/ai-gateway/bifrost-config.json:L1`, `blueprints/ai-gateway/traefik-ai-route.yml:L1` | `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L255` | Sovereign ai-gateway (Ollama + Bifrost, 0 LiteLLM) |
+| REQ-063 | MUST | PASS | `blueprints/ansible-semaphore/roles/ai_gateway/tasks/main.yml:L8`, `blueprints/ansible-semaphore/roles/ai_gateway/templates/bifrost-config.json.j2:L1`, `blueprints/ansible-semaphore/site.yml:L34` | `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L255` | Ansible ai_gateway role (SOPS no_log, 0 wildcard) |
+| REQ-064 | MUST | PASS | `engine/_topology_m4.py:L1`, `engine/_k8s_security.py:L1`, `engine/_k8s_rules.py:L1`, `engine/_ai_rules.py:L1`, `engine/audit_hardening.py:L211` | `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L307`, `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L588` | Pure Python 3.15 stdlib quality bar & MSI 83.81% >= 80% |
+| REQ-065 | MUST | PASS | `engine/_k8s_security.py:L105`, `engine/_k8s_rules.py:L384` | `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L307`, `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L972`, `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L1014`, `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L1035` | OPS-K8S-001..003 SARIF SEC-06 auditor |
+| REQ-066 | MUST | PASS | `engine/_ai_rules.py:L100`, `engine/_ai_rules.py:L189`, `engine/_ai_rules.py:L360` | `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L588`, `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L1117` | OPS-AI-001..003 LiteLLM/exposure/budget auditor |
+| REQ-067 | MUST | PASS | `docker/base-ops-11x/fleet-manifest-entry.json:L3` | `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L765` | Self-contained fleet-manifest-entry.json (0 sibling writes) |
+| REQ-068 | MUST | PASS | `contracts/v1.0.0-freeze.json:L3`, `CONTRACTS.md:L1`, `CONTRACTS.es.md:L1` | `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L765`, `mcp-server/tests/mcp-server.test.ts:L625` | Frozen v1.0.0 contracts ledger & SHA-256 freeze (6 artifacts) |
+| REQ-069 | MUST | PASS | `docs/guides/integration-guide.md:L1`, `docs/guides/integration-guide.es.md:L1` | `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L765` | Bilingual EN/ES integration guides |
+| REQ-070 | MUST | PASS | `architecture/ops-11x.calm.json:L91`, `skills/ops-11x-architect/SKILL.md:L1`, `Makefile:L93`, `scripts/run-ops-lab.sh:L223` | `tests/engine/test_m4_k8s_ai_and_v100_freeze.unit.py:L765`, `mcp-server/tests/mcp-server.test.ts:L625` | Preserved 8/8 MCP, M4 lab, CALM 16 nodes & v1.0.0 docs |

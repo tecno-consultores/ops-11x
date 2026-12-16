@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-059 & REQ-070: Nominal Milestone 4 (v1.0.0) topology (K3s restricted + ArgoCD + Ollama/Bifrost).
+schema_version: "1.0"
+client: "acme-cloud-native-ai"
+environment: "production"
+provider: "proxmox"
+deploy_trigger:
+  mode: "semaphore_api"
+  require_manual_gate: true
+artifact_delivery:
+  profile: "zot"
+  registry_host: "registry.internal"
+  require_qa11x_verdict: true
+proxy:
+  engine: "traefik"
+  tls_mode: "corporate_ca"
+  oshp_headers: true
+backup:
+  engine: "restic"
+  target: "sftp://backup.internal/acme-k8s"
+  verify_restore_cron: "0 4 * * 0"
+  logical_dump: "pg_dump"
+kubernetes:
+  enabled: true
+  distro: "k3s"
+  gitops_engine: "argocd"
+  pod_security_standard: "restricted"
+  ingress_class: "traefik"
+ai_gateway:
+  enabled: true
+  local_runtime: "ollama"
+  gateway_engine: "bifrost"
+  sops_secrets_encrypted: true
+  metrics_enabled: true
+  require_budget_caps: true
+nodes:
+  - name: "k3s-ctrl-01"
+    address: "10.30.0.10"
+    roles: ["k8s_control", "traefik"]
+    spec:
+      cpu: 4
+      ram_mb: 4096
+      disk_gb: 60
+  - name: "k3s-wrk-01"
+    address: "10.30.0.11"
+    roles: ["k8s_worker"]
+    spec:
+      cpu: 4
+      ram_mb: 8192
+      disk_gb: 80
+  - name: "ai-gw-01"
+    address: "10.30.0.20"
+    roles: ["ai_gateway"]
+    spec:
+      cpu: 8
+      ram_mb: 16384
+      disk_gb: 120

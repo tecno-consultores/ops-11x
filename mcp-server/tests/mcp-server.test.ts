@@ -3,6 +3,7 @@
 // REQ-022, REQ-038, REQ-039: SDK InMemoryTransport contract tests (QA-CONTRACT-SDK-01), SEC-PATH-01, and QA-CLI-TTY-01.
 
 import assert from "node:assert/strict";
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -96,7 +97,7 @@ function getTextPayload(res: Record<string, unknown>): string {
 describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
   it("REQ-038: exposes exactly 8 strictly RO/plan/gate tools via real InMemoryTransport", async () => {
     const server = createOpsMcpServer();
-    const client = new Client({ name: "ops11x-test-client", version: "0.3.0" });
+    const client = new Client({ name: "ops11x-test-client", version: "1.0.0" });
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
 
@@ -348,7 +349,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
     fs.symlinkSync(path.join(outside, "does-not-exist-yet.json"), danglingEscape);
 
     const server = createOpsMcpServer();
-    const client = new Client({ name: "sec-client", version: "0.1.0" });
+    const client = new Client({ name: "sec-client", version: "1.0.0" });
     const [ct, st] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(st), client.connect(ct)]);
 
@@ -497,7 +498,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
 
   it("REQ-056: preserves exact 8/8 MCP ceiling while surfacing M3 observability/anonymization and OPS-PII/OPS-OBS SARIF", async () => {
     const server = createOpsMcpServer();
-    const client = new Client({ name: "ops11x-m3-client", version: "0.3.0" });
+    const client = new Client({ name: "ops11x-m3-client", version: "1.0.0" });
     const [ct, st] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(st), client.connect(ct)]);
 
@@ -614,6 +615,153 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       assert.equal(sarifText.includes("jane@real-domain.org"), false);
       assert.equal(sarifText.includes("123-45-6789"), false);
       assert.equal(sarifText.includes("raw-cleartext-seed"), false);
+    } finally {
+      await client.close();
+      await server.close();
+      fs.rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("REQ-068 & REQ-070: verifies v1.0.0 frozen 8/8 MCP catalog SHA-256 and M4 K8s/AI-Gateway auditing", async () => {
+    const server = createOpsMcpServer();
+    const client = new Client({ name: "ops11x-v100-client", version: "1.0.0" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-m4-mcp-"));
+    try {
+      const listed = await client.listTools();
+      const sortedNames = listed.tools.map((t) => t.name).sort();
+      assert.equal(sortedNames.length, 8);
+      assert.equal(sortedNames.length, MAX_ALLOWED_MCP_TOOLS);
+
+      const repoRoot = path.resolve(__dirname, "..", "..", "..");
+      const freeze = JSON.parse(
+        fs.readFileSync(
+          path.join(repoRoot, "contracts", "v1.0.0-freeze.json"),
+          "utf-8",
+        ),
+      );
+      const liveSha = crypto
+        .createHash("sha256")
+        .update(JSON.stringify(sortedNames))
+        .digest("hex");
+      assert.equal(freeze.release, "v1.0.0");
+      assert.equal(freeze.mcp_tools_ceiling, 8);
+      assert.equal(liveSha, freeze.mcp_tools_catalog_sha256);
+
+      fs.writeFileSync(
+        path.join(ws, "client-topology.json"),
+        JSON.stringify({
+          schema_version: "1.0",
+          client: "acme-v100",
+          environment: "production",
+          provider: "ssh_existing",
+          deploy_trigger: { mode: "semaphore_api", require_manual_gate: true },
+          artifact_delivery: { profile: "gitlab_registry", require_qa11x_verdict: false },
+          proxy: { engine: "traefik", tls_mode: "corporate_ca", oshp_headers: true },
+          backup: {
+            engine: "restic",
+            target: "sftp://backup.internal/acme",
+            verify_restore_cron: "0 4 * * 0",
+            logical_dump: "pg_dump",
+          },
+          kubernetes: {
+            enabled: true,
+            distro: "k3s",
+            gitops_engine: "argocd",
+            pod_security_standard: "restricted",
+            ingress_class: "traefik",
+          },
+          ai_gateway: {
+            enabled: true,
+            local_runtime: "ollama",
+            gateway_engine: "bifrost",
+            sops_secrets_encrypted: true,
+            metrics_enabled: true,
+            require_budget_caps: true,
+          },
+          nodes: [
+            { name: "k8s-01", address: "10.30.0.10", roles: ["k8s_control", "k8s_worker"] },
+            { name: "ai-01", address: "10.30.0.20", roles: ["ai_gateway"] },
+          ],
+        }),
+      );
+      const inspectRes = await client.callTool({
+        name: "inspect_infra_topology",
+        arguments: { workspace_path: ws, topology_path: "client-topology.json" },
+      });
+      const inspectJson = JSON.parse(getTextPayload(inspectRes));
+      assert.equal(inspectJson.kubernetes.pod_security_standard, "restricted");
+      assert.equal(inspectJson.ai_gateway.gateway_engine, "bifrost");
+
+      fs.writeFileSync(
+        path.join(ws, "k8s-bad.yaml"),
+        [
+          "apiVersion: apps/v1",
+          "kind: Deployment",
+          "metadata:",
+          "  name: bad-app",
+          "spec:",
+          "  template:",
+          "    spec:",
+          "      hostNetwork: true",
+          "      containers:",
+          "        - name: web",
+          '          image: "nginx:latest"',
+          "          securityContext:",
+          "            privileged: true",
+          "---",
+          "apiVersion: argoproj.io/v1alpha1",
+          "kind: Application",
+          "metadata:",
+          "  name: web-prod",
+          "spec:",
+          "  syncPolicy:",
+          "    automated:",
+          "      selfHeal: true",
+        ].join("\n") + "\n",
+      );
+      fs.writeFileSync(
+        path.join(ws, "docker-compose.ai.yml"),
+        [
+          "services:",
+          "  litellm:",
+          `    image: "ghcr.io/berriai/litellm@${DIGEST_NEW}"`,
+          "    read_only: true",
+          '    cap_drop: ["ALL"]',
+          '    ports: ["0.0.0.0:11434:11434"]',
+        ].join("\n") + "\n",
+      );
+      fs.writeFileSync(
+        path.join(ws, "bifrost-config.json"),
+        JSON.stringify({
+          gateway: "bifrost",
+          budget_usd_monthly: 0,
+          providers: { cloud: { api_key: "fake-leaked-provider-secret-999" } },
+        }),
+      );
+
+      const auditRes = await client.callTool({
+        name: "audit_infra_hardening",
+        arguments: { workspace_path: ws },
+      });
+      const sarifText = getTextPayload(auditRes);
+      const sarif = JSON.parse(sarifText);
+      const ruleIds = new Set(
+        sarif.runs[0].results.map((r: { ruleId: string }) => r.ruleId),
+      );
+      for (const expected of [
+        "OPS-K8S-001",
+        "OPS-K8S-002",
+        "OPS-K8S-003",
+        "OPS-AI-001",
+        "OPS-AI-002",
+        "OPS-AI-003",
+      ]) {
+        assert.ok(ruleIds.has(expected), `Missing ${expected}`);
+      }
+      assert.equal(sarifText.includes("fake-leaked-provider-secret-999"), false);
     } finally {
       await client.close();
       await server.close();

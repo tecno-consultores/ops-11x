@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-062: Hardened Traefik file-provider route for sovereign AI gateway (TLS + OSHP + rate-limit + private CIDR allowlist).
+http:
+  routers:
+    ai-gateway:
+      rule: "Host(`ai.internal.invalid`)"
+      entryPoints:
+        - websecure
+      tls: {}
+      middlewares:
+        - ai-private-allowlist
+        - ai-rate-limit
+        - ai-oshp-headers
+      service: bifrost-svc
+
+  middlewares:
+    ai-private-allowlist:
+      ipAllowList:
+        sourceRange:
+          - "127.0.0.1/32"
+          - "10.0.0.0/8"
+          - "172.16.0.0/12"
+          - "192.168.0.0/16"
+    ai-rate-limit:
+      rateLimit:
+        average: 20
+        burst: 40
+    ai-oshp-headers:
+      headers:
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        contentTypeNosniff: true
+        frameDeny: true
+        referrerPolicy: "no-referrer"
+        permissionsPolicy: "geolocation=(), microphone=(), camera=()"
+        contentSecurityPolicy: "default-src 'none'; frame-ancestors 'none'"
+        customResponseHeaders:
+          Server: ""
+
+  services:
+    bifrost-svc:
+      loadBalancer:
+        servers:
+          - url: "http://bifrost:8085"

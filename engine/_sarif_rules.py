@@ -31,6 +31,7 @@ _SECRET_PATTERNS = (
     ),
 )
 _LATEST_IMG_RE = re.compile(r"^\s*image\s*:\s*['\"]?([^'\"#\s]+)['\"]?")
+_SHA256_PIN_RE = re.compile(r"@sha256:(?:[a-fA-F0-9]{64}|\{\{[^}]+\}\})$")
 _DB_EXPOSURE_RE = re.compile(r"['\"]?0\.0\.0\.0:(5432|6379|3306)\b")
 _PRIVILEGED_RE = re.compile(r"^\s*privileged\s*:\s*true\b", re.IGNORECASE)
 _DOCKER_SOCK_RE = re.compile(r"(?:/var)?/run/+docker\.sock")
@@ -137,9 +138,11 @@ def _scan_single_line(
 
 
 def _is_unpinned_image(img: str) -> bool:
-    if ":latest" in img:
+    if ":latest" in img.lower():
         return True
-    return "@sha256:" not in img and "${" not in img
+    if "${" in img:
+        return False
+    return not bool(_SHA256_PIN_RE.search(img))
 
 
 def _check_secret_and_image(uri: str, lineno: int, line: str) -> list[HardeningFinding]:

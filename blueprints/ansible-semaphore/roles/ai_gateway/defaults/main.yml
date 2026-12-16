@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-063: Sovereign AI gateway Ansible role defaults (Ollama + Bifrost Go Apache-2.0, zero LiteLLM).
+---
+ai_gateway_config_dir: "/etc/ops-11x/ai-gateway"
+ai_gateway_engine: "bifrost"
+ai_gateway_local_runtime: "ollama"
+ai_gateway_ollama_image: "ollama/ollama@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d21"
+ai_gateway_bifrost_image: "maximhq/bifrost@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d22"
+ai_gateway_bind_ip: "127.0.0.1"
+ai_gateway_sops_env_src: "/run/semaphore-sops/ai-gateway.env"
+ai_gateway_budget_usd_monthly: 250

@@ -189,6 +189,71 @@
         }
       }
     },
+    "kubernetes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "distro", "gitops_engine", "pod_security_standard"],
+      "description": "Optional Layer 2 Kubernetes/Helm GitOps configuration (Pod Security restricted; v0.4.0/v1.0.0 additive).",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "distro": {
+          "type": "string",
+          "enum": ["k3s", "kubeadm", "eks", "aks"]
+        },
+        "gitops_engine": {
+          "type": "string",
+          "enum": ["argocd", "flux", "none"]
+        },
+        "pod_security_standard": {
+          "type": "string",
+          "const": "restricted"
+        },
+        "ingress_class": {
+          "type": "string",
+          "enum": ["traefik", "nginx"],
+          "default": "traefik"
+        }
+      }
+    },
+    "ai_gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "local_runtime",
+        "gateway_engine",
+        "sops_secrets_encrypted",
+        "require_budget_caps"
+      ],
+      "description": "Optional sovereign LLM/MCP gateway (Ollama + Bifrost Go Apache-2.0 only; v0.4.0/v1.0.0 additive).",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "local_runtime": {
+          "type": "string",
+          "enum": ["ollama", "none"]
+        },
+        "gateway_engine": {
+          "type": "string",
+          "enum": ["bifrost", "none"]
+        },
+        "sops_secrets_encrypted": {
+          "type": "boolean",
+          "const": true
+        },
+        "metrics_enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "require_budget_caps": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
     "nodes": {
       "type": "array",
       "minItems": 1,
@@ -234,7 +299,10 @@
                 "mysql",
                 "gitlab_registry",
                 "zot",
-                "observability"
+                "observability",
+                "k8s_control",
+                "k8s_worker",
+                "ai_gateway"
               ]
             }
           },

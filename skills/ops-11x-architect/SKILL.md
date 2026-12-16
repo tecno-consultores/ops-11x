@@ -3,7 +3,7 @@ name: ops-11x-architect
 description: >-
   Sovereign infrastructure and secure delivery orchestrator for tecno-consultores/ops-11x
   (@sinfallas/mcp-ops-11x). Use whenever inspecting client-topology manifests (Proxmox/AWS/Azure/ssh_existing),
-  auditing Ansible/Docker/GitLab/Gitleaks/Greenmask/observability-lite hardening to SEC-06 SARIF 2.1.0,
+  auditing Ansible/Docker/GitLab/Gitleaks/Greenmask/observability-lite/k8s-helm/ai-gateway hardening to SEC-06 SARIF 2.1.0,
   classifying OpenTofu/Squawk blast radius, verifying disposable PG17 DR drills, auditing live drift,
   or generating human-executed release runbooks.
 ---
@@ -35,8 +35,8 @@ description: >-
 
 | # | Tool (`@sinfallas/mcp-ops-11x`) | Mode | Purpose & Output Contract |
 | :-: | :--- | :---: | :--- |
-| 1 | `inspect_infra_topology` | Offline RO | Validates `client-topology.{yaml,json}` (`"1.0"`, `ssh_existing`\|`proxmox`\|`aws`\|`azure`, `gitlab_registry`\|`zot`\|`zero_registry_zstd`, additive `observability` `< 1 GB RAM` & `anonymization` `greenmask`), detects SOPS & frozen `qa-11x` contracts (`R1`/`R2`/`R5`). |
-| 2 | `audit_infra_hardening` | Offline RO | Audits Compose, Ansible, GitLab CI (`OPS-GL-001`..`004`), `Greenmask`/staging SQL PII (`OPS-PII-001`..`002`), `observability-lite`/CrowdSec (`OPS-OBS-001`..`003`), and external `Gitleaks` MIT `--redact`/Trivy/Conftest/ansible-lint JSON → `SEC-06` redacted **SARIF 2.1.0** (`R6`). |
+| 1 | `inspect_infra_topology` | Offline RO | Validates `client-topology.{yaml,json}` (`"1.0"`, `ssh_existing`\|`proxmox`\|`aws`\|`azure`, `gitlab_registry`\|`zot`\|`zero_registry_zstd`, additive `observability`, `anonymization`, `kubernetes`, `ai_gateway`), detects SOPS & frozen `qa-11x` contracts (`R1`/`R2`/`R5`). |
+| 2 | `audit_infra_hardening` | Offline RO | Audits Compose, Ansible, GitLab CI (`OPS-GL-001`..`004`), `Greenmask`/staging SQL PII (`OPS-PII-001`..`002`), `observability-lite`/CrowdSec (`OPS-OBS-001`..`003`), `k8s-helm`/GitOps (`OPS-K8S-001`..`003`), `ai-gateway` (`OPS-AI-001`..`003`), and external `Gitleaks` MIT `--redact`/Trivy/Conftest/ansible-lint JSON → `SEC-06` redacted **SARIF 2.1.0** (`R6`). |
 | 3 | `evaluate_deploy_gate` | Offline RO | Verifies topology, opt-in `pr_verdict_attestation.json` v1 (`Waves 4–5` additive compatible), opt-in `fleet.lock.json` `"1.0"`, Restic backup + `N-1` `@sha256:` digest → `ops_deploy_verdict.json` (`"1.0.0"` `GO`/`NO_GO`). |
 | 4 | `generate_release_runbook` | Offline RO | Requires `verdict == "GO"`; emits deterministic operator deploy + `< 15s` `N-1` rollback checklist (`live_mutations_executed == 0`). |
 | 5 | `bootstrap_or_merge_ops` | Local Workspace | Hydrates starter blueprints (`dry_run: true` default, `SEC-PATH-01`, `0` overwrites of existing production configs). |
@@ -57,6 +57,11 @@ description: >-
 - **Day-2 `Greenmask` (`Prod -> Staging` PII-Free) & `observability-lite/` (`< 1 GB RAM`):**
   - `blueprints/ansible-semaphore/roles/pg_anonymize/`: Apache-2.0 `Greenmask` with `0` PostgreSQL server extensions, SOPS+age hash seed, read-only production extraction (`PGOPTIONS="-c default_transaction_read_only=on"`), refusing `production` target & identical host DSNs, and pre-restore `OPS-PII-002` leak verification.
   - `blueprints/observability-lite/`: `928 MiB <= 1024 MiB` total declared `mem_limit` (`VictoriaMetrics`, `VictoriaLogs`, PostgreSQL-backed `GlitchTip` without Redis, `CrowdSec` strictly `:ro` logs with `0` `docker.sock`, and `Beszel` hub/agent over dedicated SSH keys), mechanically audited by `OPS-OBS-001`..`OPS-OBS-003`.
+
+- **Optional Layer 2 `k8s-helm/` & Sovereign `ai-gateway/` (`v1.0.0` Frozen):**
+  - `blueprints/k8s-helm/`: Helm v2 chart enforcing Pod Security Admission `restricted`, `@sha256:` pinning, default-deny `NetworkPolicy`, plus manual-gate ArgoCD/Flux GitOps templates (`OPS-K8S-001`..`OPS-K8S-003`).
+  - `blueprints/ai-gateway/` + `roles/ai_gateway/`: MIT `Ollama` + Apache-2.0 Go `Bifrost` (permanently excluding `LiteLLM Proxy`), loopback-only bindings, SOPS+age keys, mandatory `budget_usd_monthly > 0`, and Traefik TLS/OSHP/rate-limit (`OPS-AI-001`..`OPS-AI-003`).
+  - `contracts/v1.0.0-freeze.json` + `CONTRACTS.{md,es.md}`: Machine-verified SHA-256 freeze of all `4` schemas, `docker/base-ops-11x/fleet-manifest-entry.json`, and the `8/8` MCP catalog.
 
 ---
 

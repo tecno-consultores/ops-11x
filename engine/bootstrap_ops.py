@@ -100,7 +100,7 @@ def _render_gitlab_ci(client: str, profile: str) -> str:
     return (
         "include:\n"
         '  - project: "ops-11x-templates/cd-components"\n'
-        '    ref: "v0.2.0"\n'
+        '    ref: "v1.0.0"\n'
         "    file:\n"
         f'      - "{comp}"\n'
         '      - "deploy-semaphore-manual.yml"\n'

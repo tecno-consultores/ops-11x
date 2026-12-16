@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-062: Hardened opt-in sovereign AI gateway stack (MIT Ollama + Apache-2.0 Go Bifrost).
+# Zero Docker socket mounts, zero 0.0.0.0 bindings, SOPS+age runtime secrets (OPS-RULE-ZERO / OPS-ZERO-EXPOSURE-01).
+services:
+  ollama:
+    image: "ollama/ollama@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d21"
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 4096m
+    pids_limit: 256
+    restart: unless-stopped
+    environment:
+      OLLAMA_HOST: ":11434"
+      OLLAMA_MODELS: "/var/lib/ollama"
+      OLLAMA_ORIGINS: "http://bifrost:8085"
+      HOME: "/tmp"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - "ollama_models:/var/lib/ollama:rw"
+    networks:
+      - ai_internal
+      - ai_egress
+
+  bifrost:
+    image: "maximhq/bifrost@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d22"
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 128
+    restart: unless-stopped
+    environment:
+      BIFROST_CONFIG: "/etc/bifrost/config.json"
+      BIFROST_LISTEN_ADDR: ":8085"
+      BIFROST_PROVIDER_API_KEY: "${BIFROST_PROVIDER_API_KEY}"
+      BIFROST_TEAM_KEY_ENG: "${BIFROST_TEAM_KEY_ENG}"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    ports:
+      - "127.0.0.1:8085:8085"
+    volumes:
+      - "./bifrost-config.json:/etc/bifrost/config.json:ro"
+    networks:
+      - ai_internal
+      - ai_egress
+
+networks:
+  ai_internal:
+    driver: bridge
+    internal: true
+  ai_egress:
+    driver: bridge
+
+volumes:
+  ollama_models:

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+# REQ-070: Nominal sovereign AI gateway Compose fixture (Ollama + Bifrost, loopback only, @sha256).
+services:
+  ollama:
+    image: "ollama/ollama@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d21"
+    user: "10001:10001"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 4096m
+    pids_limit: 256
+    environment:
+      OLLAMA_MODELS: "/var/lib/ollama"
+    ports:
+      - "127.0.0.1:11434:11434"
+  bifrost:
+    image: "maximhq/bifrost@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d22"
+    user: "10001:10001"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 128
+    ports:
+      - "127.0.0.1:8085:8085"

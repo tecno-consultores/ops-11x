@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-061 / OPS-DEPLOY-GATE-01: Flux v2 GitRepository + HelmRelease with explicit manual promotion gate (suspend: true).
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: ops11x-client-ops
+  namespace: flux-system
+spec:
+  interval: 10m
+  url: https://gitlab.internal.invalid/ops/client-ops.git
+  ref:
+    tag: v1.0.0
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: ops11x-app-prod
+  namespace: flux-system
+  labels:
+    ops-11x.tecno-consultores.com/environment: production
+spec:
+  interval: 15m
+  suspend: true
+  targetNamespace: ops11x-app
+  chart:
+    spec:
+      chart: ./blueprints/k8s-helm/charts/ops11x-app
+      sourceRef:
+        kind: GitRepository
+        name: ops11x-client-ops
+      reconcileStrategy: Revision
+  install:
+    remediation:
+      retries: 1
+  upgrade:
+    remediation:
+      strategy: rollback
+      retries: 1
