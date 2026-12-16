@@ -140,6 +140,8 @@ def inspect_workspace_topology(
         "node_count": len(topology["nodes"]),
         "roles": roles,
         "sops_configured": sops_present,
+        "observability": topology.get("observability"),
+        "anonymization": topology.get("anonymization"),
         "qa11x_contracts": {
             "pr_verdict_attestation": _inspect_qa11x_attestation(workspace),
             "fleet_lock": _inspect_fleet_lock(workspace),

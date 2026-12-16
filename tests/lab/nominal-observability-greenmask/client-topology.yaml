@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-047 & REQ-057: Nominal Milestone 3 topology (Proxmox + Zot + observability-lite + Greenmask).
+schema_version: "1.0"
+client: "acme-obs-greenmask"
+environment: "staging"
+provider: "proxmox"
+deploy_trigger:
+  mode: "semaphore_api"
+  require_manual_gate: true
+artifact_delivery:
+  profile: "zot"
+  registry_host: "registry.internal"
+  require_qa11x_verdict: true
+proxy:
+  engine: "traefik"
+  tls_mode: "corporate_ca"
+  oshp_headers: true
+backup:
+  engine: "restic"
+  target: "sftp://backup.internal/acme-obs"
+  verify_restore_cron: "0 4 * * 0"
+  logical_dump: "pg_dump"
+observability:
+  enabled: true
+  metrics: "victoriametrics"
+  logs: "victorialogs"
+  errors: "glitchtip"
+  ips: "crowdsec"
+  hosts: "beszel"
+  ram_budget_mb: 928
+anonymization:
+  engine: "greenmask"
+  sops_seed_encrypted: true
+  subset_enabled: true
+  target_environment: "staging"
+nodes:
+  - name: "app-stg-01"
+    address: "10.20.10.20"
+    roles: ["target_host", "traefik", "postgres17"]
+    spec:
+      cpu: 2
+      ram_mb: 2048
+      disk_gb: 40
+  - name: "obs-lxc-01"
+    address: "10.20.10.30"
+    roles: ["observability"]
+    spec:
+      cpu: 2
+      ram_mb: 1024
+      disk_gb: 20
+  - name: "runner-01"
+    address: "10.20.10.40"
+    roles: ["runner"]
+    spec:
+      cpu: 2
+      ram_mb: 2048
+      disk_gb: 40

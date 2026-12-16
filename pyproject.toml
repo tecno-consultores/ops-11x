@@ -3,7 +3,7 @@
 
 [project]
 name = "ops-11x"
-version = "0.2.0"
+version = "0.3.0"
 description = "Sovereign infrastructure and secure delivery engine (pure Python 3.15 stdlib)."
 readme = "README.md"
 license = { text = "MIT" }
@@ -71,7 +71,13 @@ warn_unreachable = true
 
 [tool.mutmut]
 source_paths = ["engine/"]
-only_mutate = ["engine/_sarif_rules.py"]
+only_mutate = [
+    "engine/_sarif_rules.py",
+    "engine/_pii_guard.py",
+    "engine/_obs_rules.py",
+    "engine/_obs_ports.py",
+    "engine/_topology_m3.py",
+]
 mutate_only_covered_lines = true
 pytest_add_cli_args = ["-x", "--no-cov", "-p", "no:deepeval", "-m", "not integration"]
 pytest_add_cli_args_test_selection = ["tests/engine/"]

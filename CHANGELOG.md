@@ -11,6 +11,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+### Added
+- Authored and certified Milestone 3 (`v0.3.0`) EARS specification (`docs/specs/features/v030-greenmask-and-observability-lite.spec.md`, `REQ-047`..`REQ-058`, `12/12 PASS`).
+- Extended `schemas/client-topology.schema.json` (`"1.0"`, strictly additive & backward-compatible), `engine/_topology_m3.py`, `engine/_topology_schema.py`, and `engine/inspect_topology.py` with optional `observability` (`<= 1024 MiB` budget), `anonymization` (`engine: "greenmask"`, `sops_seed_encrypted: true`, forbidding `"production"` target), and `"observability"` node role.
+- Added `Greenmask` (`Prod -> Staging` PII-free, Apache-2.0, zero PostgreSQL server extensions) Ansible/Semaphore role `blueprints/ansible-semaphore/roles/pg_anonymize/` with deterministic HMAC masking, referential subsetting (`subset_conds`), SOPS+age runtime seed (`no_log: true`), read-only production guard (`PGOPTIONS="-c default_transaction_read_only=on"`), fail-closed host equality checks, `umask 077`, and pre-restore PII leak verification.
+- Added hardened `blueprints/observability-lite/` stack (`928 MiB <= 1024 MiB` total declared `mem_limit`: `VictoriaMetrics` `128m`, `VictoriaLogs` `128m`, PostgreSQL-backed `GlitchTip` `384m` without Redis, `CrowdSec` `192m` mounting strictly `:ro` logs with `0` `/var/run/docker.sock`, and `Beszel Hub` `96m`) plus Ansible Day-2 roles `crowdsec_traefik` and `beszel_agent` wired in `site.yml` (`0` Trivy HIGH/CRITICAL IaC findings).
+- Added pure Python 3.15 stdlib auditors `engine/_pii_guard.py` (`OPS-PII-001` Greenmask cleartext seed/DSN guard, `OPS-PII-002` staging SQL unmasked email/SSN/Luhn card guard with `0` raw PII echoed under `SEC-06`) and `engine/_obs_rules.py` (`OPS-OBS-001` CrowdSec `docker.sock`/`source: docker` ban, `OPS-OBS-002` observability RAM `<= 1024 MiB` enforcement, `OPS-OBS-003` zero `0.0.0.0`/wildcard exposure on ports `8428`/`9428`/`8000`/`8080`/`8090`), wired into `engine/audit_hardening.py` (`SARIF 2.1.0`, `CC <= 5`, `MI >= A`, `mypy --strict`, `>= 95%` branch coverage).
+- Preserved the exact `8/8` read-only MCP tool ceiling in `@sinfallas/mcp-ops-11x` (`0` new tools) verified over real SDK `InMemoryTransport`, expanded offline lab `tests/lab/` + `scripts/run-ops-lab.sh`, and updated FINOS CALM (`architecture/ops-11x.calm.json`: `14` nodes, `14` relationships, `5` controls), `skills/ops-11x-architect/SKILL.md`, `Makefile` (`qa-spec` across `v010`–`v030`), and bilingual EN/ES documentation.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added

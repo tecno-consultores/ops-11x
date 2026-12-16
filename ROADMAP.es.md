@@ -11,15 +11,9 @@
 
 | Hito | Nombre | Especificación / Blueprint | Estado | Progreso |
 | :--- | :--- | :--- | :---: | :---: |
-| **Hito 3** | `v0.3.0` — `Greenmask` (`Prod -> Staging` sin PII) y `observability-lite/` (`< 1 GB RAM`) | [v030-greenmask-and-observability-lite.spec.md](docs/specs/features/v030-greenmask-and-observability-lite.spec.md) | ⏳ Pendiente | 0% |
 | **Hito 4** | `v0.4.0–v1.0.0` — `k8s-helm/`, `ai-gateway/` Soberano (`Ollama`+`Bifrost`), Fleet Sync y Congelación `v1.0.0` | [ops-11x-blueprint.es.md](docs/architecture/ops-11x-blueprint.es.md) | ⏳ Pendiente | 0% |
 
 ---
-
-## ⏳ Hito 3: `v0.3.0` — `Greenmask` (`Prod -> Staging` sin PII) y `observability-lite/` (`< 1 GB RAM`)
-
-- [ ] Implementar rol Ansible/Semaphore `pg-anonymize` usando `Greenmask` (Apache-2.0) para subconjuntos referencialmente íntegros `Prod -> Staging` y enmascaramiento determinista de PII sin extensiones en PostgreSQL (semilla en SOPS+age).
-- [ ] Implementar `blueprints/observability-lite/` (`< 1 GB RAM`: `VictoriaMetrics`, `VictoriaLogs`, `GlitchTip`, `CrowdSec` montando logs `:ro` con `0` `docker.sock` y `Beszel` hub/agente) con bloque opcional `observability` en `client-topology.yaml`.
 
 ## ⏳ Hito 4: `v0.4.0–v1.0.0` — `k8s-helm/`, `ai-gateway/` Soberano (`Ollama`+`Bifrost`), Fleet Sync y Congelación `v1.0.0`
 

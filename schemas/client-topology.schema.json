@@ -130,6 +130,65 @@
         }
       }
     },
+    "observability": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional Day-2 observability-lite stack (< 1 GB RAM, zero docker.sock; v0.3.0 additive).",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "metrics": {
+          "type": "string",
+          "enum": ["victoriametrics", "none"]
+        },
+        "logs": {
+          "type": "string",
+          "enum": ["victorialogs", "none"]
+        },
+        "errors": {
+          "type": "string",
+          "enum": ["glitchtip", "none"]
+        },
+        "ips": {
+          "type": "string",
+          "enum": ["crowdsec", "none"]
+        },
+        "hosts": {
+          "type": "string",
+          "enum": ["beszel", "none"]
+        },
+        "ram_budget_mb": {
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 1024
+        }
+      }
+    },
+    "anonymization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["engine", "sops_seed_encrypted", "target_environment"],
+      "description": "Optional Greenmask Prod -> Staging PII-free anonymization policy (zero PG extensions; v0.3.0 additive).",
+      "properties": {
+        "engine": {
+          "type": "string",
+          "const": "greenmask"
+        },
+        "sops_seed_encrypted": {
+          "type": "boolean",
+          "const": true
+        },
+        "subset_enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "target_environment": {
+          "type": "string",
+          "enum": ["staging", "development", "lab"]
+        }
+      }
+    },
     "nodes": {
       "type": "array",
       "minItems": 1,
@@ -174,7 +233,8 @@
                 "keydb",
                 "mysql",
                 "gitlab_registry",
-                "zot"
+                "zot",
+                "observability"
               ]
             }
           },

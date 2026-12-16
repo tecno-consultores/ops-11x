@@ -33,7 +33,7 @@ _SECRET_PATTERNS = (
 _LATEST_IMG_RE = re.compile(r"^\s*image\s*:\s*['\"]?([^'\"#\s]+)['\"]?")
 _DB_EXPOSURE_RE = re.compile(r"['\"]?0\.0\.0\.0:(5432|6379|3306)\b")
 _PRIVILEGED_RE = re.compile(r"^\s*privileged\s*:\s*true\b", re.IGNORECASE)
-_DOCKER_SOCK_RE = re.compile(r"/var/run/docker\.sock")
+_DOCKER_SOCK_RE = re.compile(r"(?:/var)?/run/+docker\.sock")
 _SHELL_EXEC_RE = re.compile(r'(?i)(executor\s*=\s*"shell"|executor\s*:\s*shell\b)')
 
 

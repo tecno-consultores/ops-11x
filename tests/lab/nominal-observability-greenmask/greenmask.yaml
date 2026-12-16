@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# REQ-057: Clean declarative Greenmask config (zero cleartext seeds or raw DSN passwords).
+dump:
+  pg_dump_options:
+    dbname: "${PROD_READONLY_DSN}"
+  transformation:
+    - schema: "public"
+      name: "users"
+      transformers:
+        - name: "Hash"
+          params:
+            column: "email"
+            salt: "${GREENMASK_SOPS_HASH_SEED}"

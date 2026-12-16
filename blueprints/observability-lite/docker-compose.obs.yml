@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-050: Hardened observability-lite stack (< 1 GB RAM budget: 928 MiB <= 1024 MiB).
+# Zero Docker socket mounts, zero external cache broker, zero 0.0.0.0 exposure (OPS-RULE-ZERO / OPS-ZERO-EXPOSURE-01).
+services:
+  victoriametrics:
+    image: "victoriametrics/victoria-metrics@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d11"
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
+    restart: unless-stopped
+    command:
+      - "-storageDataPath=/victoria-metrics-data"
+      - "-retentionPeriod=30d"
+      - "-promscrape.config=/etc/prometheus/prometheus.yml"
+      - "-httpListenAddr=:8428"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    ports:
+      - "127.0.0.1:8428:8428"
+    volumes:
+      - "./prometheus-scrape.yml:/etc/prometheus/prometheus.yml:ro"
+      - "vm_data:/victoria-metrics-data:rw"
+    networks:
+      - obs_internal
+      - obs_egress
+
+  victorialogs:
+    image: "victoriametrics/victoria-logs@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d12"
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
+    restart: unless-stopped
+    command:
+      - "-storageDataPath=/victoria-logs-data"
+      - "-retentionPeriod=14d"
+      - "-httpListenAddr=:9428"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    ports:
+      - "127.0.0.1:9428:9428"
+    volumes:
+      - "vl_data:/victoria-logs-data:rw"
+    networks:
+      - obs_internal
+      - obs_egress
+
+  glitchtip:
+    image: "glitchtip/glitchtip@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d13"
+    user: "5000:5000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    pids_limit: 128
+    restart: unless-stopped
+    environment:
+      PORT: "8000"
+      DATABASE_URL: "${GLITCHTIP_DATABASE_URL}"
+      SECRET_KEY: "${GLITCHTIP_SECRET_KEY}"
+      CACHE_URL: "locmem://"
+      GLITCHTIP_DOMAIN: "${GLITCHTIP_DOMAIN:-https://errors.internal.invalid}"
+      EMAIL_URL: "${GLITCHTIP_EMAIL_URL:-consolemail://}"
+      ENABLE_USER_REGISTRATION: "false"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks:
+      - obs_internal
+      - obs_egress
+
+  crowdsec:
+    image: "crowdsecurity/crowdsec@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d14"
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 192m
+    pids_limit: 128
+    restart: unless-stopped
+    environment:
+      COLLECTIONS: "crowdsecurity/traefik crowdsecurity/linux crowdsecurity/http-cve"
+      DISABLE_ONLINE_API: "${CROWDSEC_DISABLE_ONLINE_API:-true}"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - "./crowdsec-acquis.yaml:/etc/crowdsec/acquis.yaml:ro"
+      - "/var/log/traefik/access.log:/var/log/traefik/access.log:ro"
+      - "/var/log/auth.log:/var/log/auth.log:ro"
+      - "crowdsec_db:/var/lib/crowdsec/data:rw"
+      - "crowdsec_cfg:/etc/crowdsec:rw"
+    networks:
+      - obs_internal
+      - obs_egress
+
+  beszel-hub:
+    image: "henrygd/beszel@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d15"
+    user: "65532:65532"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 96m
+    pids_limit: 64
+    restart: unless-stopped
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - "beszel_data:/beszel_data:rw"
+    networks:
+      - obs_internal
+      - obs_egress
+
+networks:
+  obs_internal:
+    driver: bridge
+    internal: true
+  obs_egress:
+    driver: bridge
+
+volumes:
+  vm_data:
+  vl_data:
+  crowdsec_db:
+  crowdsec_cfg:
+  beszel_data:

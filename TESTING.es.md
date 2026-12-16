@@ -34,11 +34,11 @@
 
 ## 3. Laboratorio Offline Trimodal Embebido (`tests/lab/`)
 
-Planificado para el Milestone 1 (`v0.1.0`), `tests/lab/` valida cada invariante de seguridad offline sobre una red Docker `internal: true` (orquestado desde el host vía `scripts/run-ops-lab.sh`):
+Activo en `v0.1.0`–`v0.3.0`, `tests/lab/` valida cada invariante de seguridad offline sobre una red Docker `internal: true` (orquestado desde el host vía `scripts/run-ops-lab.sh`):
 
 1. **Virgin:** Topología mínima válida `ssh_existing` sin atestación opcional de QA-11X (`require_qa11x_verdict: false`).
-2. **Nominal:** Topología multi-nodo endurecida (`ops-11x-runner-host` + `ops-11x-target-host`), Traefik con socket-proxy RO + TLS/OSHP, política de respaldo cifrado Restic, digest `N-1` `@sha256:`, `pr_verdict_attestation.json` v1 válido (`CERTIFIED_CLEAN`) y `fleet.lock.json` v1.0.
-3. **Degraded (Fixtures Negativos Fail-Closed):** `.env`/llaves en texto plano, etiquetas `:latest`, exposición `0.0.0.0:5432`, `privileged: true`, montaje `/var/run/docker.sock`, `shell` executor en `.gitlab-ci.yml`, veredicto QA-11X rechazado o ausente y ausencia de digest `N-1` de rollback — todos verificados para bloquear de forma segura con hallazgos SARIF 2.1.0 redactados (`SEC-06`) y veredicto `NO_GO`.
+2. **Nominal (`nominal/`, `nominal-proxmox-zot/`, `nominal-observability-greenmask/`, `dogfood-qa-11x-hub/`):** Topologías endurecidas cubriendo Traefik con socket-proxy RO + TLS/OSHP, política de respaldo cifrado Restic, digest `N-1` `@sha256:`, `pr_verdict_attestation.json` v1 válido (`CERTIFIED_CLEAN`), `fleet.lock.json` v1.0, Proxmox + Zot y `observability-lite` (`928 MiB`, `0` `docker.sock`) + SQL enmascarado con `Greenmask` (`0` PII).
+3. **Degraded (Fixtures Negativos Fail-Closed):** `.env`/llaves en texto plano, etiquetas `:latest`, exposición `0.0.0.0:5432`, `privileged: true`, montaje `/var/run/docker.sock`, `shell` executor / violaciones `OPS-GL-*` en `.gitlab-ci.yml`, fugas redactadas `Gitleaks`, semillas en claro en `Greenmask` (`OPS-PII-001`), PII sin enmascarar en SQL de staging (`OPS-PII-002`), CrowdSec `docker.sock`/`source: docker` (`OPS-OBS-001`), RAM de observabilidad `> 1024 MiB` (`OPS-OBS-002`), exposición `0.0.0.0:8428` (`OPS-OBS-003`), planes destructivos OpenTofu/Squawk, veredictos QA-11X rechazados y ausencia de digest `N-1` — todos verificados para bloquear de forma segura con hallazgos SARIF 2.1.0 redactados (`SEC-06`) y veredicto `NO_GO`.
 
 ---
 
@@ -51,6 +51,6 @@ Todos los objetivos se ejecutan serializados dentro de contenedores Docker Linux
 - `make qa-payloads` — Valida los payloads manuales para Launchpad.net (`packaging/deb-payloads/`), manifiestos, permisos y BATS/kcov (`>= 95%`).
 - `make qa-dr` — Ejecuta el simulacro desechable serializado non-root de restore PG17 (`scripts/run-dr-restore-drill.sh`) sobre red Docker `--internal` (`0` `docker.sock` dentro de contenedores).
 - `make qa-tofu` — Perfil opcional `sinfallas/base-ops-11x` (`--profile ops-tools`) ejecutando `tofu test` (`mock_provider`) y Conftest OPA Rego v1.
-- `make qa-lab` — Laboratorio offline trimodal (`Virgin`/`Nominal`/`Degraded` + `Proxmox`/`Zot`/Blast-Radius/`Squawk`/`Gitleaks`/`OPS-GL-*`/Drift/DR) + dogfooding `qa-11x-hub` sobre red Docker `--internal` (`0` mutaciones vivas).
-- `make qa-spec` — `verify_roadmap_consistency.py` y `verify_spec_conformance.py` sobre `v010` (`REQ-001`..`REQ-024`, 3 `RETIRED`) y `v020` (`REQ-025`..`REQ-046`).
+- `make qa-lab` — Laboratorio offline trimodal (`Virgin`/`Nominal`/`Degraded` + `Proxmox`/`Zot`/Blast-Radius/`Squawk`/`Gitleaks`/`OPS-GL-*`/Drift/DR + `Greenmask`/`observability-lite`/`OPS-PII-*`/`OPS-OBS-*`) + dogfooding `qa-11x-hub` sobre red Docker `--internal` (`0` mutaciones vivas).
+- `make qa-spec` — `verify_roadmap_consistency.py` y `verify_spec_conformance.py` sobre `v010` (`REQ-001`..`REQ-024`, 3 `RETIRED`), `v020` (`REQ-025`..`REQ-046`) y `v030` (`REQ-047`..`REQ-058`).
 - `make qa-ci` / `make qa-all` / `make certify` — Paridad completa de CI y compuerta de certificación QA-11X.

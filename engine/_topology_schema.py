@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-"""REQ-001, REQ-025: Strict client-topology.schema.json validator helpers."""
+"""REQ-001, REQ-025, REQ-047: Strict client-topology.schema.json validator helpers."""
 
 from __future__ import annotations
 
 import re
 from typing import Any
+
+from engine._topology_m3 import validate_anonymization, validate_observability
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 _SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9.:-]+$")
@@ -26,6 +28,8 @@ _ROOT_KEYS = frozenset(
         "artifact_delivery",
         "proxy",
         "backup",
+        "observability",
+        "anonymization",
         "nodes",
     }
 )
@@ -47,6 +51,7 @@ _NODE_ROLES = frozenset(
         "mysql",
         "gitlab_registry",
         "zot",
+        "observability",
     }
 )
 
@@ -356,8 +361,25 @@ def _validate_single_node(raw_node: Any, idx: int, require_spec: bool = False) -
     _validate_node_spec(node.get("spec"), idx, require_spec=require_spec)
 
 
+def _validate_optional_m3(data: dict[str, Any]) -> None:
+    if "observability" in data:
+        validate_observability(
+            data["observability"],
+            _ensure_dict,
+            _reject_unknown_keys,
+            TopologyValidationError,
+        )
+    if "anonymization" in data:
+        validate_anonymization(
+            data["anonymization"],
+            _ensure_dict,
+            _reject_unknown_keys,
+            TopologyValidationError,
+        )
+
+
 def validate_topology_dict(parsed: Any) -> dict[str, Any]:
-    """Validate parsed client topology structure strictly against v1.0 schema (v0.2.0)."""
+    """Validate parsed client topology structure strictly against v1.0 schema (v0.3.0 additive)."""
     data = _ensure_dict(parsed, "topology")
     scan_dict_cleartext_secrets(data)
     _reject_unknown_keys(data, _ROOT_KEYS, "topology")
@@ -365,6 +387,7 @@ def validate_topology_dict(parsed: Any) -> dict[str, Any]:
     _validate_artifact_delivery(data)
     _validate_proxy(data)
     _validate_backup(data)
+    _validate_optional_m3(data)
     nodes = data.get("nodes")
     if not isinstance(nodes, list) or not nodes:
         raise TopologyValidationError("nodes must be a non-empty list")

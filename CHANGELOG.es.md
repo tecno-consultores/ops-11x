@@ -11,6 +11,16 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+### Añadido
+- Especificación EARS de Milestone 3 (`v0.3.0`) redactada y certificada (`docs/specs/features/v030-greenmask-and-observability-lite.spec.md`, `REQ-047`..`REQ-058`, `12/12 PASS`).
+- Extensión estrictamente aditiva y retrocompatible de `schemas/client-topology.schema.json` (`"1.0"`), `engine/_topology_m3.py`, `engine/_topology_schema.py` y `engine/inspect_topology.py` con bloques opcionales `observability` (presupuesto `<= 1024 MiB`), `anonymization` (`engine: "greenmask"`, `sops_seed_encrypted: true`, prohibiendo destino `"production"`) y rol de nodo `"observability"`.
+- Rol Ansible/Semaphore `blueprints/ansible-semaphore/roles/pg_anonymize/` con `Greenmask` (`Prod -> Staging` sin PII, Apache-2.0, cero extensiones PostgreSQL en servidor), enmascaramiento determinista HMAC, subconjuntos referenciales (`subset_conds`), semilla SOPS+age en tiempo de ejecución (`no_log: true`), guardia de solo lectura en producción (`PGOPTIONS="-c default_transaction_read_only=on"`), rechazo fail-closed de hosts idénticos, `umask 077` y verificación anti-fuga de PII previa al restore.
+- Stack endurecido `blueprints/observability-lite/` (`928 MiB <= 1024 MiB` suma total `mem_limit`: `VictoriaMetrics` `128m`, `VictoriaLogs` `128m`, `GlitchTip` `384m` sobre PostgreSQL sin Redis, `CrowdSec` `192m` montando estrictamente logs `:ro` con `0` `/var/run/docker.sock` y `Beszel Hub` `96m`) más roles Ansible Día-2 `crowdsec_traefik` y `beszel_agent` conectados en `site.yml` (`0` hallazgos Trivy HIGH/CRITICAL).
+- Auditores en Python 3.15 stdlib puro `engine/_pii_guard.py` (`OPS-PII-001` bloqueo de semillas/DSN en texto plano en Greenmask, `OPS-PII-002` detección de correos reales/SSN/tarjetas Luhn en SQL de staging con `0` PII cruda expuesta bajo `SEC-06`) y `engine/_obs_rules.py` (`OPS-OBS-001` prohibición de `docker.sock`/`source: docker` en CrowdSec, `OPS-OBS-002` tope `<= 1024 MiB` en observabilidad, `OPS-OBS-003` cero exposición `0.0.0.0`/comodín en puertos `8428`/`9428`/`8000`/`8080`/`8090`), integrados en `engine/audit_hardening.py` (`SARIF 2.1.0`, `CC <= 5`, `MI >= A`, `mypy --strict`, cobertura de ramas `>= 95%`).
+- Preservación del techo exacto de `8/8` herramientas solo lectura en `@sinfallas/mcp-ops-11x` (`0` herramientas nuevas) verificado sobre SDK `InMemoryTransport`, ampliación del laboratorio offline `tests/lab/` + `scripts/run-ops-lab.sh` y actualización de FINOS CALM (`architecture/ops-11x.calm.json`: `14` nodos, `14` relaciones, `5` controles), `skills/ops-11x-architect/SKILL.md`, `Makefile` (`qa-spec` sobre `v010`–`v030`) y documentación bilingüe EN/ES.
+
 ## [0.2.0] - 2026-12-16
 
 ### Añadido

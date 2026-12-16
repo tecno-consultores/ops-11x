@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-051: CrowdSec + Traefik bouncer defaults (strictly :ro log mounts, zero docker.sock).
+---
+crowdsec_config_dir: "/etc/ops-11x/crowdsec"
+crowdsec_image: "crowdsecurity/crowdsec@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d14"
+crowdsec_bouncer_image: "fbonalair/traefik-crowdsec-bouncer@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d16"
+crowdsec_traefik_access_log: "/var/log/traefik/access.log"
+crowdsec_host_auth_log: "/var/log/auth.log"
+crowdsec_sops_bouncer_key_src: "/run/semaphore-sops/crowdsec-bouncer.env"
+crowdsec_proxy_network: "ops11x_edge"

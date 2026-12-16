@@ -1,0 +1,216 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+"""REQ-018, REQ-043: External SARIF, Trivy, Gitleaks, Conftest & ansible-lint adapters (SEC-06)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from engine._gitlab_rules import convert_gitleaks_entry, is_gitleaks_entry
+from engine._sarif_rules import HardeningFinding, normalize_severity, redact_sec06_text
+
+Sanitizer = Callable[[str], str]
+
+
+def _dict_or_empty(val: Any) -> dict[str, Any]:
+    return val if isinstance(val, dict) else {}
+
+
+def _positive_line(raw_line: Any) -> int:
+    return int(raw_line) if isinstance(raw_line, int) and raw_line >= 1 else 1
+
+
+def _level_to_severity(level: str) -> str:
+    mapping = {"error": "HIGH", "warning": "MEDIUM", "note": "LOW", "none": "LOW"}
+    return mapping.get(level.lower(), "MEDIUM")
+
+
+def _is_effectively_suppressed(raw_result: dict[str, Any]) -> bool:
+    suppressions = raw_result.get("suppressions")
+    if not isinstance(suppressions, list):
+        return False
+    for sup in suppressions:
+        if isinstance(sup, dict) and sup.get("status") in ("accepted", "underReview"):
+            return True
+    return False
+
+
+def _iter_active_results(run: Any) -> list[dict[str, Any]]:
+    if not isinstance(run, dict):
+        return []
+    out: list[dict[str, Any]] = []
+    for res in run.get("results", []):
+        if isinstance(res, dict) and not _is_effectively_suppressed(res):
+            out.append(res)
+    return out
+
+
+def _parse_physical_location(
+    phys: dict[str, Any], sanitize_uri: Sanitizer
+) -> tuple[str, int]:
+    art = _dict_or_empty(phys.get("artifactLocation"))
+    reg = _dict_or_empty(phys.get("region"))
+    uri = sanitize_uri(str(art.get("uri") or "external"))
+    return uri, _positive_line(reg.get("startLine", 1))
+
+
+def _extract_location(res: dict[str, Any], sanitize_uri: Sanitizer) -> tuple[str, int]:
+    locs = res.get("locations")
+    first = locs[0] if isinstance(locs, list) and locs else None
+    phys = first.get("physicalLocation") if isinstance(first, dict) else None
+    if isinstance(phys, dict):
+        return _parse_physical_location(phys, sanitize_uri)
+    return "external", 1
+
+
+def _convert_external_result(
+    res: dict[str, Any], sanitize_uri: Sanitizer
+) -> HardeningFinding:
+    rule_id = str(res.get("ruleId") or "OPS-EXT-001")
+    props = _dict_or_empty(res.get("properties"))
+    fallback_sev = _level_to_severity(str(res.get("level", "warning")))
+    sev = normalize_severity(str(props.get("severity") or fallback_sev))
+    uri, line = _extract_location(res, sanitize_uri)
+    msg_obj = _dict_or_empty(res.get("message"))
+    msg = redact_sec06_text(str(msg_obj.get("text") or f"External finding {rule_id}"))
+    return HardeningFinding(
+        rule_id=rule_id, severity=sev, uri=uri, start_line=line, message=msg
+    )
+
+
+def _extract_external_sarif(
+    payload: dict[str, Any], sanitize_uri: Sanitizer
+) -> list[HardeningFinding]:
+    findings: list[HardeningFinding] = []
+    for run in payload.get("runs", []):
+        findings.extend(
+            _convert_external_result(res, sanitize_uri)
+            for res in _iter_active_results(run)
+        )
+    return findings
+
+
+def _is_trivy_fail(mis: Any) -> bool:
+    return isinstance(mis, dict) and mis.get("Status", "FAIL") == "FAIL"
+
+
+def _convert_trivy_misconfig(uri: str, mis: dict[str, Any]) -> HardeningFinding:
+    cause = _dict_or_empty(mis.get("CauseMetadata"))
+    line = _positive_line(cause.get("StartLine", 1))
+    rule_id = str(mis.get("ID") or "TRIVY-IAC")
+    sev = normalize_severity(str(mis.get("Severity") or "HIGH"))
+    msg = redact_sec06_text(str(mis.get("Message") or mis.get("Title") or rule_id))
+    return HardeningFinding(
+        rule_id=rule_id, severity=sev, uri=uri, start_line=line, message=msg
+    )
+
+
+def _iter_trivy_misconfigs(
+    result: Any, sanitize_uri: Sanitizer
+) -> list[HardeningFinding]:
+    if not isinstance(result, dict):
+        return []
+    uri = sanitize_uri(str(result.get("Target") or "trivy"))
+    return [
+        _convert_trivy_misconfig(uri, mis)
+        for mis in result.get("Misconfigurations", [])
+        if _is_trivy_fail(mis)
+    ]
+
+
+def _extract_trivy_findings(
+    payload: dict[str, Any], sanitize_uri: Sanitizer
+) -> list[HardeningFinding]:
+    findings: list[HardeningFinding] = []
+    for result in payload.get("Results", []):
+        findings.extend(_iter_trivy_misconfigs(result, sanitize_uri))
+    return findings
+
+
+def _is_conftest_entry(item: dict[str, Any]) -> bool:
+    return "failures" in item or "warnings" in item
+
+
+def _extract_conftest_entry(
+    entry: dict[str, Any], sanitize_uri: Sanitizer
+) -> list[HardeningFinding]:
+    uri = sanitize_uri(str(entry.get("filename") or "conftest"))
+    out: list[HardeningFinding] = []
+    for key, sev in (("failures", "HIGH"), ("warnings", "MEDIUM")):
+        for msg_obj in entry.get(key, []):
+            text = str(msg_obj.get("msg") if isinstance(msg_obj, dict) else msg_obj)
+            out.append(
+                HardeningFinding("OPA-CONFTEST", sev, uri, 1, redact_sec06_text(text))
+            )
+    return out
+
+
+def _convert_ansible_lint_entry(
+    entry: dict[str, Any], sanitize_uri: Sanitizer
+) -> HardeningFinding:
+    loc = _dict_or_empty(entry.get("location"))
+    lines = _dict_or_empty(loc.get("lines"))
+    uri = sanitize_uri(str(loc.get("path") or "ansible"))
+    rule_id = str(entry.get("check_name") or "ANSIBLE-LINT")
+    sev = normalize_severity(str(entry.get("severity") or "MEDIUM"))
+    msg = redact_sec06_text(str(entry.get("description") or rule_id))
+    return HardeningFinding(
+        rule_id, sev, uri, _positive_line(lines.get("begin", 1)), msg
+    )
+
+
+def _extract_list_entry(item: Any, sanitize_uri: Sanitizer) -> list[HardeningFinding]:
+    if not isinstance(item, dict):
+        return []
+    if is_gitleaks_entry(item):
+        return [convert_gitleaks_entry(item, sanitize_uri)]
+    if _is_conftest_entry(item):
+        return _extract_conftest_entry(item, sanitize_uri)
+    return (
+        [_convert_ansible_lint_entry(item, sanitize_uri)]
+        if "check_name" in item
+        else []
+    )
+
+
+def _extract_list_findings(
+    items: list[Any], sanitize_uri: Sanitizer
+) -> list[HardeningFinding]:
+    findings: list[HardeningFinding] = []
+    for item in items:
+        findings.extend(_extract_list_entry(item, sanitize_uri))
+    return findings
+
+
+def _extract_dict_payload(
+    payload: dict[str, Any], sanitize_uri: Sanitizer
+) -> list[HardeningFinding]:
+    if "runs" in payload:
+        return _extract_external_sarif(payload, sanitize_uri)
+    if "Results" in payload:
+        return _extract_trivy_findings(payload, sanitize_uri)
+    return []
+
+
+def _extract_any_payload(
+    payload: Any, sanitize_uri: Sanitizer
+) -> list[HardeningFinding]:
+    if isinstance(payload, list):
+        return _extract_list_findings(payload, sanitize_uri)
+    if isinstance(payload, dict):
+        return _extract_dict_payload(payload, sanitize_uri)
+    return []
+
+
+def load_external_findings(
+    external_sarif_paths: list[Path] | None, sanitize_uri: Sanitizer
+) -> list[HardeningFinding]:
+    """Load and normalize external SARIF, Trivy, Gitleaks, Conftest, or ansible-lint outputs."""
+    findings: list[HardeningFinding] = []
+    for ext_path in external_sarif_paths or []:
+        payload = json.loads(ext_path.read_text(encoding="utf-8"))
+        findings.extend(_extract_any_payload(payload, sanitize_uri))
+    return findings

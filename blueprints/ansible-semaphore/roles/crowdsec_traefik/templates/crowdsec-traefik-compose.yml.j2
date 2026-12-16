@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-051: CrowdSec + Traefik bouncer stack (strictly :ro log mounts, zero Docker socket).
+services:
+  crowdsec:
+    image: "{{ crowdsec_image }}"
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 192m
+    pids_limit: 128
+    restart: unless-stopped
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    volumes:
+      - "{{ crowdsec_config_dir }}/crowdsec-acquis.yaml:/etc/crowdsec/acquis.yaml:ro"
+      - "{{ crowdsec_traefik_access_log }}:/var/log/traefik/access.log:ro"
+      - "{{ crowdsec_host_auth_log }}:/var/log/auth.log:ro"
+      - "crowdsec_data:/var/lib/crowdsec/data:rw"
+      - "crowdsec_cfg:/etc/crowdsec:rw"
+    networks:
+      - crowdsec_internal
+
+  crowdsec-traefik-bouncer:
+    image: "{{ crowdsec_bouncer_image }}"
+    user: "65532:65532"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 48m
+    pids_limit: 64
+    restart: unless-stopped
+    env_file:
+      - "{{ crowdsec_config_dir }}/bouncer.env"
+    environment:
+      CROWDSEC_AGENT_HOST: "crowdsec:8080"
+      GIN_MODE: "release"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    networks:
+      - crowdsec_internal
+      - "{{ crowdsec_proxy_network }}"
+
+networks:
+  crowdsec_internal:
+    driver: bridge
+    internal: true
+  "{{ crowdsec_proxy_network }}":
+    external: true
+
+volumes:
+  crowdsec_data:
+  crowdsec_cfg:

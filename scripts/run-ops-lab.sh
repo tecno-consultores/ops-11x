@@ -117,11 +117,24 @@ with tempfile.TemporaryDirectory(prefix="ops11x-degraded-") as tmp:
         "OPS-GL-002",
         "OPS-GL-003",
         "OPS-GL-004",
+        "OPS-PII-001",
+        "OPS-PII-002",
+        "OPS-OBS-001",
+        "OPS-OBS-002",
+        "OPS-OBS-003",
         "GITLEAKS-generic-api-key",
     }
     assert expected.issubset(rule_ids), f"Missing rules: {expected - rule_ids}"
-    assert "fake-lab-degraded-secret-0001" not in json.dumps(d_sarif)
-    assert "REDACTED" not in json.dumps(d_sarif) or "REDACTED_SEC06" in json.dumps(d_sarif)
+    d_sarif_json = json.dumps(d_sarif)
+    for forbidden_leak in (
+        "fake-lab-degraded-secret-0001",
+        "insecure-cleartext-seed",
+        "leaked.user@corp-test.io",
+        "123-45-6789",
+        "4532-0151-1283-0366",
+    ):
+        assert forbidden_leak not in d_sarif_json, f"SEC-06 leak detected: {forbidden_leak}"
+    assert "REDACTED" not in d_sarif_json or "REDACTED_SEC06" in d_sarif_json
     d_gate = evaluate_deploy_gate(
         DeployGateRequest(
             topology_path=deg / "client-topology.yaml",
@@ -191,7 +204,16 @@ with tempfile.TemporaryDirectory(prefix="ops11x-bootstrap-") as boot_tmp:
     )
     assert boot_plan["dry_run"] is True and not (Path(boot_tmp) / "client-topology.yaml").exists()
 
-print("✅ Trimodal offline lab (Virgin/Nominal/Degraded + Proxmox/Zot/Blast/Drift/DR) + qa-11x-hub dogfooding PASSED (0 live mutations)")
+# 6. Milestone 3 (v0.3.0): Greenmask + observability-lite (< 1 GB RAM, 0 docker.sock, 0 PII) (REQ-057)
+obs_dir = LAB / "nominal-observability-greenmask"
+obs_info = inspect_workspace_topology(obs_dir)
+assert obs_info["observability"]["ram_budget_mb"] == 928
+assert obs_info["anonymization"]["engine"] == "greenmask"
+assert obs_info["anonymization"]["target_environment"] == "staging"
+obs_sarif = audit_workspace(obs_dir)
+assert obs_sarif["runs"][0]["results"] == [], f"Unexpected M3 findings: {obs_sarif['runs'][0]['results']}"
+
+print("✅ Trimodal offline lab (Virgin/Nominal/Degraded + M2 Proxmox/Zot/DR/Drift + M3 Greenmask/Obs-Lite) + qa-11x-hub dogfooding PASSED (0 live mutations)")
 PY
 }
 

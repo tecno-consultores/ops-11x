@@ -96,7 +96,7 @@ function getTextPayload(res: Record<string, unknown>): string {
 describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
   it("REQ-038: exposes exactly 8 strictly RO/plan/gate tools via real InMemoryTransport", async () => {
     const server = createOpsMcpServer();
-    const client = new Client({ name: "ops11x-test-client", version: "0.2.0" });
+    const client = new Client({ name: "ops11x-test-client", version: "0.3.0" });
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
 
@@ -493,5 +493,131 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
     });
     assert.equal(rcStdio, 0);
     assert.equal(stdioStarted, true);
+  });
+
+  it("REQ-056: preserves exact 8/8 MCP ceiling while surfacing M3 observability/anonymization and OPS-PII/OPS-OBS SARIF", async () => {
+    const server = createOpsMcpServer();
+    const client = new Client({ name: "ops11x-m3-client", version: "0.3.0" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-m3-mcp-"));
+    try {
+      const listed = await client.listTools();
+      assert.equal(listed.tools.length, 8);
+      assert.equal(listed.tools.length, MAX_ALLOWED_MCP_TOOLS);
+
+      fs.writeFileSync(
+        path.join(ws, "client-topology.json"),
+        JSON.stringify({
+          schema_version: "1.0",
+          client: "acme-m3",
+          environment: "staging",
+          provider: "proxmox",
+          deploy_trigger: { mode: "semaphore_api", require_manual_gate: true },
+          artifact_delivery: {
+            profile: "zot",
+            registry_host: "registry.internal",
+            require_qa11x_verdict: false,
+          },
+          proxy: { engine: "traefik", tls_mode: "corporate_ca", oshp_headers: true },
+          backup: {
+            engine: "restic",
+            target: "sftp://backup.internal/acme",
+            verify_restore_cron: "0 4 * * 0",
+            logical_dump: "pg_dump",
+          },
+          observability: {
+            enabled: true,
+            metrics: "victoriametrics",
+            logs: "victorialogs",
+            errors: "glitchtip",
+            ips: "crowdsec",
+            hosts: "beszel",
+            ram_budget_mb: 928,
+          },
+          anonymization: {
+            engine: "greenmask",
+            sops_seed_encrypted: true,
+            subset_enabled: true,
+            target_environment: "staging",
+          },
+          nodes: [
+            {
+              name: "obs-01",
+              address: "10.20.0.10",
+              roles: ["observability"],
+              spec: { cpu: 2, ram_mb: 1024, disk_gb: 20 },
+            },
+            {
+              name: "app-01",
+              address: "10.20.0.20",
+              roles: ["target_host"],
+              spec: { cpu: 2, ram_mb: 2048, disk_gb: 40 },
+            },
+          ],
+        }),
+      );
+      const inspectRes = await client.callTool({
+        name: "inspect_infra_topology",
+        arguments: { workspace_path: ws, topology_path: "client-topology.json" },
+      });
+      const inspectData = JSON.parse(getTextPayload(inspectRes));
+      assert.equal(inspectData.observability.ram_budget_mb, 928);
+      assert.equal(inspectData.anonymization.engine, "greenmask");
+
+      fs.writeFileSync(
+        path.join(ws, "greenmask.yaml"),
+        'dump:\n  transformation:\n    - params:\n        salt: "raw-cleartext-seed"\n',
+      );
+      fs.writeFileSync(
+        path.join(ws, "staging-seed.sql"),
+        "INSERT INTO users VALUES ('jane@real-domain.org', '123-45-6789');\n",
+      );
+      fs.writeFileSync(
+        path.join(ws, "docker-compose.obs.yml"),
+        [
+          "services:",
+          "  victoriametrics:",
+          `    image: "victoriametrics/victoria-metrics@${DIGEST_NEW}"`,
+          "    read_only: true",
+          '    cap_drop: ["ALL"]',
+          "    mem_limit: 1536m",
+          '    ports: ["0.0.0.0:8428:8428"]',
+          "  crowdsec:",
+          `    image: "crowdsecurity/crowdsec@${DIGEST_OLD}"`,
+          "    read_only: true",
+          '    cap_drop: ["ALL"]',
+          "    mem_limit: 128m",
+          '    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]',
+        ].join("\n") + "\n",
+      );
+
+      const auditRes = await client.callTool({
+        name: "audit_infra_hardening",
+        arguments: { workspace_path: ws },
+      });
+      const sarifText = getTextPayload(auditRes);
+      const sarif = JSON.parse(sarifText);
+      const ruleIds = new Set(
+        sarif.runs[0].results.map((r: { ruleId: string }) => r.ruleId),
+      );
+      for (const expected of [
+        "OPS-PII-001",
+        "OPS-PII-002",
+        "OPS-OBS-001",
+        "OPS-OBS-002",
+        "OPS-OBS-003",
+      ]) {
+        assert.ok(ruleIds.has(expected), `Missing ${expected}`);
+      }
+      assert.equal(sarifText.includes("jane@real-domain.org"), false);
+      assert.equal(sarifText.includes("123-45-6789"), false);
+      assert.equal(sarifText.includes("raw-cleartext-seed"), false);
+    } finally {
+      await client.close();
+      await server.close();
+      fs.rmSync(ws, { recursive: true, force: true });
+    }
   });
 });

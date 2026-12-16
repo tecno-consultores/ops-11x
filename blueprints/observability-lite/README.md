@@ -1,0 +1,35 @@
+# `observability-lite/` — Hardened Day-2 Stack (`< 1 GB RAM`, Zero `docker.sock`)
+
+`blueprints/observability-lite/` delivers full metrics, logs, Sentry-compatible error tracking, collaborative IPS, and lightweight host telemetry inside a single **Proxmox LXC / small VPS under `1 GB RAM`** (`928 MiB` total declared `mem_limit <= 1024 MiB`), built 100% on MIT / Apache-2.0 open-source components.
+
+## Memory Budget (`928 MiB <= 1024 MiB`)
+
+| Service | License | `mem_limit` | Role & Hardening |
+| :--- | :---: | :---: | :--- |
+| `victoriametrics` | Apache-2.0 | `128m` | Prometheus-compatible TSDB scraping `/metrics` over `obs_internal` (`127.0.0.1:8428`) |
+| `victorialogs` | Apache-2.0 | `128m` | Structured JSON/syslog ingestion (`127.0.0.1:9428`) |
+| `glitchtip` | MIT | `384m` | Sentry-SDK-compatible error tracking backed by PostgreSQL (`CACHE_URL=locmem://`, **zero Redis**) |
+| `crowdsec` | MIT | `192m` | Collaborative IPS reading strictly `:ro` logs (`crowdsec-acquis.yaml`, **zero `/var/run/docker.sock`**) |
+| `beszel-hub` | MIT | `96m` | Lightweight host telemetry hub over dedicated SSH keys (`127.0.0.1:8090`) |
+| **Total** | **MIT / Apache-2.0** | **`928 MiB`** | **Strictly below `1024 MiB` (`OPS-OBS-002` enforced)** |
+
+## Application Instrumentation
+
+### 1. Error Tracking (`GlitchTip` via standard Sentry SDKs)
+
+Point any application (`Python`, `Node.js`, `Go`, `Angular`, `Flutter`) at your reverse-proxied GlitchTip endpoint using standard `SENTRY_DSN`:
+
+```bash
+export SENTRY_DSN="https://<public-key>@errors.<client-domain>/1"
+```
+
+Inject `GLITCHTIP_DATABASE_URL` and `GLITCHTIP_SECRET_KEY` at runtime from Semaphore Vault / SOPS+age — never commit cleartext secrets to Git (`OPS-ZERO-CLEARTEXT-SECRETS-01`).
+
+### 2. Metrics Scraping (`VictoriaMetrics` `/metrics`)
+
+1. Copy `prometheus-scrape.yml.template` to `prometheus-scrape.yml` on the observability host and set internal `obs_internal` targets (`traefik.obs_internal:8082` and your application `/metrics` endpoints).
+2. Keep all observability UI/API ports bound strictly to `127.0.0.1` (reverse-proxied behind Traefik/Nginx with TLS + OSHP headers or accessed via WireGuard/SSH tunnel). Direct `0.0.0.0` binding fails `OPS-OBS-003`.
+
+### 3. CrowdSec Read-Only Log Acquisition (`OPS-RULE-ZERO`)
+
+`crowdsec` mounts **only** `/var/log/traefik/access.log:ro` and `/var/log/auth.log:ro`. Mounting `/var/run/docker.sock` (even `:ro`) or configuring `source: docker` in `crowdsec-acquis.yaml` is explicitly forbidden and blocked by `OPS-OBS-001`.

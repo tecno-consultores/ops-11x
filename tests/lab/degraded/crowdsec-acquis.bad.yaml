@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT
+# REQ-057: Degraded CrowdSec acquisition declaring forbidden source: docker.
+source: docker
+container_name:
+  - traefik
+labels:
+  type: traefik

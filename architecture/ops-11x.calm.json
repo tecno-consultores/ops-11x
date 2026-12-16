@@ -74,6 +74,18 @@
       "node-type": "service",
       "name": "Host-Orchestrated Disposable PG17 DR Verifier",
       "description": "Serialized non-root host drill (scripts/run-dr-restore-drill.sh) verifying pg_dump restore SHA-256 parity over Docker --internal network with zero docker.sock inside containers."
+    },
+    {
+      "unique-id": "observability-lite-stack",
+      "node-type": "service",
+      "name": "Hardened observability-lite Stack (< 1 GB RAM)",
+      "description": "Sub-1GB Proxmox LXC telemetry stack (928 MiB declared mem_limit: VictoriaMetrics, VictoriaLogs, PostgreSQL-backed GlitchTip without Redis, CrowdSec strictly :ro logs with zero docker.sock, and Beszel Hub/Agent over dedicated SSH keys)."
+    },
+    {
+      "unique-id": "greenmask-anonymizer",
+      "node-type": "service",
+      "name": "Greenmask Prod -> Staging PII Anonymizer",
+      "description": "Manual Semaphore workflow running Apache-2.0 Greenmask read-only against production with SOPS+age hash seed, zero PostgreSQL server extensions, referential subsetting, and pre-restore OPS-PII-002 leak verification."
     }
   ],
   "relationships": [
@@ -244,6 +256,34 @@
           }
         }
       }
+    },
+    {
+      "unique-id": "rel-target-emits-to-observability",
+      "description": "Target hosts emit internal /metrics, Sentry-SDK errors, :ro access/auth logs, and SSH-authenticated Beszel telemetry to observability-lite-stack without 0.0.0.0 exposure or docker.sock mounts.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "target-host-proxy"
+          },
+          "destination": {
+            "node": "observability-lite-stack"
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-greenmask-anonymizes-datastore",
+      "description": "Manual Semaphore job runs Greenmask read-only against target-host-datastore using SOPS+age seed to produce PII-free staging datasets verified by OPS-PII-002.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "greenmask-anonymizer"
+          },
+          "destination": {
+            "node": "target-host-datastore"
+          }
+        }
+      }
     }
   ],
   "controls": {
@@ -263,12 +303,14 @@
       "nodes": [
         "isolated-runner-node",
         "ops-11x-mcp-engine",
-        "dr-ephemeral-verifier"
+        "dr-ephemeral-verifier",
+        "observability-lite-stack"
       ],
       "relationships": [
         "rel-app-to-runner",
         "rel-engine-audits-ops-repos",
-        "rel-dr-verifier-validates-backup"
+        "rel-dr-verifier-validates-backup",
+        "rel-target-emits-to-observability"
       ]
     },
     "ops-deploy-gate-01": {
@@ -286,11 +328,13 @@
       ],
       "nodes": [
         "ops-11x-mcp-engine",
-        "deploy-gate-control"
+        "deploy-gate-control",
+        "greenmask-anonymizer"
       ],
       "relationships": [
         "rel-runner-to-deploy-gate",
-        "rel-gate-deploys-target-app"
+        "rel-gate-deploys-target-app",
+        "rel-greenmask-anonymizes-datastore"
       ]
     },
     "ops-backup-before-mutate-01": {
@@ -338,12 +382,14 @@
         "gitlab-app-repo",
         "gitlab-ops-control-repos",
         "ops-11x-mcp-engine",
-        "deploy-gate-control"
+        "deploy-gate-control",
+        "greenmask-anonymizer"
       ],
       "relationships": [
         "rel-app-includes-templates",
         "rel-ops-repo-to-semaphore",
-        "rel-engine-audits-ops-repos"
+        "rel-engine-audits-ops-repos",
+        "rel-greenmask-anonymizes-datastore"
       ]
     },
     "ops-zero-exposure-01": {
@@ -363,12 +409,14 @@
         "target-host-proxy",
         "target-host-app",
         "target-host-datastore",
-        "zot-oci-registry"
+        "zot-oci-registry",
+        "observability-lite-stack"
       ],
       "relationships": [
         "rel-proxy-routes-to-app",
         "rel-app-to-isolated-datastore",
-        "rel-runner-pushes-zot-registry"
+        "rel-runner-pushes-zot-registry",
+        "rel-target-emits-to-observability"
       ]
     }
   }

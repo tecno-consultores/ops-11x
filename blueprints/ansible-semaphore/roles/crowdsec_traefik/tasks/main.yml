@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-051: Provision CrowdSec + Traefik bouncer reading strictly :ro host logs (OPS-RULE-ZERO).
+---
+- name: Create CrowdSec configuration directory
+  ansible.builtin.file:
+    path: "{{ crowdsec_config_dir }}"
+    state: directory
+    owner: "1000"
+    group: "1000"
+    mode: "0750"
+
+- name: Install SOPS-decrypted CrowdSec Traefik bouncer API key (zero cleartext in Git)
+  ansible.builtin.copy:
+    src: "{{ crowdsec_sops_bouncer_key_src }}"
+    dest: "{{ crowdsec_config_dir }}/bouncer.env"
+    owner: "1000"
+    group: "1000"
+    mode: "0400"
+    remote_src: true
+  no_log: true
+
+- name: Deploy read-only CrowdSec log acquisition config (zero source docker)
+  ansible.builtin.copy:
+    dest: "{{ crowdsec_config_dir }}/crowdsec-acquis.yaml"
+    owner: "1000"
+    group: "1000"
+    mode: "0440"
+    content: |
+      filenames:
+        - {{ crowdsec_traefik_access_log }}
+      labels:
+        type: traefik
+      ---
+      filenames:
+        - {{ crowdsec_host_auth_log }}
+      labels:
+        type: syslog
+
+- name: Render hardened CrowdSec + Traefik bouncer Compose stack
+  ansible.builtin.template:
+    src: crowdsec-traefik-compose.yml.j2
+    dest: "{{ crowdsec_config_dir }}/docker-compose.crowdsec.yml"
+    owner: root
+    group: root
+    mode: "0640"

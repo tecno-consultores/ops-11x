@@ -1,19 +1,28 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-"""REQ-018, REQ-043: Offline infrastructure hardening audit emitting SEC-06 redacted SARIF 2.1.0."""
+"""REQ-018, REQ-043, REQ-054, REQ-055: Offline infrastructure hardening audit emitting SEC-06 redacted SARIF 2.1.0."""
 
 from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from engine._gitlab_rules import (
-    audit_gitlab_ci,
-    convert_gitleaks_entry,
-    is_gitlab_ci_file,
-    is_gitleaks_entry,
+from engine._external_scanners import load_external_findings
+from engine._gitlab_rules import audit_gitlab_ci, is_gitlab_ci_file
+from engine._obs_rules import (
+    audit_crowdsec_acquis,
+    audit_observability_compose,
+    is_crowdsec_acquis_file,
+    is_obs_compose_path,
+)
+from engine._pii_guard import (
+    audit_greenmask_config,
+    audit_staging_sql,
+    is_greenmask_file,
+    is_staging_sql_file,
 )
 from engine._sarif_rules import (
     SEVERITY_TO_LEVEL,
@@ -27,7 +36,7 @@ from engine._sarif_rules import (
 )
 from engine._yaml_lite import YamlParseError, parse_structured_text
 
-_SCANNABLE_EXTS = frozenset({".yml", ".yaml", ".toml", ".conf", ".json", ".j2"})
+_SCANNABLE_EXTS = frozenset({".yml", ".yaml", ".toml", ".conf", ".json", ".j2", ".sql"})
 _SKIP_DIRS = frozenset(
     {".git", "node_modules", "__pycache__", ".venv", ".agents", "dist"}
 )
@@ -45,6 +54,11 @@ _RULE_CATALOG: dict[str, str] = {
     "OPS-GL-002": "GitLab CI include must pin immutable ref/SHA in protected ops-11x-templates",
     "OPS-GL-003": "GitLab CI deploy tokens require protected-branch rules guard",
     "OPS-GL-004": "GitLab CI production deploy jobs require when: manual (OPS-DEPLOY-GATE-01)",
+    "OPS-PII-001": "Greenmask config must not embed cleartext seeds/salts or raw DSN passwords",
+    "OPS-PII-002": "Staging SQL fixtures must not contain unmasked PII (SEC-06 redacted)",
+    "OPS-OBS-001": "CrowdSec must never mount /var/run/docker.sock or declare source: docker",
+    "OPS-OBS-002": "Observability-lite Compose services require mem_limit summing <= 1024 MiB",
+    "OPS-OBS-003": "Observability ports (8428/9428/8000/8080/8090) must never bind 0.0.0.0",
 }
 
 
@@ -121,20 +135,6 @@ def _check_compose_service(
     return findings
 
 
-def _is_effectively_suppressed(raw_result: dict[str, Any]) -> bool:
-    suppressions = raw_result.get("suppressions")
-    if not isinstance(suppressions, list):
-        return False
-    for sup in suppressions:
-        if isinstance(sup, dict) and sup.get("status") in ("accepted", "underReview"):
-            return True
-    return False
-
-
-def _dict_or_empty(val: Any) -> dict[str, Any]:
-    return val if isinstance(val, dict) else {}
-
-
 def _sanitize_uri(uri: str) -> str:
     clean = uri.replace("\\", "/").lstrip("/")
     raw_parts = clean.split("/")
@@ -142,63 +142,6 @@ def _sanitize_uri(uri: str) -> str:
         raise ValueError(f"Path traversal forbidden in SARIF URI: {uri}")
     parts = [p for p in raw_parts if p not in ("", ".")]
     return "/".join(parts) or "unknown"
-
-
-def _iter_active_results(run: Any) -> list[dict[str, Any]]:
-    if not isinstance(run, dict):
-        return []
-    out: list[dict[str, Any]] = []
-    for res in run.get("results", []):
-        if isinstance(res, dict) and not _is_effectively_suppressed(res):
-            out.append(res)
-    return out
-
-
-def _extract_external_sarif_findings(payload: dict[str, Any]) -> list[HardeningFinding]:
-    findings: list[HardeningFinding] = []
-    for run in payload.get("runs", []):
-        findings.extend(
-            _convert_external_result(res) for res in _iter_active_results(run)
-        )
-    return findings
-
-
-def _convert_external_result(res: dict[str, Any]) -> HardeningFinding:
-    rule_id = str(res.get("ruleId") or "OPS-EXT-001")
-    props = _dict_or_empty(res.get("properties"))
-    fallback_sev = _level_to_severity(str(res.get("level", "warning")))
-    sev = normalize_severity(str(props.get("severity") or fallback_sev))
-    uri, line = _extract_location(res)
-    msg_obj = _dict_or_empty(res.get("message"))
-    msg = redact_sec06_text(str(msg_obj.get("text") or f"External finding {rule_id}"))
-    return HardeningFinding(
-        rule_id=rule_id, severity=sev, uri=uri, start_line=line, message=msg
-    )
-
-
-def _level_to_severity(level: str) -> str:
-    mapping = {"error": "HIGH", "warning": "MEDIUM", "note": "LOW", "none": "LOW"}
-    return mapping.get(level.lower(), "MEDIUM")
-
-
-def _positive_line(raw_line: Any) -> int:
-    return int(raw_line) if isinstance(raw_line, int) and raw_line >= 1 else 1
-
-
-def _parse_physical_location(phys: dict[str, Any]) -> tuple[str, int]:
-    art = _dict_or_empty(phys.get("artifactLocation"))
-    reg = _dict_or_empty(phys.get("region"))
-    uri = _sanitize_uri(str(art.get("uri") or "external"))
-    return uri, _positive_line(reg.get("startLine", 1))
-
-
-def _extract_location(res: dict[str, Any]) -> tuple[str, int]:
-    locs = res.get("locations")
-    first = locs[0] if isinstance(locs, list) and locs else None
-    phys = first.get("physicalLocation") if isinstance(first, dict) else None
-    if isinstance(phys, dict):
-        return _parse_physical_location(phys)
-    return "external", 1
 
 
 def _build_sarif_result(finding: HardeningFinding) -> dict[str, Any]:
@@ -251,14 +194,43 @@ def _is_scannable_regular_file(path: Path, workspace: Path) -> bool:
     return _should_scan(path, workspace)
 
 
+def _is_compose_or_obs_yaml(path: Path) -> bool:
+    return _is_compose_file(path) or is_obs_compose_path(path)
+
+
+def _audit_compose_all(path: Path, uri: str, text: str) -> list[HardeningFinding]:
+    hits = _audit_compose_services(uri, text) if _is_compose_file(path) else []
+    return hits + audit_observability_compose(path, uri, text)
+
+
+def _wrap_uri_text(
+    fn: Callable[[str, str], list[HardeningFinding]],
+) -> Callable[[Path, str, str], list[HardeningFinding]]:
+    def _runner(_path: Path, uri: str, text: str) -> list[HardeningFinding]:
+        return fn(uri, text)
+
+    return _runner
+
+
+_SPECIALIZED_AUDITORS: tuple[
+    tuple[Callable[[Path], bool], Callable[[Path, str, str], list[HardeningFinding]]],
+    ...,
+] = (
+    (_is_compose_or_obs_yaml, _audit_compose_all),
+    (is_gitlab_ci_file, _wrap_uri_text(audit_gitlab_ci)),
+    (is_crowdsec_acquis_file, _wrap_uri_text(audit_crowdsec_acquis)),
+    (is_greenmask_file, _wrap_uri_text(audit_greenmask_config)),
+    (is_staging_sql_file, _wrap_uri_text(audit_staging_sql)),
+)
+
+
 def _scan_single_file(path: Path, workspace: Path) -> list[HardeningFinding]:
     uri = _sanitize_uri(path.relative_to(workspace).as_posix())
     text = path.read_text(encoding="utf-8", errors="replace")
     hits = scan_file_lines(uri, text)
-    if _is_compose_file(path):
-        hits.extend(_audit_compose_services(uri, text))
-    if is_gitlab_ci_file(path):
-        hits.extend(audit_gitlab_ci(uri, text))
+    for matcher, auditor in _SPECIALIZED_AUDITORS:
+        if matcher(path):
+            hits.extend(auditor(path, uri, text))
     return hits
 
 
@@ -270,116 +242,12 @@ def _scan_workspace_files(workspace: Path) -> list[HardeningFinding]:
     return findings
 
 
-def _is_trivy_fail(mis: Any) -> bool:
-    return isinstance(mis, dict) and mis.get("Status", "FAIL") == "FAIL"
-
-
-def _iter_trivy_misconfigs(result: Any) -> list[HardeningFinding]:
-    if not isinstance(result, dict):
-        return []
-    uri = _sanitize_uri(str(result.get("Target") or "trivy"))
-    return [
-        _convert_trivy_misconfig(uri, mis)
-        for mis in result.get("Misconfigurations", [])
-        if _is_trivy_fail(mis)
-    ]
-
-
-def _extract_trivy_findings(payload: dict[str, Any]) -> list[HardeningFinding]:
-    findings: list[HardeningFinding] = []
-    for result in payload.get("Results", []):
-        findings.extend(_iter_trivy_misconfigs(result))
-    return findings
-
-
-def _convert_trivy_misconfig(uri: str, mis: dict[str, Any]) -> HardeningFinding:
-    cause = _dict_or_empty(mis.get("CauseMetadata"))
-    line = _positive_line(cause.get("StartLine", 1))
-    rule_id = str(mis.get("ID") or "TRIVY-IAC")
-    sev = normalize_severity(str(mis.get("Severity") or "HIGH"))
-    msg = redact_sec06_text(str(mis.get("Message") or mis.get("Title") or rule_id))
-    return HardeningFinding(
-        rule_id=rule_id, severity=sev, uri=uri, start_line=line, message=msg
-    )
-
-
-def _is_conftest_entry(item: dict[str, Any]) -> bool:
-    return "failures" in item or "warnings" in item
-
-
-def _extract_list_entry(item: Any) -> list[HardeningFinding]:
-    if not isinstance(item, dict):
-        return []
-    if is_gitleaks_entry(item):
-        return [convert_gitleaks_entry(item, _sanitize_uri)]
-    if _is_conftest_entry(item):
-        return _extract_conftest_entry(item)
-    return [_convert_ansible_lint_entry(item)] if "check_name" in item else []
-
-
-def _extract_list_scanner_findings(items: list[Any]) -> list[HardeningFinding]:
-    findings: list[HardeningFinding] = []
-    for item in items:
-        findings.extend(_extract_list_entry(item))
-    return findings
-
-
-def _extract_conftest_entry(entry: dict[str, Any]) -> list[HardeningFinding]:
-    uri = _sanitize_uri(str(entry.get("filename") or "conftest"))
-    out: list[HardeningFinding] = []
-    for key, sev in (("failures", "HIGH"), ("warnings", "MEDIUM")):
-        for msg_obj in entry.get(key, []):
-            text = str(msg_obj.get("msg") if isinstance(msg_obj, dict) else msg_obj)
-            out.append(
-                HardeningFinding("OPA-CONFTEST", sev, uri, 1, redact_sec06_text(text))
-            )
-    return out
-
-
-def _convert_ansible_lint_entry(entry: dict[str, Any]) -> HardeningFinding:
-    loc = _dict_or_empty(entry.get("location"))
-    lines = _dict_or_empty(loc.get("lines"))
-    uri = _sanitize_uri(str(loc.get("path") or "ansible"))
-    rule_id = str(entry.get("check_name") or "ANSIBLE-LINT")
-    sev = normalize_severity(str(entry.get("severity") or "MEDIUM"))
-    msg = redact_sec06_text(str(entry.get("description") or rule_id))
-    return HardeningFinding(
-        rule_id, sev, uri, _positive_line(lines.get("begin", 1)), msg
-    )
-
-
-def _extract_dict_external_payload(payload: dict[str, Any]) -> list[HardeningFinding]:
-    if "runs" in payload:
-        return _extract_external_sarif_findings(payload)
-    if "Results" in payload:
-        return _extract_trivy_findings(payload)
-    return []
-
-
-def _extract_any_external_payload(payload: Any) -> list[HardeningFinding]:
-    if isinstance(payload, list):
-        return _extract_list_scanner_findings(payload)
-    if isinstance(payload, dict):
-        return _extract_dict_external_payload(payload)
-    return []
-
-
-def _load_external_findings(
-    external_sarif_paths: list[Path] | None,
-) -> list[HardeningFinding]:
-    findings: list[HardeningFinding] = []
-    for ext_path in external_sarif_paths or []:
-        payload = json.loads(ext_path.read_text(encoding="utf-8"))
-        findings.extend(_extract_any_external_payload(payload))
-    return findings
-
-
 def audit_workspace(
     workspace: Path, external_sarif_paths: list[Path] | None = None
 ) -> dict[str, Any]:
     """Audit an infrastructure workspace and return SEC-06 redacted SARIF 2.1.0."""
-    findings = _scan_workspace_files(workspace) + _load_external_findings(
-        external_sarif_paths
+    findings = _scan_workspace_files(workspace) + load_external_findings(
+        external_sarif_paths, _sanitize_uri
     )
 
     sarif: dict[str, Any] = {
@@ -390,7 +258,7 @@ def audit_workspace(
                 "tool": {
                     "driver": {
                         "name": "ops-11x-hardening-auditor",
-                        "version": "0.2.0",
+                        "version": "0.3.0",
                         "informationUri": "https://github.com/tecno-consultores/ops-11x",
                         "rules": _build_sarif_rules(findings),
                     }

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-048 / REQ-049: Greenmask (Apache-2.0) Prod -> Staging PII-free anonymization defaults.
+# Requires ZERO PostgreSQL server extensions (works on Proxmox PG17, Docker PG17, AWS RDS, Azure).
+---
+greenmask_config_dir: "/etc/ops-11x/greenmask"
+greenmask_sops_env_src: "/run/semaphore-sops/greenmask.env"
+greenmask_target_env: "staging"
+greenmask_subset_days: 30
+greenmask_bin: "/opt/ops11x/bin/greenmask"
+greenmask_ops11x_root: "/opt/ops-11x"
+greenmask_pii_verifier_bin: "/usr/bin/python3"
+greenmask_pii_verifier_module: "engine.audit_hardening"

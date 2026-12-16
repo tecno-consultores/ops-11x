@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-057: Nominal observability-lite Compose fixture (928 MiB <= 1024 MiB, 0 docker.sock, 0 0.0.0.0).
+services:
+  victoriametrics:
+    image: "victoriametrics/victoria-metrics@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d11"
+    user: "65534:65534"
+    read_only: true
+    cap_drop: ["ALL"]
+    mem_limit: 128m
+    ports:
+      - "127.0.0.1:8428:8428"
+  victorialogs:
+    image: "victoriametrics/victoria-logs@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d12"
+    user: "65534:65534"
+    read_only: true
+    cap_drop: ["ALL"]
+    mem_limit: 128m
+    ports:
+      - "127.0.0.1:9428:9428"
+  glitchtip:
+    image: "glitchtip/glitchtip@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d13"
+    user: "5000:5000"
+    read_only: true
+    cap_drop: ["ALL"]
+    mem_limit: 384m
+    ports:
+      - "127.0.0.1:8000:8000"
+  crowdsec:
+    image: "crowdsecurity/crowdsec@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d14"
+    user: "1000:1000"
+    read_only: true
+    cap_drop: ["ALL"]
+    mem_limit: 192m
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - "/var/log/traefik/access.log:/var/log/traefik/access.log:ro"
+  beszel-hub:
+    image: "henrygd/beszel@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d15"
+    user: "65532:65532"
+    read_only: true
+    cap_drop: ["ALL"]
+    mem_limit: 96m
+    ports:
+      - "127.0.0.1:8090:8090"

@@ -1,7 +1,7 @@
 # Feature Spec: Milestone 3 (`v0.3.0`) — `Greenmask` (`Prod -> Staging` PII-Free) & `observability-lite/` (`< 1 GB RAM`)
 
 - **Spec-ID:** SPEC-V030-GREENMASK-OBS-LITE
-- **Status:** DRAFT
+- **Status:** APPROVED
 - **Origin:** FORWARD
 - **Scope:** `schemas/`, `blueprints/ansible-semaphore/`, `blueprints/observability-lite/`, `engine/`, `mcp-server/`, `tests/lab/`, `scripts/`, `architecture/`, `skills/`
 - **Updated:** 2026-12-16
@@ -56,15 +56,15 @@ The following capabilities remain explicitly excluded from Milestone 3 (`v0.3.0`
 
 | REQ-ID | Priority | Status | Implementation | Verification Test | Notes |
 | :--- | :---: | :---: | :--- | :--- | :--- |
-| REQ-047 | MUST | PENDING | TBD | TBD | Additive observability & anonymization schema |
-| REQ-048 | MUST | PENDING | TBD | TBD | Greenmask pg_anonymize Ansible role (0 PG ext) |
-| REQ-049 | MUST | PENDING | TBD | TBD | Manual RO prod-to-staging Greenmask script |
-| REQ-050 | MUST | PENDING | TBD | TBD | observability-lite Compose <= 928 MiB & 0 sock |
-| REQ-051 | MUST | PENDING | TBD | TBD | crowdsec_traefik Ansible role (:ro logs only) |
-| REQ-052 | MUST | PENDING | TBD | TBD | beszel_agent Ansible role (SSH-only telemetry) |
-| REQ-053 | MUST | PENDING | TBD | TBD | Pure Python 3.15 stdlib quality bar (CC <= 5) |
-| REQ-054 | MUST | PENDING | TBD | TBD | OPS-PII-001 & OPS-PII-002 SARIF SEC-06 guard |
-| REQ-055 | MUST | PENDING | TBD | TBD | OPS-OBS-001..003 CrowdSec/RAM/exposure checks |
-| REQ-056 | MUST | PENDING | TBD | TBD | Preserve exact 8/8 MCP ceiling on InMemory |
-| REQ-057 | MUST | PENDING | TBD | TBD | Expanded M3 offline lab & 0 Trivy IaC findings |
-| REQ-058 | MUST | PENDING | TBD | TBD | CALM update, skill, Makefile & 1:1 EN/ES docs |
+| REQ-047 | MUST | PASS | `schemas/client-topology.schema.json:L133`, `engine/_topology_m3.py:L47`, `engine/inspect_topology.py:L118` | `tests/engine/test_m3_greenmask_and_obs.unit.py:L100`, `tests/engine/test_m3_greenmask_and_obs.unit.py:L196` | Additive observability & anonymization schema |
+| REQ-048 | MUST | PASS | `blueprints/ansible-semaphore/roles/pg_anonymize/templates/greenmask.yaml.j2:L1`, `blueprints/ansible-semaphore/site.yml:L27` | `tests/engine/test_m3_greenmask_and_obs.unit.py:L206` | Greenmask pg_anonymize Ansible role (0 PG ext) |
+| REQ-049 | MUST | PASS | `blueprints/ansible-semaphore/roles/pg_anonymize/templates/greenmask-prod-to-staging.sh.j2:L1`, `blueprints/ansible-semaphore/roles/pg_anonymize/tasks/main.yml:L25` | `tests/engine/test_m3_greenmask_and_obs.unit.py:L206` | Manual RO prod-to-staging Greenmask script |
+| REQ-050 | MUST | PASS | `blueprints/observability-lite/docker-compose.obs.yml:L1`, `blueprints/observability-lite/crowdsec-acquis.yaml:L1` | `tests/engine/test_m3_greenmask_and_obs.unit.py:L241` | observability-lite Compose <= 928 MiB & 0 sock |
+| REQ-051 | MUST | PASS | `blueprints/ansible-semaphore/roles/crowdsec_traefik/templates/crowdsec-traefik-compose.yml.j2:L1`, `blueprints/ansible-semaphore/site.yml:L29` | `tests/engine/test_m3_greenmask_and_obs.unit.py:L241` | crowdsec_traefik Ansible role (:ro logs only) |
+| REQ-052 | MUST | PASS | `blueprints/ansible-semaphore/roles/beszel_agent/templates/beszel-agent-compose.yml.j2:L1`, `blueprints/ansible-semaphore/site.yml:L31` | `tests/engine/test_m3_greenmask_and_obs.unit.py:L241` | beszel_agent Ansible role (SSH-only telemetry) |
+| REQ-053 | MUST | PASS | `engine/_pii_guard.py:L1`, `engine/_obs_rules.py:L1`, `engine/_obs_ports.py:L1`, `engine/_topology_m3.py:L1`, `engine/audit_hardening.py:L197` | `tests/engine/test_m3_greenmask_and_obs.unit.py:L298` | Pure Python 3.15 stdlib quality bar (CC <= 5, MSI 81.5%) |
+| REQ-054 | MUST | PASS | `engine/_pii_guard.py:L182`, `engine/_pii_guard.py:L279` | `tests/engine/test_m3_greenmask_and_obs.unit.py:L298`, `tests/engine/test_m3_greenmask_and_obs.unit.py:L362`, `tests/engine/test_m3_greenmask_and_obs.unit.py:L554` | OPS-PII-001 & OPS-PII-002 SARIF SEC-06 guard |
+| REQ-055 | MUST | PASS | `engine/_obs_rules.py:L289`, `engine/_obs_rules.py:L370`, `engine/_obs_ports.py:L113` | `tests/engine/test_m3_greenmask_and_obs.unit.py:L402`, `tests/engine/test_m3_greenmask_and_obs.unit.py:L554` | OPS-OBS-001..003 CrowdSec/RAM/exposure checks |
+| REQ-056 | MUST | PASS | `mcp-server/src/server.ts:L10`, `mcp-server/src/server.ts:L361` | `mcp-server/tests/mcp-server.test.ts:L498` | Preserve exact 8/8 MCP ceiling on InMemory |
+| REQ-057 | MUST | PASS | `tests/lab/nominal-observability-greenmask/client-topology.yaml:L1`, `scripts/run-ops-lab.sh:L207` | `tests/engine/test_m3_greenmask_and_obs.unit.py:L525` | Expanded M3 offline lab & 0 Trivy IaC findings |
+| REQ-058 | MUST | PASS | `architecture/ops-11x.calm.json:L79`, `skills/ops-11x-architect/SKILL.md:L1`, `Makefile:L92` | `tests/engine/test_m3_greenmask_and_obs.unit.py:L525` | CALM update, skill, Makefile & 1:1 EN/ES docs |

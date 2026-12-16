@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# REQ-057: Clean read-only CrowdSec log acquisition fixture.
+filenames:
+  - /var/log/traefik/access.log
+labels:
+  type: traefik
+---
+filenames:
+  - /var/log/auth.log
+labels:
+  type: syslog

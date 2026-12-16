@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# REQ-057: Degraded observability Compose fixture (CrowdSec docker.sock, >1024 MiB RAM, 0.0.0.0:8428).
+services:
+  victoriametrics:
+    image: "victoriametrics/victoria-metrics@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d11"
+    read_only: true
+    cap_drop: ["ALL"]
+    mem_limit: 2048m
+    ports:
+      - "0.0.0.0:8428:8428"
+  crowdsec:
+    image: "crowdsecurity/crowdsec@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d14"
+    read_only: true
+    cap_drop: ["ALL"]
+    mem_limit: 256m
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"

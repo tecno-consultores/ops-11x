@@ -34,11 +34,11 @@
 
 ## 3. Embedded Offline Trimodal Lab (`tests/lab/`)
 
-Planned for Milestone 1 (`v0.1.0`), `tests/lab/` validates every security invariant offline over a Docker `internal: true` network (host-orchestrated via `scripts/run-ops-lab.sh`):
+Active across `v0.1.0`–`v0.3.0`, `tests/lab/` validates every security invariant offline over a Docker `internal: true` network (host-orchestrated via `scripts/run-ops-lab.sh`):
 
 1. **Virgin:** Minimal valid `ssh_existing` topology without optional QA-11X attestation (`require_qa11x_verdict: false`).
-2. **Nominal:** Hardened multi-node topology (`ops-11x-runner-host` + `ops-11x-target-host`), Traefik RO socket-proxy + TLS/OSHP, Restic encrypted backup policy, `N-1` `@sha256:` digest, valid `pr_verdict_attestation.json` v1 (`CERTIFIED_CLEAN`), and `fleet.lock.json` v1.0.
-3. **Degraded (Fail-Closed Negative Fixtures):** Cleartext `.env`/keys, `:latest` tags, `0.0.0.0:5432` DB exposure, `privileged: true`, `/var/run/docker.sock` mount, `.gitlab-ci.yml` `shell` executor, rejected/missing QA-11X verdict, and missing `N-1` rollback digest — all verified to fail closed with `SEC-06`-redacted SARIF 2.1.0 findings and `NO_GO` deploy verdicts.
+2. **Nominal (`nominal/`, `nominal-proxmox-zot/`, `nominal-observability-greenmask/`, `dogfood-qa-11x-hub/`):** Hardened topologies covering Traefik RO socket-proxy + TLS/OSHP, Restic encrypted backup policy, `N-1` `@sha256:` digest, valid `pr_verdict_attestation.json` v1 (`CERTIFIED_CLEAN`), `fleet.lock.json` v1.0, Proxmox + Zot, and `observability-lite` (`928 MiB`, `0` `docker.sock`) + `Greenmask` masked SQL (`0` PII).
+3. **Degraded (Fail-Closed Negative Fixtures):** Cleartext `.env`/keys, `:latest` tags, `0.0.0.0:5432` DB exposure, `privileged: true`, `/var/run/docker.sock` mount, `.gitlab-ci.yml` `shell` executor / `OPS-GL-*` violations, `Gitleaks` redacted leaks, `Greenmask` cleartext seeds (`OPS-PII-001`), unmasked staging SQL PII (`OPS-PII-002`), CrowdSec `docker.sock`/`source: docker` (`OPS-OBS-001`), observability RAM `> 1024 MiB` (`OPS-OBS-002`), `0.0.0.0:8428` exposure (`OPS-OBS-003`), destructive OpenTofu/Squawk plans, rejected QA-11X verdicts, and missing `N-1` rollback digests — all verified to fail closed with `SEC-06`-redacted SARIF 2.1.0 findings and `NO_GO` deploy verdicts.
 
 ---
 
@@ -51,6 +51,6 @@ All validation targets run serialized inside non-root ephemeral Docker container
 - `make qa-payloads` — Validates manual Launchpad.net `.deb` payloads (`packaging/deb-payloads/`), manifests, permissions, and BATS/kcov (`>= 95%`).
 - `make qa-dr` — Runs host-orchestrated serialized non-root disposable PG17 backup restore drill (`scripts/run-dr-restore-drill.sh`) over a Docker `--internal` network (`0` `docker.sock` inside containers).
 - `make qa-tofu` — Optional `sinfallas/base-ops-11x` profile (`--profile ops-tools`) executing `tofu test` (`mock_provider`) and Conftest OPA Rego v1 checks.
-- `make qa-lab` — Offline trimodal lab (`Virgin`/`Nominal`/`Degraded` + `Proxmox`/`Zot`/Blast-Radius/`Squawk`/`Gitleaks`/`OPS-GL-*`/Drift/DR) + `qa-11x-hub` dogfooding over a Docker `--internal` network (`0` live mutations).
-- `make qa-spec` — `verify_roadmap_consistency.py` and `verify_spec_conformance.py` across both `v010` (`REQ-001`..`REQ-024`, 3 `RETIRED`) and `v020` (`REQ-025`..`REQ-046`).
+- `make qa-lab` — Offline trimodal lab (`Virgin`/`Nominal`/`Degraded` + `Proxmox`/`Zot`/Blast-Radius/`Squawk`/`Gitleaks`/`OPS-GL-*`/Drift/DR + `Greenmask`/`observability-lite`/`OPS-PII-*`/`OPS-OBS-*`) + `qa-11x-hub` dogfooding over a Docker `--internal` network (`0` live mutations).
+- `make qa-spec` — `verify_roadmap_consistency.py` and `verify_spec_conformance.py` across `v010` (`REQ-001`..`REQ-024`, 3 `RETIRED`), `v020` (`REQ-025`..`REQ-046`), and `v030` (`REQ-047`..`REQ-058`).
 - `make qa-ci` / `make qa-all` / `make certify` — Full CI parity and QA-11X certification gate.

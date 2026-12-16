@@ -38,7 +38,18 @@ qa-lint:
 		if [ "$${#scripts_list[@]}" -gt 0 ]; then \
 			shellcheck -x "$${scripts_list[@]}" && \
 			shfmt -i 2 -ci -d "$${scripts_list[@]}"; \
-		fi'
+		fi && \
+		sed \
+			-e "s|{{ greenmask_config_dir }}|/etc/ops-11x/greenmask|g" \
+			-e "s|{{ greenmask_bin }}|/opt/ops11x/bin/greenmask|g" \
+			-e "s|{{ greenmask_target_env }}|staging|g" \
+			-e "s|{{ greenmask_ops11x_root }}|/opt/ops-11x|g" \
+			-e "s|{{ greenmask_pii_verifier_bin }}|/usr/bin/python3|g" \
+			-e "s|{{ greenmask_pii_verifier_module }}|engine.audit_hardening|g" \
+			blueprints/ansible-semaphore/roles/pg_anonymize/templates/greenmask-prod-to-staging.sh.j2 > /tmp/greenmask-rendered.sh && \
+		shellcheck -x /tmp/greenmask-rendered.sh && \
+		shfmt -i 2 -ci -d /tmp/greenmask-rendered.sh && \
+		rm -f /tmp/greenmask-rendered.sh'
 
 qa-unit:
 	@echo "🧪 [ops-11x | 11X] Running serialized Rule Zero unit & contract suites (>=95% coverage)..."
@@ -77,7 +88,8 @@ qa-spec:
 	@$(COMPOSE_RUN) qa-python bash -euo pipefail -c '\
 		python3 .agents/scripts/verify_roadmap_consistency.py && \
 		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md && \
-		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md'
+		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md && \
+		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v030-greenmask-and-observability-lite.spec.md'
 
 qa-payloads:
 	@echo "📦 [ops-11x | 11X] Verifying manual Launchpad.net .deb payloads, manifests, and BATS/kcov..."

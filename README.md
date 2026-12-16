@@ -39,23 +39,23 @@ ops-11x/
 ├── schemas/                                # Versioned JSON Schemas (client-topology, ops-deploy-verdict, ops-blast-radius, ops-dr-report)
 ├── packaging/deb-payloads/                 # Clean verified scripts, perms & MANIFEST.json for manual Launchpad.net .deb builds
 ├── docker/base-ops-11x/                    # Hardened non-root Dockerfile for sinfallas/base-ops-11x (2026 static toolset)
-├── blueprints/                             # Ansible/Semaphore roles (+Zot), GitLab CD (Profiles A/B/C), Compose prod, OpenTofu (Proxmox/AWS/Azure/ssh_existing + OPA)
-├── engine/                                 # Pure Python 3.15 stdlib engine (dependencies = [], CC <= 5, mypy --strict, Gitleaks/OPS-GL-*, Squawk, DR, Drift)
+├── blueprints/                             # Ansible/Semaphore roles (+Zot, Greenmask, CrowdSec, Beszel), observability-lite (<1GB RAM), GitLab CD (Profiles A/B/C), Compose prod, OpenTofu (Proxmox/AWS/Azure/ssh_existing + OPA)
+├── engine/                                 # Pure Python 3.15 stdlib engine (dependencies = [], CC <= 5, mypy --strict, Gitleaks/OPS-GL-*, OPS-PII-*, OPS-OBS-*, Squawk, DR, Drift)
 ├── mcp-server/                             # TypeScript @sinfallas/mcp-ops-11x (8/8 RO/plan/gate tools ceiling)
 ├── skills/ops-11x-architect/SKILL.md       # Progressive AI agent skill for ops-11x (8/8 tools)
-└── tests/lab/                              # Offline trimodal lab + Proxmox/Zot/Blast/Drift/DR + qa-11x-hub dogfooding
+└── tests/lab/                              # Offline trimodal lab + Proxmox/Zot/DR/Drift + Greenmask/observability-lite + qa-11x-hub dogfooding
 ```
 
 ---
 
 ## 🗺️ Project Status & Documentation
 
-- **Current Release:** `v0.2.0` (Launchpad `.deb` Payloads, `Gitleaks`/`OPS-GL-*`, `base-ops-11x`, Unified OpenTofu `Proxmox`/`AWS`/`Azure`/`ssh_existing`, `Zot` Profile B, `Squawk` Blast-Radius, Disposable PG17 DR Drill, Anti-SSRF Drift Audit & Full `8/8` RO MCP)
+- **Current Release:** `v0.3.0` (`Greenmask` `Prod -> Staging` PII-Free Anonymization without PG Extensions, Hardened `observability-lite/` `< 1 GB RAM` Stack, `OPS-PII-*` & `OPS-OBS-*` SARIF Auditors, Preserved `8/8` RO MCP Ceiling)
 - **AI Agent Skill:** [skills/ops-11x-architect/SKILL.md](skills/ops-11x-architect/SKILL.md)
 - **CI Workflow:** [.github/workflows/qa-11x-pr.yml](.github/workflows/qa-11x-pr.yml)
 
 - **Architecture Blueprint:** [docs/architecture/ops-11x-blueprint.md](docs/architecture/ops-11x-blueprint.md) ([ES](docs/architecture/ops-11x-blueprint.es.md))
-- **Feature Specs (`v0.1.0` & `v0.2.0`):** [v010-secure-deploy-and-bootstrap.spec.md](docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md) · [v020-unified-iac-zot-dr-and-mcp.spec.md](docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md)
+- **Feature Specs (`v0.1.0`–`v0.3.0`):** [v010](docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md) · [v020](docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md) · [v030](docs/specs/features/v030-greenmask-and-observability-lite.spec.md)
 - **Living Roadmap:** [ROADMAP.md](ROADMAP.md) ([ES](ROADMAP.es.md))
 - **Changelog:** [CHANGELOG.md](CHANGELOG.md) ([ES](CHANGELOG.es.md))
 - **Testing & Rule Zero:** [TESTING.md](TESTING.md) ([ES](TESTING.es.md))
