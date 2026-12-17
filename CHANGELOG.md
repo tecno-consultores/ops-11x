@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- Replaced non-allowlisted external `owasp.org` `requirement-url` values across all 5 controls in `architecture/ops-11x.calm.json` with the offline-bundled FINOS CALM 1.2 meta-schema (`https://calm.finos.org/release/1.2/meta/control-requirement.json`) so `@finos/calm-cli --strict` passes under `--network none` in GitHub Actions CI, refreshed the CALM SHA-256 pin in `contracts/v1.0.0-freeze.json`, synced the pre-pulled `sinfallas/base-python-uv` digest in `.github/workflows/qa-11x-pr.yml`, and locked both invariants with a RED-to-GREEN regression test.
+
 ## [1.0.1] - 2026-12-17
 
 ### Added

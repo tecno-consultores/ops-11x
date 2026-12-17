@@ -332,7 +332,7 @@
       "description": "All audits, linting, .deb packaging, and lab execution run in serialized non-root ephemeral Docker containers (--rm --restart=no --cap-drop=ALL --network none) with zero /var/run/docker.sock mounts.",
       "requirements": [
         {
-          "requirement-url": "https://owasp.org/www-project-application-security-verification-standard/",
+          "requirement-url": "https://calm.finos.org/release/1.2/meta/control-requirement.json",
           "config": {
             "control-id": "OPS-RULE-ZERO",
             "name": "Ephemeral Non-Root Execution & Zero Socket Exposure",
@@ -361,7 +361,7 @@
       "description": "AI agents and @sinfallas/mcp-ops-11x never mutate live infrastructure; deployments require protected branch when: manual gate and Semaphore API or SSH forced-command ops-11x-deploy-gate.",
       "requirements": [
         {
-          "requirement-url": "https://owasp.org/www-project-application-security-verification-standard/",
+          "requirement-url": "https://calm.finos.org/release/1.2/meta/control-requirement.json",
           "config": {
             "control-id": "OPS-DEPLOY-GATE-01",
             "name": "Human-Approved Read-Only Agent Gate",
@@ -387,7 +387,7 @@
       "description": "Require encrypted Restic backup + consistent logical dump and retained N-1 @sha256 digest before stateful deployment approval.",
       "requirements": [
         {
-          "requirement-url": "https://owasp.org/www-project-application-security-verification-standard/",
+          "requirement-url": "https://calm.finos.org/release/1.2/meta/control-requirement.json",
           "config": {
             "control-id": "OPS-BACKUP-BEFORE-MUTATE-01",
             "name": "Pre-Mutate Encrypted Backup & Deterministic Rollback",
@@ -415,7 +415,7 @@
       "description": "Zero cleartext .env or private keys in Git or logs; use SOPS + age in Git, Semaphore Vault for execution keys, and SEC-06 redaction on SARIF 2.1.0 exports.",
       "requirements": [
         {
-          "requirement-url": "https://owasp.org/www-project-application-security-verification-standard/",
+          "requirement-url": "https://calm.finos.org/release/1.2/meta/control-requirement.json",
           "config": {
             "control-id": "OPS-ZERO-CLEARTEXT-SECRETS-01",
             "name": "Zero Cleartext Secrets & SEC-06 SARIF Redaction",
@@ -444,7 +444,7 @@
       "description": "Datastores and admin sockets never bind to 0.0.0.0; public ingress passes through hardened Traefik (socket-proxy RO or file provider) or Nginx with TLS + OSHP headers and deny-by-default firewall.",
       "requirements": [
         {
-          "requirement-url": "https://owasp.org/www-project-secure-headers/",
+          "requirement-url": "https://calm.finos.org/release/1.2/meta/control-requirement.json",
           "config": {
             "control-id": "OPS-ZERO-EXPOSURE-01",
             "name": "Zero Direct Datastore Exposure & Hardened Ingress",

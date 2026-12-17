@@ -11,6 +11,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 
 ## [Unreleased]
 
+### Corregido
+- Reemplazadas las URLs externas no permitidas (`owasp.org`) en `requirement-url` de los 5 controles en `architecture/ops-11x.calm.json` por el meta-esquema FINOS CALM 1.2 embebido offline (`https://calm.finos.org/release/1.2/meta/control-requirement.json`) para que `@finos/calm-cli --strict` pase bajo `--network none` en GitHub Actions CI, actualizado el SHA-256 de CALM en `contracts/v1.0.0-freeze.json`, sincronizado el digest pre-descargado de `sinfallas/base-python-uv` en `.github/workflows/qa-11x-pr.yml` y bloqueados ambos invariantes con prueba de regresión RED->GREEN.
+
 ## [1.0.1] - 2026-12-17
 
 ### Añadido

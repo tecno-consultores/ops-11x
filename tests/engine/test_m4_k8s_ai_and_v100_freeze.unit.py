@@ -859,6 +859,33 @@ def test_req067_req068_req069_req070_fleet_freeze_guides_calm_and_lab() -> None:
     assert "v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md" in makefile
 
 
+def test_calm_controls_use_offline_bundled_requirement_schema_and_ci_digest_parity() -> (
+    None
+):
+    """Regression: CALM control requirements must use bundled FINOS 1.2 schema (no remote allowlist errors)."""
+    expected_url = "https://calm.finos.org/release/1.2/meta/control-requirement.json"
+    calm = json.loads(
+        (REPO_ROOT / "architecture/ops-11x.calm.json").read_text(encoding="utf-8")
+    )
+    req_urls = [
+        req.get("requirement-url")
+        for ctrl in calm["controls"].values()
+        for req in ctrl["requirements"]
+    ]
+    assert len(req_urls) == 5
+    assert all(url == expected_url for url in req_urls), req_urls
+
+    compose_txt = (REPO_ROOT / "docker-compose.qa.yml").read_text(encoding="utf-8")
+    ci_txt = (REPO_ROOT / ".github/workflows/qa-11x-pr.yml").read_text(encoding="utf-8")
+    py_line = next(
+        line.strip()
+        for line in compose_txt.splitlines()
+        if "sinfallas/base-python-uv@sha256:" in line
+    )
+    py_image = py_line.split("image:", 1)[1].strip()
+    assert py_image in ci_txt, f"CI workflow must pre-pull {py_image}"
+
+
 def _clean_container_and_pod() -> tuple[dict[str, Any], dict[str, Any]]:
     pod_sec: dict[str, Any] = {
         "runAsNonRoot": True,

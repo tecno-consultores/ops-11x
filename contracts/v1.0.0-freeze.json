@@ -20,6 +20,6 @@
     "schemas/ops-blast-radius.schema.json": "6c34f6556667c4dfbb3456f6b7857acc035368eab80a84e6bb609cb43d6a1afe",
     "schemas/ops-dr-report.schema.json": "bb113c70a24f4304f62fd70913a309abff106fc2f0a72e169f6ff5a08d5a51ab",
     "docker/base-ops-11x/fleet-manifest-entry.json": "d908456e5efb1558f44c699582b778919d1542f37b82773b1f1046b48a6d5f92",
-    "architecture/ops-11x.calm.json": "7e986b4771f445765be82fccaf65f0356f0c9c8f780e2bfee69a1f185e70175a"
+    "architecture/ops-11x.calm.json": "aca80270f0ebba990d223b6a949ee3949125be51396dc70fb53b51abc60c8db9"
   }
 }
