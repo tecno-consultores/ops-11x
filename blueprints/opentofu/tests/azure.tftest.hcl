@@ -2,7 +2,18 @@
 # Copyright (C) 2026 Tecno Consultores
 # REQ-030: Offline OpenTofu >= 1.8 mock_provider test suite for Azure ($0 offline).
 
-mock_provider "azurerm" {}
+mock_provider "azurerm" {
+  mock_resource "azurerm_network_interface" {
+    defaults = {
+      id = "/subscriptions/12345678-1234-9876-4563-123456789012/resourceGroups/rg-acme-prod/providers/Microsoft.Network/networkInterfaces/acme-azure-production-app-prod-01-nic"
+    }
+  }
+  mock_resource "azurerm_network_security_group" {
+    defaults = {
+      id = "/subscriptions/12345678-1234-9876-4563-123456789012/resourceGroups/rg-acme-prod/providers/Microsoft.Network/networkSecurityGroups/acme-azure-production-nsg"
+    }
+  }
+}
 
 run "azure_unified_inventory_and_ssh_only" {
   command = plan
@@ -16,9 +27,9 @@ run "azure_unified_inventory_and_ssh_only" {
     environment         = "production"
     location            = "eastus2"
     resource_group_name = "rg-acme-prod"
-    private_subnet_id   = "/subscriptions/0000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet/subnets/private"
+    private_subnet_id   = "/subscriptions/12345678-1234-9876-4563-123456789012/resourceGroups/rg-acme-prod/providers/Microsoft.Network/virtualNetworks/vnet/subnets/private"
     admin_cidr          = "10.0.0.0/24"
-    ssh_public_key      = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOPS11XMOCKKEY ops-11x@test"
+    ssh_public_key      = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl ops-11x@test"
     nodes = {
       "app-prod-01" = {
         address  = "10.50.0.10"

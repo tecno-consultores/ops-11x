@@ -11,6 +11,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-17
+
 ### Añadido
 - Aplicados transversalmente los 4 mandatos universales de calidad (Sección 7 del ecosistema) en `ops-11x` preservando bit-a-bit todos los contratos congelados `v1.0.0`:
   1. **UX Dual Humano + Agente IA (`QA-CLI-DUAL-UX-01`):** Nueva CLI unificada `ops-11x` (`engine/cli.py` + `engine/_cli_ux.py` + `[project.scripts]`), soporte uniforme `--help`/`--json`/`--human` con remediación y códigos de salida fijos (`0`/`1`/`2`/`20`) en los 8 validadores `engine/*.py`, `ops-11x-deploy-gate` (`--help`/`--status --json` sin `SSH_ORIGINAL_COMMAND`), `mcp-ops-11x --json`, `scripts/run-ops-lab.sh --json` y `scripts/run-dr-restore-drill.sh --json`.
@@ -21,6 +23,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
   - **Pass-Quiet / Fail-Verbose y JSON Minificado *Summary-First*:** Añadido `engine/_token_econ.py` imponiendo `NO_COLOR=1`, `0` códigos ANSI, JSON minificado sin claves `null`/vacías, `PASS --json <= 2 KB`, `FAIL --json <= 8 KB` acotado a `top 15` (`file:line`, `rule_id`, remediación en 1 línea) + `truncated: true, remaining: N` + SARIF completo guardado en `.agents/.cache/sarif/` (`--summary` por defecto vs `--full`, `--limit`/`--offset`).
   - **Superficie MCP Ligera:** `audit_infra_hardening` y `audit_live_drift` usan `detail: "summary"` por defecto (con `detail: "full"` opt-in), minificación en los 8 tools MCP y techos automáticos `description <= 160` chars, parámetros `<= 80` chars y `tools/list <= 5 KB`.
   - **Compuerta Automática en Lab:** Añadido Escenario #8 en `scripts/run-ops-lab.sh` y suites Python/TypeScript verificando `PASS <= 2 KB`, `FAIL` masivo `<= 8 KB` con `truncated: true`, `0` ANSI, `llms.txt <= 4 KB`, `AGENTS.md <= 8 KB` y `tools/list <= 5 KB`.
+- Construida, verificada (`make qa-lab-image` `exit 0`, `14/14` binarios, `0` CVEs Trivy OS/Python HIGH/CRITICAL) y publicada `sinfallas/base-ops-11x:1.0.1` (`linux/amd64`, digest `sha256:fbaad34a579ccaad932b2cbe191a2b5ab17050a9452ba09ee83cd226f8cd2770`) en Docker Hub, fijando el digest real en `docker/base-ops-11x/fleet-manifest-entry.json`, `docker-compose.qa.yml` y `packaging/deb-payloads/ops-11x-runner-host/files/config.toml.template`.
+
+### Corregido
+- Endurecido `docker/base-ops-11x/Dockerfile` sobre `sinfallas/base-python-uv@sha256:b7b2fe03...` usando `uv sync --frozen` (`docker/base-ops-11x/{pyproject.toml,uv.lock}`, cumpliendo `QA-DOCKER-LOCK-01`) + `apt-get upgrade`, versiones fijadas 2026 verificadas con SHA-256 y colecciones pre-instaladas `community.general==14.1.0` y `community.docker==5.4.2` para `ansible-playbook --syntax-check` 100% offline.
+- Corregido el formato OpenTofu en `blueprints/opentofu/modules/azure/main.tf`, añadido `blueprints/opentofu/tests/versions.tf`, añadidos mocks de IDs ARM y llave `ssh-ed25519` válida de prueba en `blueprints/opentofu/tests/azure.tftest.hcl` (`4/4` suites `mock_provider` pasando en vivo con OpenTofu `1.13.11`) y actualizado `qa-tofu` en `Makefile` (`conftest test --all-namespaces` + `tofu fmt`/`validate` offline + `ansible-playbook --syntax-check`).
+- Sincronizados los scripts locales de gobernanza QA-11X a `@sinfallas/mcp-qa-11x@3.22.0`.
 
 ## [1.0.0] - 2026-12-16
 

@@ -9,7 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 readonly REPO_ROOT
-readonly QA_PYTHON_IMAGE="${QA_PYTHON_IMAGE:-sinfallas/base-python-uv@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653}"
+readonly QA_PYTHON_IMAGE="${QA_PYTHON_IMAGE:-sinfallas/base-python-uv@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7}"
 export QA_MAX_CONCURRENT_CONTAINERS=1
 export COMPOSE_PARALLEL_LIMIT=1
 

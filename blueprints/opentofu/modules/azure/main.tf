@@ -97,13 +97,13 @@ resource "azurerm_linux_virtual_machine" "node" {
 }
 
 resource "azurerm_managed_disk" "stateful_data" {
-  for_each               = local.stateful_nodes
-  name                   = "${var.client}-${var.environment}-${each.key}-data"
-  location               = var.location
-  resource_group_name    = var.resource_group_name
-  storage_account_type   = "Premium_LRS"
-  create_option          = "Empty"
-  disk_size_gb           = each.value.spec.disk_gb
+  for_each                      = local.stateful_nodes
+  name                          = "${var.client}-${var.environment}-${each.key}-data"
+  location                      = var.location
+  resource_group_name           = var.resource_group_name
+  storage_account_type          = "Premium_LRS"
+  create_option                 = "Empty"
+  disk_size_gb                  = each.value.spec.disk_gb
   public_network_access_enabled = false
 
   lifecycle {

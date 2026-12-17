@@ -1,4 +1,4 @@
-# ops-11x (v1.0.0) — Sovereign Infrastructure & Secure Delivery (MIT)
+# ops-11x (v1.0.1) — Sovereign Infrastructure & Secure Delivery (MIT)
 
 > Sibling to `qa-11x` (`0` code coupling; frozen JSON/SARIF contracts only).
 > Human docs: `README.md` / `README.es.md`. Agent governance: `AGENTS.md`, `skills/ops-11x-architect/SKILL.md`.

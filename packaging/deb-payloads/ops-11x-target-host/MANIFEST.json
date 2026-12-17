@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "package": "ops-11x-target-host",
-  "version": "1.0.0-1",
+  "version": "1.0.1-1",
   "section": "admin",
   "priority": "optional",
   "architecture": "all",

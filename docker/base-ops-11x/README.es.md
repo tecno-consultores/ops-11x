@@ -8,7 +8,7 @@
 Dockerfile multi-etapa non-root endurecido que ensambla la caja de herramientas fijada 2026 de `ops-11x`:
 
 - **CLIs estáticos Go/Rust:** `opentofu`, `tflint`, `sops`, `age`, `conftest`, `trivy`, `restic`, `zstd`, `cosign`, `squawk`, `gitleaks` (MIT), `greenmask` (Apache-2.0)
-- **Virtualenv Python mínimo:** `ansible-core`, `ansible-lint`
+- **Virtualenv Python mínimo:** `ansible-core`, `ansible-lint` (más colecciones pre-instaladas `community.general` y `community.docker`)
 - **Perfil de Seguridad:** Imagen base fijada por `@sha256:`, `UID/GID 10001`, `HOME=/tmp`, cero secretos, compatible con `--read-only --cap-drop=ALL --security-opt=no-new-privileges:true --network none`.
 
 ## Uso
@@ -26,5 +26,5 @@ Verifica el contrato de la imagen offline (`--network none`, non-root `UID != 0`
 ```bash
 make qa-lab-image
 # O con salida JSON determinista para agentes IA:
-./scripts/run-image-lab.sh --image sinfallas/base-ops-11x:1.0.0 --json
+./scripts/run-image-lab.sh --image sinfallas/base-ops-11x:1.0.1 --json
 ```

@@ -13,7 +13,7 @@ readonly REPO_ROOT
 readonly DOCKER_BIN="${OPS11X_DOCKER_BIN:-docker}"
 export QA_MAX_CONCURRENT_CONTAINERS=1
 
-IMAGE_REF="${OPS11X_IMAGE:-sinfallas/base-ops-11x:1.0.0}"
+IMAGE_REF="${OPS11X_IMAGE:-sinfallas/base-ops-11x:1.0.1}"
 TRIVY_IMAGE="${OPS11X_TRIVY_IMAGE:-}"
 JSON_MODE=0
 DRY_RUN=0

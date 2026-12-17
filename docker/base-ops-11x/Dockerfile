@@ -3,7 +3,7 @@
 # Hardened multi-stage image for sinfallas/base-ops-11x (REQ-044 / OPS-RULE-ZERO).
 # Assembles pinned static Go/Rust CLI binaries + minimal Python (ansible-core / ansible-lint).
 
-ARG BASE_IMAGE=sinfallas/base-python-uv@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653
+ARG BASE_IMAGE=sinfallas/base-python-uv@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7
 
 FROM ${BASE_IMAGE} AS builder
 
@@ -11,19 +11,21 @@ USER root
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
 ARG TARGETARCH=amd64
-ARG OPENTOFU_VERSION=1.9.0
-ARG TFLINT_VERSION=0.55.1
-ARG SOPS_VERSION=3.9.4
-ARG AGE_VERSION=1.2.1
-ARG CONFTEST_VERSION=0.58.0
-ARG TRIVY_VERSION=0.60.0
-ARG RESTIC_VERSION=0.17.3
-ARG COSIGN_VERSION=2.4.3
-ARG SQUAWK_VERSION=1.6.1
-ARG GITLEAKS_VERSION=8.24.2
-ARG GREENMASK_VERSION=0.2.11
-ARG ANSIBLE_CORE_VERSION=2.18.3
-ARG ANSIBLE_LINT_VERSION=25.1.3
+ARG OPENTOFU_VERSION=1.13.11
+ARG TFLINT_VERSION=0.66.0
+ARG SOPS_VERSION=3.13.3
+ARG AGE_VERSION=1.4.0
+ARG CONFTEST_VERSION=0.71.1
+ARG TRIVY_VERSION=0.77.0
+ARG RESTIC_VERSION=0.20.0
+ARG COSIGN_VERSION=3.1.6
+ARG SQUAWK_VERSION=2.75.0
+ARG GITLEAKS_VERSION=8.30.1
+ARG GREENMASK_VERSION=0.3.2
+ARG ANSIBLE_CORE_VERSION=2.22.1
+ARG ANSIBLE_LINT_VERSION=26.11.1
+ARG ANSIBLE_COMMUNITY_GENERAL_VERSION=14.1.0
+ARG ANSIBLE_COMMUNITY_DOCKER_VERSION=5.4.2
 
 ENV TOOL_BIN_DIR=/opt/ops11x/bin \
     VENV_DIR=/opt/ops11x/venv \
@@ -35,11 +37,13 @@ RUN mkdir -p "${TOOL_BIN_DIR}" /tmp/ops-dl && \
     apt-get install -y --no-install-recommends ca-certificates curl tar unzip bzip2 zstd git && \
     rm -rf /var/lib/apt/lists/*
 
-# Install pinned ansible-core and ansible-lint in an isolated virtualenv.
-RUN python3 -m venv "${VENV_DIR}" && \
-    "${VENV_DIR}/bin/pip" install --no-cache-dir \
-      "ansible-core==${ANSIBLE_CORE_VERSION}" \
-      "ansible-lint==${ANSIBLE_LINT_VERSION}"
+# Install lockfile-pinned ansible-core, ansible-lint, and core ops-11x collections via uv --frozen (QA-DOCKER-LOCK-01).
+COPY pyproject.toml uv.lock /opt/ops11x/
+RUN UV_OFFLINE=0 UV_PROJECT_ENVIRONMENT="${VENV_DIR}" uv sync --project /opt/ops11x --frozen --no-install-project --no-cache && \
+    "${VENV_DIR}/bin/ansible-galaxy" collection install \
+      -p /opt/ops11x/ansible_collections \
+      "community.general:==${ANSIBLE_COMMUNITY_GENERAL_VERSION}" \
+      "community.docker:==${ANSIBLE_COMMUNITY_DOCKER_VERSION}"
 
 # Assemble pinned static Go/Rust release binaries and verify upstream SHA-256 checksums (zero curl|sh).
 ARG VERIFY_UPSTREAM_CHECKSUMS=1
@@ -47,6 +51,7 @@ RUN set -euo pipefail && \
     arch="${TARGETARCH}" && \
     trivy_arch="$([ "${arch}" = "arm64" ] && echo "ARM64" || echo "64bit")" && \
     gitleaks_arch="$([ "${arch}" = "arm64" ] && echo "arm64" || echo "x64")" && \
+    squawk_arch="$([ "${arch}" = "arm64" ] && echo "arm64" || echo "x64")" && \
     conftest_arch="$([ "${arch}" = "arm64" ] && echo "arm64" || echo "x86_64")" && \
     verify_sha() { \
       local file="$1" sum_url="$2" pattern="$3"; \
@@ -79,11 +84,12 @@ RUN set -euo pipefail && \
     bzip2 -dc /tmp/ops-dl/restic.bz2 > "${TOOL_BIN_DIR}/restic" && \
     curl -fsSL "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-${arch}" -o "${TOOL_BIN_DIR}/cosign" && \
     verify_sha "${TOOL_BIN_DIR}/cosign" "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign_checksums.txt" "cosign-linux-${arch}$" && \
-    curl -fsSL "https://github.com/sbdchd/squawk/releases/download/v${SQUAWK_VERSION}/squawk-linux-${arch}" -o "${TOOL_BIN_DIR}/squawk" && \
+    curl -fsSL "https://github.com/sbdchd/squawk/releases/download/v${SQUAWK_VERSION}/squawk-linux-${squawk_arch}" -o "${TOOL_BIN_DIR}/squawk" && \
     curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${gitleaks_arch}.tar.gz" -o /tmp/ops-dl/gitleaks.tgz && \
     verify_sha /tmp/ops-dl/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_checksums.txt" "gitleaks_${GITLEAKS_VERSION}_linux_${gitleaks_arch}\\.tar\\.gz$" && \
     tar -xzf /tmp/ops-dl/gitleaks.tgz -C "${TOOL_BIN_DIR}" gitleaks && \
-    curl -fsSL "https://github.com/GreenmaskIO/greenmask/releases/download/v${GREENMASK_VERSION}/greenmask-linux-${arch}" -o "${TOOL_BIN_DIR}/greenmask" && \
+    curl -fsSL "https://github.com/GreenmaskIO/greenmask/releases/download/v${GREENMASK_VERSION}/greenmask-linux-${arch}.tar.gz" -o /tmp/ops-dl/greenmask.tgz && \
+    tar -xzf /tmp/ops-dl/greenmask.tgz -C "${TOOL_BIN_DIR}" greenmask && \
     chmod 0755 "${TOOL_BIN_DIR}"/* && \
     sha256sum "${TOOL_BIN_DIR}"/* > /opt/ops11x/bin.sha256sums && \
     rm -rf /tmp/ops-dl
@@ -124,6 +130,7 @@ LABEL org.opencontainers.image.title="sinfallas/base-ops-11x" \
       org.opencontainers.image.source="https://github.com/tecno-consultores/ops-11x"
 
 RUN apt-get update && \
+    apt-get upgrade -y --no-install-recommends && \
     apt-get install -y --no-install-recommends ca-certificates zstd openssh-client && \
     rm -rf /var/lib/apt/lists/* && \
     (getent group 10001 >/dev/null || groupadd -g 10001 opsgroup) && \
@@ -135,6 +142,7 @@ ENV HOME=/tmp \
     PATH="/opt/ops11x/bin:/opt/ops11x/venv/bin:${PATH}" \
     PYTHONDONTWRITEBYTECODE=1 \
     ANSIBLE_LOCAL_TEMP=/tmp/.ansible \
+    ANSIBLE_COLLECTIONS_PATH=/opt/ops11x/ansible_collections \
     QA_OFFLINE=1
 
 WORKDIR /app

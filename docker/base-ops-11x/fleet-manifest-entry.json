@@ -4,9 +4,9 @@
   "group": "ops-11x",
   "source_dir": "docker/base-ops-11x",
   "repo": "sinfallas/base-ops-11x",
-  "tag": "1.0.0",
-  "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
-  "digest_rotation_note": "Replace placeholder digest via qa-11x-fleet-sync rotate -> export-lock after publishing multi-arch build to Docker Hub.",
+  "tag": "1.0.1",
+  "digest": "sha256:fbaad34a579ccaad932b2cbe191a2b5ab17050a9452ba09ee83cd226f8cd2770",
+  "digest_rotation_note": "Published linux/amd64 OCI index digest for sinfallas/base-ops-11x:1.0.1 on Docker Hub (0 OS/Python HIGH/CRITICAL CVEs); rotate via qa-11x-fleet-sync when adding linux/arm64 multi-arch build.",
   "required_platforms": [
     "linux/amd64",
     "linux/arm64"

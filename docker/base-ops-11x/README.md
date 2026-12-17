@@ -8,7 +8,7 @@
 Hardened non-root multi-stage Dockerfile assembling the pinned `ops-11x` 2026 toolset:
 
 - **Static Go/Rust CLIs:** `opentofu`, `tflint`, `sops`, `age`, `conftest`, `trivy`, `restic`, `zstd`, `cosign`, `squawk`, `gitleaks` (MIT), `greenmask` (Apache-2.0)
-- **Minimal Python Virtualenv:** `ansible-core`, `ansible-lint`
+- **Minimal Python Virtualenv:** `ansible-core`, `ansible-lint` (plus pre-baked `community.general` and `community.docker` collections)
 - **Security Profile:** Pinned `@sha256:` base image, `UID/GID 10001`, `HOME=/tmp`, zero secrets, compatible with `--read-only --cap-drop=ALL --security-opt=no-new-privileges:true --network none`.
 
 ## Usage
@@ -26,5 +26,5 @@ Verify the image contract offline (`--network none`, non-root `UID != 0`, `0` `/
 ```bash
 make qa-lab-image
 # Or with deterministic JSON output for AI agents:
-./scripts/run-image-lab.sh --image sinfallas/base-ops-11x:1.0.0 --json
+./scripts/run-image-lab.sh --image sinfallas/base-ops-11x:1.0.1 --json
 ```

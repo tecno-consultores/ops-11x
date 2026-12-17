@@ -54,7 +54,7 @@ export async function runCli(runtime: CliRuntime): Promise<number> {
         status: "PASS",
         exit_code: 0,
         diagnostic_code: "OPS-MCP-000",
-        version: "1.0.0",
+        version: "1.0.1",
         tools_count: OPS11X_MCP_TOOL_NAMES.length,
         tools_ceiling: 8,
         tools: [...OPS11X_MCP_TOOL_NAMES],

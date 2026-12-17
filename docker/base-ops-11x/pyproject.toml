@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# Lockfile-pinned Ansible virtualenv dependencies for sinfallas/base-ops-11x (QA-DOCKER-LOCK-01).
+
+[project]
+name = "base-ops-11x-ansible-env"
+version = "1.0.1"
+requires-python = ">=3.15,<3.16"
+dependencies = [
+    "ansible-core==2.22.1",
+    "ansible-lint==26.11.1",
+]

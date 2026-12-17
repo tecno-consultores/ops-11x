@@ -104,12 +104,16 @@ qa-dr:
 	@./scripts/run-dr-restore-drill.sh --output "$(PROJECT_DIR)/.agents/.cache/dr_restore_report.json"
 
 qa-tofu:
-	@echo "🏗️  [ops-11x | 11X] Running opt-in OpenTofu mock_provider tests & Conftest OPA checks (requires sinfallas/base-ops-11x)..."
+	@echo "🏗️  [ops-11x | 11X] Running offline OpenTofu, Conftest OPA & Ansible syntax checks (sinfallas/base-ops-11x)..."
 	@docker compose --profile ops-tools --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" qa-ops-tools -c '\
-		cp -r /app/blueprints/opentofu /tmp/opentofu-check && \
-		tofu -chdir=/tmp/opentofu-check/tests init -backend=false && \
-		tofu -chdir=/tmp/opentofu-check/tests test && \
-		conftest test -p /tmp/opentofu-check/policies /app/tests/lab/degraded/tfplan-destructive-db.json'
+		set -euo pipefail; \
+		cp -r /app/blueprints/opentofu /tmp/opentofu-check; \
+		tofu fmt -check -recursive /tmp/opentofu-check; \
+		tofu -chdir=/tmp/opentofu-check/modules/inventory_output init -backend=false >/dev/null && tofu -chdir=/tmp/opentofu-check/modules/inventory_output validate; \
+		tofu -chdir=/tmp/opentofu-check/modules/ssh_existing init -backend=false >/dev/null && tofu -chdir=/tmp/opentofu-check/modules/ssh_existing validate; \
+		if conftest test --all-namespaces -p /tmp/opentofu-check/policies /app/tests/lab/degraded/tfplan-destructive-db.json; then echo "ERROR: expected Conftest policy denial" >&2; exit 1; fi; \
+		cp -r /app/blueprints/ansible-semaphore /tmp/ansible-check; \
+		ansible-playbook --syntax-check -i "localhost," /tmp/ansible-check/site.yml'
 
 qa-lab:
 	@echo "🧪 [ops-11x | 11X] Running offline trimodal lab and qa-11x-hub dogfooding..."

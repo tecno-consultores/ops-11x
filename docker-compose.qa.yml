@@ -4,7 +4,7 @@
 
 services:
   qa-python:
-    image: sinfallas/base-python-uv@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653
+    image: sinfallas/base-python-uv@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7
     hostname: ops11x_qa_python
     pull_policy: if_not_present
     mem_limit: 2g
@@ -104,7 +104,7 @@ services:
   qa-ops-tools:
     profiles:
       - ops-tools
-    image: "${OPS_TOOLS_IMAGE:-sinfallas/base-ops-11x@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653}"
+    image: "${OPS_TOOLS_IMAGE:-sinfallas/base-ops-11x@sha256:fbaad34a579ccaad932b2cbe191a2b5ab17050a9452ba09ee83cd226f8cd2770}"
     build:
       context: ./docker/base-ops-11x
       dockerfile: Dockerfile
