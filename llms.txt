@@ -32,7 +32,7 @@ Non-interactive, 0 ANSI (`NO_COLOR=1`); `--json` minified summary-first (`PASS <
 - `20`: NOT_APPLICABLE (`OPS-IMG-NA-001`, `OPS-DR-NA-001`)
 - `126`: SSH forced-command rejected (`ops-11x-deploy-gate`)
 
-## Frozen 8/8 RO MCP Tools (`@sinfallas/mcp-ops-11x`, `tools/list <= 5 KB`)
+## Frozen 8/8 MCP Tools (`@sinfallas/mcp-ops-11x`, 7 RO + 1 local scaffold, `tools/list <= 5 KB`)
 `inspect_infra_topology`, `audit_infra_hardening`, `evaluate_deploy_gate`, `generate_release_runbook`, `bootstrap_or_merge_ops`, `analyze_plan_blast_radius`, `verify_dr_backup_restore`, `audit_live_drift`.
 
 ## Frozen Contracts (`contracts/v1.0.0-freeze.json`)
