@@ -475,8 +475,8 @@ def test_c01_hmac_sha256_and_cosign_sidecars_pass_and_fail_closed(
     monkeypatch.delenv("FLEET_SIGNING_KEY", raising=False)
 
     topo = _write_topology(tmp_path, require_qa=True, stateful=False)
-    att_secret = "unit-test-attestation-hmac-material"
-    fleet_secret = "unit-test-fleet-hmac-material"
+    att_secret = "unit-test-attestation-hmac-material"  # qa-secret-fixture-ok
+    fleet_secret = "unit-test-fleet-hmac-material"  # qa-secret-fixture-ok
 
     # Embedded HMAC + unsigned fleet.lock passes when QA11X_ATTESTATION_HMAC_KEY is set
     att_hmac = _write_attestation(tmp_path, filename="att_h.json", hmac_key=att_secret)

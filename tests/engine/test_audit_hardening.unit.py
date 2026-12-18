@@ -363,16 +363,16 @@ def test_h06_sec06_expanded_secret_redaction_and_non_secret_preservation() -> No
     from engine._sarif_rules import redact_sec06_text
 
     secrets = (
-        "AKIAIOSFODNN7EXAMPLE",
-        "ASIAIOSFODNN7EXAMPLE",
-        "ghp_1234567890abcdef1234567890abcdef1234",
-        "github_pat_11ABCDEF0123456789_xyz123",
-        "glpat-abcdefghijklmnopqrst",
-        "xoxb-123456789012-abcdefghijkl",
-        "xoxp-123456789012-mnopqrstuvwx",
-        "sk-1234567890abcdef123456",
-        "sk-ant-api03-1234567890abcdef",
-        "-----BEGIN RSA PRIVATE KEY-----",
+        "AKIAIOSFODNN7EXAMPLE",  # qa-secret-fixture-ok
+        "ASIAIOSFODNN7EXAMPLE",  # qa-secret-fixture-ok
+        "ghp_1234567890abcdef1234567890abcdef1234",  # qa-secret-fixture-ok
+        "github_pat_11ABCDEF0123456789_xyz123",  # qa-secret-fixture-ok
+        "glpat-abcdefghijklmnopqrst",  # qa-secret-fixture-ok
+        "xoxb-123456789012-abcdefghijkl",  # qa-secret-fixture-ok
+        "xoxp-123456789012-mnopqrstuvwx",  # qa-secret-fixture-ok
+        "sk-1234567890abcdef123456",  # qa-secret-fixture-ok
+        "sk-ant-api03-1234567890abcdef",  # qa-secret-fixture-ok
+        "-----BEGIN RSA PRIVATE KEY-----",  # qa-secret-fixture-ok
         "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyMTIzIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV",
         "Bearer super-secret-bearer-token-99",
         "postgres://admin:SuperPass99@db.internal:5432/app",
