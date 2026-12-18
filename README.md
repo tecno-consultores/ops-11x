@@ -3,7 +3,7 @@
 
 # 🛡️ `ops-11x` — Sovereign Infrastructure & Secure Delivery
 
-> 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](README.es.md)
+> 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](README.es.md) · 📚 **[Full Documentation (`docs-11x`)](https://docs-11x.tecnoconsultores.net/ops-11x/)**
 
 **100% MIT Open Source** modular monorepo (`tecno-consultores/ops-11x`) for sovereign, reproducible, and auditable infrastructure provisioning, hardening, deployment, backup, and deterministic rollback across self-hosted GitLab, Linux servers (Ubuntu LTS & Debian Stable), Proxmox VE, AWS, and Azure.
 

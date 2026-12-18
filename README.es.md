@@ -3,7 +3,7 @@
 
 # 🛡️ `ops-11x` — Infraestructura Soberana y Entrega Segura
 
-> 🌐 **Idioma:** [🇬🇧 Read in English (Canonical)](README.md) · **Español (Espejo 1:1)**
+> 🌐 **Idioma:** [🇬🇧 Read in English (Canonical)](README.md) · **Español (Espejo 1:1)** · 📚 **[Documentación Completa (`docs-11x`)](https://docs-11x.tecnoconsultores.net/es/ops-11x/)**
 
 Monorepo modular **100% MIT Open Source** (`tecno-consultores/ops-11x`) para el aprovisionamiento, endurecimiento, despliegue seguro, respaldo cifrado y rollback determinista sobre infraestructura real (GitLab autohosteado, servidores Linux Ubuntu LTS y Debian Stable, Proxmox VE, AWS y Azure).
 
