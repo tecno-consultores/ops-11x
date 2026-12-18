@@ -16,7 +16,7 @@
     "test:unit": "node --test --experimental-test-coverage --test-coverage-include='dist/src/**/*.js' --test-coverage-lines=95 --test-coverage-functions=95 dist/tests/*.test.js"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.27.0",
-    "zod": "^3.24.0"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
   }
 }

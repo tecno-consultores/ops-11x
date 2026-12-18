@@ -41,8 +41,8 @@
 
 | Direction | Contract | Version | Regression Guard | Enforcement |
 | :--- | :--- | :---: | :---: | :--- |
-| `qa-11x` → `ops-11x` | `pr_verdict_attestation.json` | `1` (int) | `R1` + `Waves 4–5` | Opt-in via `require_qa11x_verdict`; fail-closed unless `APTO PARA MERGE`/`CERTIFIED_CLEAN`; accepts `manifest_sha256: string \| null`. |
-| `qa-11x` → `ops-11x` | `dist/fleet.lock.json` | `"1.0"` | `R2` | Fail-closed when provided and missing target `@sha256:` digest. |
+| `qa-11x` → `ops-11x` | `pr_verdict_attestation.json` | `1` (int) | `R1` + `Waves 4–5` + `C-01` | Opt-in via `require_qa11x_verdict`; fail-closed unless `verdict == "APTO PARA MERGE"`, `worktree_clean == true`, duplicate-key-free JSON, verified canonical `attestation_sha256`, and optional HMAC/`.sha256`/`.cosign.bundle` sidecars; accepts `manifest_sha256: string \| null`. |
+| `qa-11x` → `ops-11x` | `dist/fleet.lock.json` | `"1.0"` | `R2` + `C-01` | Fail-closed on duplicate JSON keys, uncertified/missing target `@sha256:` entry (`certified == true` required), or tampered `.sha256`/`.hmac`/`.cosign.bundle` sidecars. |
 | `qa-11x` ↔ `ops-11x` | `architecture/*.calm.json` | CALM | `R5` | Discovers both `calm.json` and `*.calm.json`. |
 | `ops-11x` → `qa-11x` | `*.sarif` (`OPS-*`, `GITLEAKS-*`) | `"2.1.0"` | `R6` + `SEC-06` | 4 severities (`CRITICAL`..`LOW`), ignores `status: "rejected"`, emits `partialFingerprints.primaryLocationLineHash`, strips source snippets/secrets/PII. |
 

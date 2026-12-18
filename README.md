@@ -18,7 +18,7 @@
 
 | Law | Non-Negotiable Rule |
 | :--- | :--- |
-| **`OPS-RULE-ZERO`** | All audits, linters, `.deb` builds, plan checks, and offline labs run in serialized non-root ephemeral Linux containers (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--rm --restart=no --cap-drop=ALL --network none`). Never mount `/var/run/docker.sock` inside agent or CI build containers. |
+| **`OPS-RULE-ZERO`** | All audits, linters, Launchpad.net payload verifications, plan checks, and offline labs run in serialized non-root ephemeral Linux containers (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--rm --restart=no --cap-drop=ALL --network none`). Never mount `/var/run/docker.sock` inside agent or CI build containers. |
 | **`OPS-DEPLOY-GATE-01`** | AI agents and `@sinfallas/mcp-ops-11x` (`<= 8` strictly read-only/plan/gate tools) **never mutate live infrastructure**. They classify blast radius, verify gates, and emit deterministic operator runbooks and rollback commands for explicit human execution (or protected GitLab `when: manual` → Semaphore API / SSH forced-command). |
 | **`OPS-BACKUP-BEFORE-MUTATE-01`** | No stateful deployment passes the deploy gate without verified encrypted `Restic` backup policy + consistent logical dump (`pg_dump`/`mysqldump`) and retained `N-1` `@sha256:` image digest for deterministic rollback (`< 15s`). |
 | **`OPS-ZERO-CLEARTEXT-SECRETS-01`** | Zero `.env` files or private keys in Git or logs. Declarative secrets use `SOPS + age` in Git; runtime SSH/SOPS execution keys live strictly inside Semaphore Vault (or restricted SSH forced-command `ops-11x-deploy-gate`). |

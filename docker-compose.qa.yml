@@ -4,7 +4,7 @@
 
 services:
   qa-python:
-    image: sinfallas/base-python-uv@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7
+    image: sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7
     hostname: ops11x_qa_python
     pull_policy: if_not_present
     mem_limit: 2g
@@ -31,7 +31,7 @@ services:
     working_dir: /app
 
   qa-node:
-    image: sinfallas/base-node-ionic@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9
+    image: sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9
     hostname: ops11x_qa_node
     pull_policy: if_not_present
     mem_limit: 2g

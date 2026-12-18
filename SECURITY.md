@@ -11,7 +11,7 @@ Security is a constitutional invariant of `tecno-consultores/ops-11x`, not an op
 
 ## 1. Constitutional Security Guarantees
 
-1. **`OPS-RULE-ZERO`:** All audits, linters, `.deb` builds, and lab checks execute in serialized non-root ephemeral Docker containers (`--rm --restart=no --cap-drop=ALL --network none`, `QA_MAX_CONCURRENT_CONTAINERS=1`). `/var/run/docker.sock` is NEVER mounted inside agent or CI build containers.
+1. **`OPS-RULE-ZERO`:** All audits, linters, Launchpad.net payload verifications, and lab checks execute in serialized non-root ephemeral Docker containers (`--rm --restart=no --cap-drop=ALL --network none`, `QA_MAX_CONCURRENT_CONTAINERS=1`). `/var/run/docker.sock` is NEVER mounted inside agent or CI build containers.
 2. **`OPS-DEPLOY-GATE-01`:** `@sinfallas/mcp-ops-11x` exposes strictly read-only, plan, and gate tools (`8/8` frozen ceiling in `v1.0.0`). Neither the MCP server nor any AI agent executes live SSH, `ansible-playbook`, `tofu apply`, or remote container mutations.
 3. **`OPS-BACKUP-BEFORE-MUTATE-01`:** Stateful deployments fail closed at `evaluate_deploy_gate` without verified encrypted `Restic` backup policy + consistent logical dumps and a retained `N-1` `@sha256:` rollback digest (`< 15s` rollback target).
 4. **`OPS-ZERO-CLEARTEXT-SECRETS-01`:** Zero `.env` files, private keys, or API tokens in Git repositories or CI logs. Declarative secrets are encrypted with `SOPS + age`; execution SSH keys reside exclusively in Semaphore Vault (or restricted SSH forced-command `ops-11x-deploy-gate` accepting only `deploy|rollback <app> <sha256>`).

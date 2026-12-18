@@ -263,8 +263,15 @@ def test_req062_req063_ai_gateway_blueprints_and_role() -> None:
     route = (ai_dir / "traefik-ai-route.yml").read_text(encoding="utf-8")
     readme = (ai_dir / "README.md").read_text(encoding="utf-8")
 
-    assert "ollama/ollama@sha256:" in compose
-    assert "maximhq/bifrost@sha256:" in compose
+    assert (
+        "ollama/ollama:0.6.5@sha256:96b7667cb536ab69bfd5cc0c2bd1e29602218e076fe6d34f402b786f17b4fde0"
+        in compose
+    )
+    assert (
+        "maximhq/bifrost@sha256:1d0a243bf1d1c3e52c4673e0b8a0fca937774c3172e46023d1b5865cde76352e"
+        in compose
+    )
+    assert "4f1d2e3a" not in compose
     assert "OLLAMA_MODELS:" in compose
     assert "127.0.0.1:11434:11434" in compose
     assert "127.0.0.1:8085:8085" in compose
@@ -880,7 +887,7 @@ def test_calm_controls_use_offline_bundled_requirement_schema_and_ci_digest_pari
     py_line = next(
         line.strip()
         for line in compose_txt.splitlines()
-        if "sinfallas/base-python-uv@sha256:" in line
+        if "sinfallas/base-python-uv:3.15@sha256:" in line
     )
     py_image = py_line.split("image:", 1)[1].strip()
     assert py_image in ci_txt, f"CI workflow must pre-pull {py_image}"

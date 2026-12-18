@@ -54,9 +54,9 @@ coverage/
 npm-debug.log*
 pnpm-debug.log*
 
-# Debian Packaging & Artifact Builds (packaging/deb/)
-packaging/deb/dist/
-packaging/deb/build/
+# Launchpad.net Manual Debian Payload Verification & Local Packaging Outputs
+packaging/deb-payloads/dist/
+packaging/deb-payloads/build/
 *.deb
 *.changes
 *.buildinfo

@@ -20,6 +20,17 @@ from engine._cli_ux import (
     emit_dual_output,
     outcome_for,
 )
+from engine._deploy_crypto import (
+    DIGEST_RE,
+    HEX64_RE,
+    read_strict_json_file,
+    resolve_attestation_hmac_key,
+    resolve_fleet_hmac_key,
+    validate_attestation_fields,
+    validate_fleet_lock_data,
+    verify_attestation_sidecars,
+    verify_fleet_lock_sidecars,
+)
 from engine.inspect_topology import (
     TopologyValidationError,
     is_topology_stateful,
@@ -27,9 +38,6 @@ from engine.inspect_topology import (
 )
 
 _APP_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
-_DIGEST_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
-_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
-_ACCEPTED_QA11X_VERDICTS = frozenset({"APTO PARA MERGE", "CERTIFIED_CLEAN"})
 
 
 @dataclass(frozen=True)
@@ -43,6 +51,8 @@ class DeployGateRequest:
     attestation_path: Path | None = None
     fleet_lock_path: Path | None = None
     backup_verified: bool = True
+    hmac_key: str | None = None
+    fleet_hmac_key: str | None = None
 
 
 @dataclass
@@ -62,7 +72,7 @@ def _check_release_identifiers(req: DeployGateRequest, acc: _EvalAccumulator) ->
         _record(acc, "TARGET_APP_SLUG", "FAILED", "target_app must be a lowercase slug")
     else:
         _record(acc, "TARGET_APP_SLUG", "PASSED", f"Valid app slug '{req.target_app}'")
-    if not _DIGEST_RE.fullmatch(req.image_digest):
+    if not DIGEST_RE.fullmatch(req.image_digest):
         _record(
             acc,
             "IMAGE_DIGEST_PINNED",
@@ -78,8 +88,12 @@ def _check_release_identifiers(req: DeployGateRequest, acc: _EvalAccumulator) ->
         )
 
 
+def _exists_file_or_symlink(path: Path) -> bool:
+    return path.is_file() or path.is_symlink()
+
+
 def _evaluate_qa11x_attestation(
-    require_verdict: bool, att_path: Path | None, acc: _EvalAccumulator
+    require_verdict: bool, req: DeployGateRequest, acc: _EvalAccumulator
 ) -> dict[str, Any]:
     if not require_verdict:
         _record(
@@ -93,93 +107,67 @@ def _evaluate_qa11x_attestation(
             "status": "SKIPPED_STANDALONE",
             "manifest_sha256": None,
         }
-    if att_path is None or not att_path.is_file():
+    att_path = req.attestation_path
+    if att_path is None or not _exists_file_or_symlink(att_path):
         _record(
             acc, "QA11X_ATTESTATION", "FAILED", "Missing pr_verdict_attestation.json"
         )
         return {"required": True, "status": "FAILED", "manifest_sha256": None}
-    return _validate_attestation_file(att_path, acc)
+    return _validate_attestation_file(att_path, req.hmac_key, acc)
 
 
 def _valid_manifest_or_none(data: Any) -> str | None:
     manifest = data.get("manifest_sha256") if isinstance(data, dict) else None
-    if isinstance(manifest, str) and _HEX64_RE.fullmatch(manifest):
+    if isinstance(manifest, str) and HEX64_RE.fullmatch(manifest):
         return manifest
     return None
 
 
-def _validate_attestation_file(att_path: Path, acc: _EvalAccumulator) -> dict[str, Any]:
+def _check_attestation_payload_and_sidecars(
+    att_path: Path,
+    raw_bytes: bytes,
+    data: Any,
+    explicit_hmac_key: str | None,
+) -> str | None:
+    field_err = validate_attestation_fields(data)
+    if field_err is not None:
+        return field_err
+    hmac_key = resolve_attestation_hmac_key(explicit_hmac_key)
+    return verify_attestation_sidecars(att_path, raw_bytes, data, hmac_key)
+
+
+def _validate_attestation_file(
+    att_path: Path, explicit_hmac_key: str | None, acc: _EvalAccumulator
+) -> dict[str, Any]:
     try:
-        data = json.loads(att_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        _record(
-            acc, "QA11X_ATTESTATION", "FAILED", f"Malformed attestation JSON: {exc}"
-        )
+        raw_bytes, data = read_strict_json_file(att_path)
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        _record(acc, "QA11X_ATTESTATION", "FAILED", f"Invalid attestation JSON: {exc}")
         return {"required": True, "status": "FAILED", "manifest_sha256": None}
-    err = _check_attestation_fields(data)
     valid_manifest = _valid_manifest_or_none(data)
-    if err:
+    err = _check_attestation_payload_and_sidecars(
+        att_path, raw_bytes, data, explicit_hmac_key
+    )
+    if err is not None:
         _record(acc, "QA11X_ATTESTATION", "FAILED", err)
         return {"required": True, "status": "FAILED", "manifest_sha256": valid_manifest}
     _record(
         acc,
         "QA11X_ATTESTATION",
         "PASSED",
-        f"QA-11X verdict '{data['verdict']}' verified",
+        f"QA-11X verdict '{data['verdict']}' and SHA-256 seal verified",
     )
     return {"required": True, "status": "PASSED", "manifest_sha256": valid_manifest}
 
 
-def _is_valid_manifest_field(manifest: Any) -> bool:
-    if manifest is None:
-        return True
-    return isinstance(manifest, str) and bool(_HEX64_RE.fullmatch(manifest))
-
-
-def _check_attestation_fields(data: Any) -> str | None:
-    if not isinstance(data, dict):
-        return "Attestation root must be a JSON object"
-    if type(data.get("schema_version")) is not int or data.get("schema_version") != 1:
-        return "schema_version must equal integer 1"
-    if not _is_valid_manifest_field(data.get("manifest_sha256")):
-        return "manifest_sha256 must be 64-hex string or null (R1)"
-    return _check_attestation_verdict(data)
-
-
-def _check_attestation_verdict(data: dict[str, Any]) -> str | None:
-    breaker = data.get("breaker_health")
-    gate = data.get("release_gate")
-    checks: tuple[tuple[bool, str], ...] = (
-        (
-            data.get("verdict") not in _ACCEPTED_QA11X_VERDICTS,
-            f"QA-11X verdict '{data.get('verdict')}' is not approved",
-        ),
-        (
-            bool(data.get("blocking_reasons")),
-            "QA-11X attestation reports non-empty blocking_reasons",
-        ),
-        (
-            isinstance(breaker, dict) and breaker.get("blocked") is True,
-            "QA-11X circuit breaker is blocked",
-        ),
-        (
-            isinstance(gate, dict) and gate.get("decision") == "NO_GO",
-            "QA-11X release_gate decision is NO_GO",
-        ),
-    )
-    for failed, message in checks:
-        if failed:
-            return message
-    return None
-
-
 def _evaluate_fleet_lock(
-    lock_path: Path | None, image_digest: str, acc: _EvalAccumulator
+    req: DeployGateRequest, acc: _EvalAccumulator
 ) -> dict[str, Any]:
+    lock_path = req.fleet_lock_path
     if lock_path is None:
         _record(acc, "FLEET_LOCK_PARITY", "SKIPPED", "No fleet.lock.json provided")
         return {"evaluated": False, "status": "SKIPPED"}
-    if not lock_path.is_file():
+    if not _exists_file_or_symlink(lock_path):
         _record(
             acc,
             "FLEET_LOCK_PARITY",
@@ -187,63 +175,41 @@ def _evaluate_fleet_lock(
             f"fleet.lock.json not found: {lock_path}",
         )
         return {"evaluated": True, "status": "FAILED"}
-    return _validate_fleet_lock_file(lock_path, image_digest, acc)
+    return _validate_fleet_lock_file(lock_path, req, acc)
 
 
-def _is_fleet_v1_dict(data: Any) -> bool:
-    return isinstance(data, dict) and data.get("schema_version") == "1.0"
+def _check_fleet_payload_and_sidecars(
+    lock_path: Path,
+    raw_bytes: bytes,
+    data: Any,
+    req: DeployGateRequest,
+) -> str | None:
+    data_err = validate_fleet_lock_data(data, req.image_digest)
+    if data_err is not None:
+        return data_err
+    fleet_key, require_hmac = resolve_fleet_hmac_key(req.fleet_hmac_key, req.hmac_key)
+    return verify_fleet_lock_sidecars(lock_path, raw_bytes, fleet_key, require_hmac)
 
 
 def _validate_fleet_lock_file(
-    lock_path: Path, image_digest: str, acc: _EvalAccumulator
+    lock_path: Path, req: DeployGateRequest, acc: _EvalAccumulator
 ) -> dict[str, Any]:
     try:
-        data = json.loads(lock_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        _record(acc, "FLEET_LOCK_PARITY", "FAILED", f"Malformed fleet.lock.json: {exc}")
+        raw_bytes, data = read_strict_json_file(lock_path)
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        _record(acc, "FLEET_LOCK_PARITY", "FAILED", f"Invalid fleet.lock.json: {exc}")
         return {"evaluated": True, "status": "FAILED"}
-    if not _is_fleet_v1_dict(data):
-        _record(
-            acc,
-            "FLEET_LOCK_PARITY",
-            "FAILED",
-            "fleet.lock.json schema_version must be '1.0' (R2)",
-        )
-        return {"evaluated": True, "status": "FAILED"}
-    digests = _collect_fleet_digests(data)
-    if not digests or image_digest not in digests:
-        _record(
-            acc,
-            "FLEET_LOCK_PARITY",
-            "FAILED",
-            "image_digest not present in certified fleet.lock.json (fail-closed on empty/missing)",
-        )
+    err = _check_fleet_payload_and_sidecars(lock_path, raw_bytes, data, req)
+    if err is not None:
+        _record(acc, "FLEET_LOCK_PARITY", "FAILED", err)
         return {"evaluated": True, "status": "FAILED"}
     _record(
         acc,
         "FLEET_LOCK_PARITY",
         "PASSED",
-        "fleet.lock.json v1.0 digest parity verified",
+        "fleet.lock.json v1.0 certified digest parity verified",
     )
     return {"evaluated": True, "status": "PASSED"}
-
-
-def _extract_digest_value(entry: Any) -> str | None:
-    if isinstance(entry, str):
-        return entry
-    if isinstance(entry, dict) and isinstance(entry.get("digest"), str):
-        return str(entry["digest"])
-    return None
-
-
-def _collect_fleet_digests(data: dict[str, Any]) -> set[str]:
-    images = data.get("images")
-    entries = (
-        images
-        if isinstance(images, list)
-        else (list(images.values()) if isinstance(images, dict) else [])
-    )
-    return {d for item in entries if (d := _extract_digest_value(item)) is not None}
 
 
 def _evaluate_backup_and_rollback(
@@ -290,7 +256,7 @@ def _check_optional_rollback(
             "SKIPPED",
             "Stateless release without prior N-1 digest",
         )
-    elif _DIGEST_RE.fullmatch(rollback_digest):
+    elif DIGEST_RE.fullmatch(rollback_digest):
         _record(
             acc,
             "ROLLBACK_N_MINUS_1",
@@ -309,7 +275,7 @@ def _check_optional_rollback(
 def _check_stateful_rollback(
     rollback_digest: str | None, image_digest: str, acc: _EvalAccumulator
 ) -> None:
-    if rollback_digest is None or not _DIGEST_RE.fullmatch(rollback_digest):
+    if rollback_digest is None or not DIGEST_RE.fullmatch(rollback_digest):
         _record(
             acc,
             "ROLLBACK_N_MINUS_1",
@@ -346,8 +312,8 @@ def evaluate_deploy_gate(req: DeployGateRequest) -> dict[str, Any]:
     _check_release_identifiers(req, acc)
     stateful = is_topology_stateful(topology)
     require_qa = bool(topology["artifact_delivery"]["require_qa11x_verdict"])
-    qa_meta = _evaluate_qa11x_attestation(require_qa, req.attestation_path, acc)
-    fleet_meta = _evaluate_fleet_lock(req.fleet_lock_path, req.image_digest, acc)
+    qa_meta = _evaluate_qa11x_attestation(require_qa, req, acc)
+    fleet_meta = _evaluate_fleet_lock(req, acc)
     _evaluate_backup_and_rollback(topology, req, stateful, acc)
     verdict = "GO" if not acc.blockers else "NO_GO"
     return {
@@ -379,6 +345,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--rollback-digest", default=None)
     parser.add_argument("--attestation", default=None)
     parser.add_argument("--fleet-lock", default=None)
+    parser.add_argument("--hmac-key", default=None)
+    parser.add_argument("--fleet-hmac-key", default=None)
     parser.add_argument("--backup-unverified", action="store_true")
     parser.add_argument("--output", default=None)
     add_dual_ux_flags(parser)
@@ -416,6 +384,8 @@ def main(argv: list[str] | None = None) -> int:
         attestation_path=_opt_path(args.attestation),
         fleet_lock_path=_opt_path(args.fleet_lock),
         backup_verified=not args.backup_unverified,
+        hmac_key=args.hmac_key,
+        fleet_hmac_key=args.fleet_hmac_key,
     )
     try:
         result = evaluate_deploy_gate(req)

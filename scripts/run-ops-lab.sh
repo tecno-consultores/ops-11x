@@ -9,7 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 readonly REPO_ROOT
-readonly QA_PYTHON_IMAGE="${QA_PYTHON_IMAGE:-sinfallas/base-python-uv@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7}"
+readonly QA_PYTHON_IMAGE="${QA_PYTHON_IMAGE:-sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7}"
 export QA_MAX_CONCURRENT_CONTAINERS=1
 export COMPOSE_PARALLEL_LIMIT=1
 
@@ -194,6 +194,112 @@ with tempfile.TemporaryDirectory(prefix="ops11x-degraded-") as tmp:
         raise AssertionError("Expected RunbookBlockedError on NO_GO")
     except RunbookBlockedError:
         pass
+
+    # C-01 adversarial fail-closed mutants (CERTIFIED_CLEAN, dirty worktree, tampered sha256,
+    # uncertified fleet.lock, duplicate JSON keys, tampered .sha256/.hmac/.cosign.bundle)
+    for mutant in (
+        "pr_verdict_attestation.certified_clean.json",
+        "pr_verdict_attestation.dirty_worktree.json",
+        "pr_verdict_attestation.tampered_sha.json",
+    ):
+        m_gate = evaluate_deploy_gate(
+            DeployGateRequest(
+                topology_path=nom_dir / "client-topology.yaml",
+                target_app="nominal-app",
+                image_digest=DIGEST_NOMINAL,
+                rollback_digest=DIGEST_PREV,
+                attestation_path=deg / mutant,
+                fleet_lock_path=nom_dir / "dist/fleet.lock.json",
+            )
+        )
+        assert m_gate["verdict"] == "NO_GO", f"C-01 mutant failed open: {mutant}"
+
+    u_gate = evaluate_deploy_gate(
+        DeployGateRequest(
+            topology_path=nom_dir / "client-topology.yaml",
+            target_app="nominal-app",
+            image_digest=DIGEST_NOMINAL,
+            rollback_digest=DIGEST_PREV,
+            attestation_path=nom_dir / ".agents/artifacts/pr_verdict_attestation.json",
+            fleet_lock_path=deg / "fleet.lock.uncertified.json",
+        )
+    )
+    assert u_gate["verdict"] == "NO_GO", "C-01 uncertified fleet.lock failed open"
+
+    dup_att = deg / "dup_att.json"
+    dup_att.write_text(
+        '{"schema_version":1,"verdict":"BLOQUEADO","verdict":"APTO PARA MERGE"}',
+        encoding="utf-8",
+    )
+    assert (
+        evaluate_deploy_gate(
+            DeployGateRequest(
+                topology_path=nom_dir / "client-topology.yaml",
+                target_app="nominal-app",
+                image_digest=DIGEST_NOMINAL,
+                rollback_digest=DIGEST_PREV,
+                attestation_path=dup_att,
+                fleet_lock_path=nom_dir / "dist/fleet.lock.json",
+            )
+        )["verdict"]
+        == "NO_GO"
+    )
+
+    sidecar_dir = Path(tmp) / "c01-sidecars"
+    sidecar_dir.mkdir()
+    att_copy = sidecar_dir / "pr_verdict_attestation.json"
+    att_copy.write_bytes((nom_dir / ".agents/artifacts/pr_verdict_attestation.json").read_bytes())
+    fleet_copy = sidecar_dir / "fleet.lock.json"
+    fleet_copy.write_bytes((nom_dir / "dist/fleet.lock.json").read_bytes())
+    (sidecar_dir / "fleet.lock.json.sha256").write_text(f"{'0' * 64}  fleet.lock.json\n", encoding="utf-8")
+    assert (
+        evaluate_deploy_gate(
+            DeployGateRequest(
+                topology_path=nom_dir / "client-topology.yaml",
+                target_app="nominal-app",
+                image_digest=DIGEST_NOMINAL,
+                rollback_digest=DIGEST_PREV,
+                attestation_path=att_copy,
+                fleet_lock_path=fleet_copy,
+            )
+        )["verdict"]
+        == "NO_GO"
+    )
+    (sidecar_dir / "fleet.lock.json.sha256").unlink()
+    (sidecar_dir / "pr_verdict_attestation.json.hmac").write_text(
+        f"hmac-sha256:{'0' * 64}  pr_verdict_attestation.json\n", encoding="utf-8"
+    )
+    assert (
+        evaluate_deploy_gate(
+            DeployGateRequest(
+                topology_path=nom_dir / "client-topology.yaml",
+                target_app="nominal-app",
+                image_digest=DIGEST_NOMINAL,
+                rollback_digest=DIGEST_PREV,
+                attestation_path=att_copy,
+                fleet_lock_path=fleet_copy,
+                hmac_key="lab-test-hmac",
+            )
+        )["verdict"]
+        == "NO_GO"
+    )
+    (sidecar_dir / "pr_verdict_attestation.json.hmac").unlink()
+    (sidecar_dir / "pr_verdict_attestation.json.cosign.bundle").write_text(
+        '{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}', encoding="utf-8"
+    )
+    assert (
+        evaluate_deploy_gate(
+            DeployGateRequest(
+                topology_path=nom_dir / "client-topology.yaml",
+                target_app="nominal-app",
+                image_digest=DIGEST_NOMINAL,
+                rollback_digest=DIGEST_PREV,
+                attestation_path=att_copy,
+                fleet_lock_path=fleet_copy,
+            )
+        )["verdict"]
+        == "NO_GO"
+    )
 
 # 4. Dogfooding qa-11x-hub (REQ-024)
 hub_dir = LAB / "dogfood-qa-11x-hub"

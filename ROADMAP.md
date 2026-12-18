@@ -5,7 +5,7 @@
 
 > 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](ROADMAP.es.md)
 
-**Policy:** Living Roadmap Pattern A (mechanically verified by `verify_roadmap_consistency.py`; completed milestones are graduated into [CHANGELOG.md](CHANGELOG.md)).
+**Policy:** Living Roadmap Pattern A (mechanically verified by `@sinfallas/mcp-qa-11x` & `scripts/check_governance.py`; completed milestones are graduated into [CHANGELOG.md](CHANGELOG.md)).
 
 ## 📊 Milestones Summary
 

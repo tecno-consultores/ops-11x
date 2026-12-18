@@ -261,6 +261,15 @@ def test_req050_req051_req052_observability_lite_and_day2_roles() -> None:
     assert "redis" not in compose_text.lower()
     assert 'CACHE_URL: "locmem://"' in compose_text
     assert "internal: true" in compose_text
+    assert "4f1d2e3a" not in compose_text
+    for expected_img in (
+        "victoriametrics/victoria-metrics:v1.114.0@sha256:227ad53fd57a4b4430624898a1be0cac39431e1235fa0dc92f567cce38969344",
+        "victoriametrics/victoria-logs:v1.19.0-victorialogs@sha256:f8953691b4607c69fc54a1e3b3da2416fc1abba9b0bd18ac3a08da4d7a908dd4",
+        "glitchtip/glitchtip:v4.2.5@sha256:088939298aa5ccbe5de8b2a31fe92449884308912672ceacfc340c212f347bc1",
+        "crowdsecurity/crowdsec:v1.6.8@sha256:a018d49f36bffe6fa3b9c404303714004ff2722b160ba9889ae6470be0e2a1f1",
+        "henrygd/beszel:0.10.2@sha256:ea909d20f1526ae2ae27f616a9dcfbb3378f68e65873213dc74f5bbe38f4e863",
+    ):
+        assert expected_img in compose_text
 
     acquis = (obs_dir / "crowdsec-acquis.yaml").read_text(encoding="utf-8")
     assert "source: docker" not in acquis

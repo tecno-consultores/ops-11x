@@ -28,7 +28,7 @@
 | `packaging/deb-payloads/` & `scripts/` | Bash (manual Launchpad.net payloads & host drills) | `shellcheck -x`, `shfmt`, BATS unit & integration suites + rootless `kcov >= 95%`, `MANIFEST.json` contract validation (`Conflicts: gitlab-runner`), executable bit `100755` (`QA-GIT-MODE-01`), real disposable PG17 `--internal` DR drill. |
 | `blueprints/`, `docker/` & `schemas/` | OpenTofu, OPA Rego v1, Ansible, GitLab CI, Compose, Dockerfile, JSON Schema | `trivy config` (`0` HIGH/CRITICAL), Rego v1 OPA/Conftest policies, `tofu test` (`mock_provider`), JSON Schema validation, zero `:latest` images, zero `0.0.0.0` DB exposure. |
 | `architecture/` | FINOS CALM | `validate_calm_architecture` against `architecture/ops-11x.calm.json`. |
-| `docs/specs/features/` | SDD / EARS | `verify_spec_conformance.py` enforcing `REQ-NNN` traceability (`file:L<line>` + literal `REQ-NNN` in tests) with zero `PENDING`/`MISSING` `MUST` items before production code certification. |
+| `docs/specs/features/` | SDD / EARS | `scripts/check_governance.py` and pinned `@sinfallas/mcp-qa-11x@3.23.1` enforcing `REQ-NNN` traceability (`file:L<line>` + literal `REQ-NNN` in tests) with zero `PENDING`/`MISSING` `MUST` items before production code certification. |
 
 ---
 
@@ -37,7 +37,7 @@
 Active across `v0.1.0`–`v1.0.0`, `tests/lab/` validates every security invariant offline over a Docker `internal: true` network (host-orchestrated via `scripts/run-ops-lab.sh`):
 
 1. **Virgin:** Minimal valid `ssh_existing` topology without optional QA-11X attestation (`require_qa11x_verdict: false`).
-2. **Nominal (`nominal/`, `nominal-proxmox-zot/`, `nominal-observability-greenmask/`, `nominal-k8s-ai-gateway/`, `dogfood-qa-11x-hub/`):** Hardened topologies covering Traefik RO socket-proxy + TLS/OSHP, Restic encrypted backup policy, `N-1` `@sha256:` digest, valid `pr_verdict_attestation.json` v1 (`CERTIFIED_CLEAN`), `fleet.lock.json` v1.0, Proxmox + Zot, `observability-lite` (`928 MiB`, `0` `docker.sock`) + `Greenmask` masked SQL (`0` PII), and `k8s-helm` (`Pod Security restricted` + manual GitOps) + sovereign `ai-gateway` (`Ollama`+`Bifrost`).
+2. **Nominal (`nominal/`, `nominal-proxmox-zot/`, `nominal-observability-greenmask/`, `nominal-k8s-ai-gateway/`, `dogfood-qa-11x-hub/`):** Hardened topologies covering Traefik RO socket-proxy + TLS/OSHP, Restic encrypted backup policy, `N-1` `@sha256:` digest, canonical `pr_verdict_attestation.json` v1 (`APTO PARA MERGE`, `worktree_clean: true`, real `attestation_sha256`), certified `fleet.lock.json` v1.0 (`certified: true` + `.sha256`), Proxmox + Zot, `observability-lite` (`928 MiB`, `0` `docker.sock`) + `Greenmask` masked SQL (`0` PII), and `k8s-helm` (`Pod Security restricted` + manual GitOps) + sovereign `ai-gateway` (`Ollama`+`Bifrost`).
 3. **Degraded (Fail-Closed Negative Fixtures):** Cleartext `.env`/keys, `:latest` tags, `0.0.0.0:5432` DB exposure, `privileged: true`, `/var/run/docker.sock` mount, `.gitlab-ci.yml` `shell` executor / `OPS-GL-*` violations, `Gitleaks` redacted leaks, `Greenmask` cleartext seeds (`OPS-PII-001`), unmasked staging SQL PII (`OPS-PII-002`), CrowdSec `docker.sock`/`source: docker` (`OPS-OBS-001`), observability RAM `> 1024 MiB` (`OPS-OBS-002`), `0.0.0.0:8428` exposure (`OPS-OBS-003`), insecure K8s/Helm & unattended GitOps (`OPS-K8S-001..003`), banned `LiteLLM` / `0.0.0.0:11434` / cleartext AI keys & zero budget (`OPS-AI-001..003`), destructive OpenTofu/Squawk plans, rejected QA-11X verdicts, and missing `N-1` rollback digests — all verified to fail closed with `SEC-06`-redacted SARIF 2.1.0 findings and `NO_GO` deploy verdicts.
 
 ---
@@ -45,7 +45,7 @@ Active across `v0.1.0`–`v1.0.0`, `tests/lab/` validates every security invaria
 ## 4. Executable Rule Zero QA Commands (`Makefile`)
 
 All validation targets run serialized inside non-root ephemeral Docker containers (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--network none` / `internal: true`):
-- `make qa-lint` — Secret scan, Ruff check/format, `mypy --strict`, Radon Grade A (`CC <= 5`, `MI >= A`), Bandit, JSON duplicate-key check, GitHub Actions workflow audit (`lint_workflows.py`), `tsc --noEmit`, ShellCheck (`-x`), and `shfmt -i 2 -ci -d`.
+- `make qa-lint` — Secret scan, Ruff check/format, `mypy --strict`, Radon Grade A (`CC <= 5`, `MI >= A`), Bandit, JSON duplicate-key & `.agents/boundaries.json` check (`scripts/check_governance.py`), pinned `@sinfallas/mcp-qa-11x@3.23.1` security & GitHub Actions workflow audit (`scripts/run-qa11x-cli.sh`), `tsc --noEmit`, ShellCheck (`-x`), and `shfmt -i 2 -ci -d`.
 - `make qa-unit` — Pytest (`>= 95%` branch coverage on `engine/`), TypeScript MCP SDK `InMemoryTransport` suite (`>= 95%` line/function coverage on `mcp-server/src/`), and BATS + rootless `kcov` (`>= 95%` line coverage writing `.agents/.cache/coverage/bash.xml`).
 - `make qa-mutation` — Python `mutmut` mutation testing + deterministic `mutmut_gates.py` gate (`MSI >= 80%`).
 - `make qa-payloads` — Validates manual Launchpad.net `.deb` payloads (`packaging/deb-payloads/`), manifests, permissions, and BATS/kcov (`>= 95%`).
@@ -53,5 +53,5 @@ All validation targets run serialized inside non-root ephemeral Docker container
 - `make qa-tofu` — Optional `sinfallas/base-ops-11x` profile (`--profile ops-tools`) executing `tofu test` (`mock_provider`) and Conftest OPA Rego v1 checks.
 - `make qa-lab` — Offline trimodal lab (`8` scenarios: `Virgin`/`Nominal`/`Degraded` + `Proxmox`/`Zot`/Blast-Radius/`Squawk`/`Gitleaks`/`OPS-GL-*`/Drift/DR + `Greenmask`/`observability-lite`/`OPS-PII-*`/`OPS-OBS-*` + `k8s-helm`/`ai-gateway`/`OPS-K8S-*`/`OPS-AI-*` + `OPS-AI-TOKEN-ECON-01` token-budget gate) + `qa-11x-hub` dogfooding over a Docker `--internal` network (`0` live mutations).
 - `make qa-lab-image` — Dedicated offline Docker image lab for `sinfallas/base-ops-11x` (`scripts/run-image-lab.sh`: `--network none`, non-root `UID != 0`, `0` `docker.sock`, Trivy `0` HIGH/CRITICAL, and `14/14` embedded binary probes; supports `--json` and exit codes `0`/`1`/`2`/`20`).
-- `make qa-spec` — `verify_roadmap_consistency.py` and `verify_spec_conformance.py` across `v010` (`REQ-001`..`REQ-024`, 3 `RETIRED`), `v020` (`REQ-025`..`REQ-046`), `v030` (`REQ-047`..`REQ-058`), and `v040`/`v1.0.0` (`REQ-059`..`REQ-070`).
+- `make qa-spec` / `make validate-calm` — Living Roadmap, `.agents/boundaries.json`, EARS specs `v010` (`REQ-001`..`REQ-024`, 3 `RETIRED`), `v020` (`REQ-025`..`REQ-046`), `v030` (`REQ-047`..`REQ-058`), `v040`/`v1.0.0` (`REQ-059`..`REQ-070`), `v101` (`REQ-071`..`REQ-074`), `v102` (`REQ-075`..`REQ-079`) via `scripts/check_governance.py`, plus FINOS CALM validation via pinned `@sinfallas/mcp-qa-11x@3.23.1`.
 - `make qa-ci` / `make qa-all` / `make certify` — Full CI parity and QA-11X certification gate.

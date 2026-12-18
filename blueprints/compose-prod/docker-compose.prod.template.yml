@@ -68,10 +68,42 @@ services:
       - /tmp:rw,noexec,nosuid,nodev
     mem_limit: 512m
     pids_limit: 128
+    environment:
+      REDISCLI_AUTH: "${KEYDB_HEALTHCHECK_PASSWORD}"
+    volumes:
+      - "${OPS11X_KEYDB_ACL_FILE:-./keydb-users.acl.template}:/etc/keydb/users.acl:ro"
+    command:
+      - "keydb-server"
+      - "--aclfile"
+      - "/etc/keydb/users.acl"
+      - "--dir"
+      - "/tmp"
+      - "--protected-mode"
+      - "yes"
+      - "--appendonly"
+      - "no"
+      - "--save"
+      - ""
+      - "--maxmemory"
+      - "384mb"
+      - "--maxmemory-policy"
+      - "volatile-lru"
+      - "--rename-command"
+      - "FLUSHALL"
+      - ""
+      - "--rename-command"
+      - "FLUSHDB"
+      - ""
+      - "--rename-command"
+      - "CONFIG"
+      - ""
+      - "--rename-command"
+      - "DEBUG"
+      - ""
     networks:
       - ops11x_data_internal
     healthcheck:
-      test: ["CMD", "keydb-cli", "ping"]
+      test: ["CMD-SHELL", "keydb-cli --user healthcheck ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 5

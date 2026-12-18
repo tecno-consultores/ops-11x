@@ -41,8 +41,8 @@
 
 | Dirección | Contrato | Versión | Guardia de Regresión | Cumplimiento |
 | :--- | :--- | :---: | :---: | :--- |
-| `qa-11x` → `ops-11x` | `pr_verdict_attestation.json` | `1` (int) | `R1` + `Waves 4–5` | Opt-in vía `require_qa11x_verdict`; fail-closed salvo `APTO PARA MERGE`/`CERTIFIED_CLEAN`; acepta `manifest_sha256: string \| null`. |
-| `qa-11x` → `ops-11x` | `dist/fleet.lock.json` | `"1.0"` | `R2` | Fail-closed cuando se provee y falta el digest `@sha256:` objetivo. |
+| `qa-11x` → `ops-11x` | `pr_verdict_attestation.json` | `1` (int) | `R1` + `Waves 4–5` + `C-01` | Opt-in vía `require_qa11x_verdict`; fail-closed salvo `verdict == "APTO PARA MERGE"`, `worktree_clean == true`, JSON sin claves duplicadas, `attestation_sha256` canónico verificado y sidecars opcionales HMAC/`.sha256`/`.cosign.bundle`; acepta `manifest_sha256: string \| null`. |
+| `qa-11x` → `ops-11x` | `dist/fleet.lock.json` | `"1.0"` | `R2` + `C-01` | Fail-closed ante claves JSON duplicadas, digest `@sha256:` objetivo ausente o no certificado (`certified == true`), o sidecars `.sha256`/`.hmac`/`.cosign.bundle` manipulados. |
 | `qa-11x` ↔ `ops-11x` | `architecture/*.calm.json` | CALM | `R5` | Descubre tanto `calm.json` como `*.calm.json`. |
 | `ops-11x` → `qa-11x` | `*.sarif` (`OPS-*`, `GITLEAKS-*`) | `"2.1.0"` | `R6` + `SEC-06` | 4 severidades (`CRITICAL`..`LOW`), ignora `status: "rejected"`, emite `partialFingerprints.primaryLocationLineHash`, elimina fragmentos de código/secretos/PII. |
 

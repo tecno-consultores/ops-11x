@@ -6,12 +6,12 @@ from __future__ import annotations
 
 import argparse
 import http.client
-import ipaddress
 import json
 import socket
 import ssl
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from ipaddress import IPv4Network, IPv6Network
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -22,6 +22,13 @@ from engine._cli_ux import (
     build_envelope,
     emit_dual_output,
     outcome_for,
+)
+from engine._drift_ssrf import (
+    ALLOW_CIDRS_ENV,
+    DriftAuditError,
+    build_operator_allowlist,
+    check_literal_ip,
+    validate_safe_ro_url,
 )
 from engine._sarif_rules import (
     SEVERITY_TO_LEVEL,
@@ -50,18 +57,6 @@ _REQUIRED_OSHP_HEADERS: tuple[tuple[str, str], ...] = (
     ("permissions-policy", "OPS-DRIFT-PERMS"),
     ("content-security-policy", "OPS-DRIFT-CSP"),
 )
-_FORBIDDEN_HOSTNAMES = frozenset(
-    {"localhost", "ip6-localhost", "metadata.google.internal", "metadata.goog"}
-)
-_FORBIDDEN_NETS = (
-    ipaddress.ip_network("127.0.0.0/8"),
-    ipaddress.ip_network("169.254.0.0/16"),
-    ipaddress.ip_network("100.100.100.200/32"),
-    ipaddress.ip_network("0.0.0.0/8"),
-    ipaddress.ip_network("::1/128"),
-    ipaddress.ip_network("fe80::/10"),
-    ipaddress.ip_network("fc00::/7"),
-)
 _MIN_TLS_VERSIONS = frozenset({"TLSv1.2", "TLSv1.3"})
 _RULE_DESCRIPTIONS: dict[str, str] = {
     "OPS-DRIFT-TLS": "Endpoint TLS version or certificate validity violates ops-11x policy",
@@ -76,9 +71,14 @@ _RULE_DESCRIPTIONS: dict[str, str] = {
     "OPS-DRIFT-ANSIBLE": "Live host configuration drifted from declared Ansible state",
 }
 
-
-class DriftAuditError(ValueError):
-    """Raised fail-closed on invalid drift inputs or OWASP anti-SSRF violations."""
+__all__ = [
+    "ALLOW_CIDRS_ENV",
+    "DriftAuditError",
+    "DriftOptions",
+    "audit_drift",
+    "main",
+    "validate_safe_ro_url",
+]
 
 
 @dataclass(frozen=True)
@@ -117,90 +117,11 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         self.sock = self._ssl_ctx.wrap_socket(raw, server_hostname=self._sni_host)
 
 
-def _unwrap_embedded_v4(
-    ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address,
-) -> list[ipaddress.IPv4Address]:
-    if not isinstance(ip_obj, ipaddress.IPv6Address):
-        return []
-    out: list[ipaddress.IPv4Address] = []
-    for candidate in (ip_obj.ipv4_mapped, ip_obj.sixtofour):
-        if candidate is not None:
-            out.append(candidate)
-    if ip_obj.teredo is not None:
-        out.extend(ip_obj.teredo)
-    return out
-
-
-def _matches_forbidden_net(
-    ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address,
-) -> bool:
-    return any(
-        ip_obj.version == net.version and ip_obj in net for net in _FORBIDDEN_NETS
-    )
-
-
-def _is_single_ip_forbidden(
-    ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address,
-) -> bool:
-    if ip_obj.is_loopback or ip_obj.is_link_local:
-        return True
-    if ip_obj.is_multicast or ip_obj.is_unspecified:
-        return True
-    return _matches_forbidden_net(ip_obj)
-
-
-def _is_forbidden_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    if _is_single_ip_forbidden(ip_obj):
-        return True
-    return any(_is_single_ip_forbidden(v4) for v4 in _unwrap_embedded_v4(ip_obj))
-
-
-def _check_literal_ip(host: str) -> None:
-    try:
-        ip_obj = ipaddress.ip_address(host.strip("[]"))
-    except ValueError:
-        return
-    if _is_forbidden_ip(ip_obj):
-        raise DriftAuditError(
-            f"SSRF_BLOCKED: Loopback, link-local, ULA, or cloud metadata address forbidden: {host}"
-        )
-
-
-def _check_hostname_policy(host: str) -> None:
-    lower = host.lower().rstrip(".")
-    if not lower or lower in _FORBIDDEN_HOSTNAMES or lower.endswith(".localhost"):
-        raise DriftAuditError(f"SSRF_BLOCKED: Forbidden loopback/metadata host: {host}")
-    _check_literal_ip(lower)
-
-
-def _has_embedded_creds(parsed: Any) -> bool:
-    return parsed.username is not None or parsed.password is not None
-
-
-def _extract_safe_port_path(parsed: Any) -> tuple[int, str]:
-    try:
-        raw_port = parsed.port
-    except ValueError as exc:
-        raise DriftAuditError(f"SSRF_BLOCKED: Invalid URL port: {exc}") from exc
-    return (raw_port if raw_port else 443), (parsed.path if parsed.path else "/")
-
-
-def validate_safe_ro_url(url: str) -> tuple[str, int, str]:
-    """Fail-closed OWASP anti-SSRF URL validation before opening any socket (REQ-037)."""
-    parsed = urlparse(url.strip())
-    if parsed.scheme != "https":
-        raise DriftAuditError(
-            "SSRF_BLOCKED: Only https:// URLs are permitted for RO drift probes"
-        )
-    if _has_embedded_creds(parsed):
-        raise DriftAuditError("SSRF_BLOCKED: Embedded URL credentials are forbidden")
-    host = parsed.hostname or ""
-    _check_hostname_policy(host)
-    port, path = _extract_safe_port_path(parsed)
-    return host, port, path
-
-
-def _resolve_pinned_ip(host: str, port: int) -> str:
+def _resolve_pinned_ip(
+    host: str,
+    port: int,
+    allow_nets: tuple[IPv4Network | IPv6Network, ...] = (),
+) -> str:
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
@@ -208,7 +129,7 @@ def _resolve_pinned_ip(host: str, port: int) -> str:
     if not infos:
         raise DriftAuditError(f"No DNS records resolved for {host}")
     for entry in infos:
-        _check_literal_ip(str(entry[4][0]))
+        check_literal_ip(str(entry[4][0]), allow_nets)
     return str(infos[0][4][0])
 
 
@@ -238,9 +159,14 @@ def _execute_pinned_head(
     }
 
 
-def _probe_live_https(url: str, timeout: float) -> dict[str, Any]:
-    host, port, path = validate_safe_ro_url(url)
-    pinned_ip = _resolve_pinned_ip(host, port)
+def _probe_live_https(
+    url: str,
+    timeout: float,
+    topology: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    host, port, path = validate_safe_ro_url(url, topology=topology)
+    allow_nets = build_operator_allowlist(topology)
+    pinned_ip = _resolve_pinned_ip(host, port, allow_nets)
     bounded = max(0.5, min(timeout, 5.0))
     conn = _PinnedHTTPSConnection(pinned_ip, host, port, bounded)
     try:
@@ -381,14 +307,16 @@ def _load_offline_snapshot(snapshot_path: Path | None) -> tuple[str, dict[str, A
     return _sanitize_drift_uri(raw_target), parsed
 
 
-def _load_observed_state(opts: DriftOptions) -> tuple[str, dict[str, Any]]:
+def _load_observed_state(
+    opts: DriftOptions,
+    topology: dict[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]]:
     if not opts.allow_live_ro:
         return _load_offline_snapshot(opts.observed_state_path)
     if not opts.target_url:
         raise DriftAuditError("target_url is required when allow_live_ro=true")
-    return _sanitize_drift_uri(opts.target_url), _probe_live_https(
-        opts.target_url, opts.timeout_seconds
-    )
+    probe = _probe_live_https(opts.target_url, opts.timeout_seconds, topology=topology)
+    return _sanitize_drift_uri(opts.target_url), probe
 
 
 def _to_sarif_result(finding: HardeningFinding) -> dict[str, Any]:
@@ -452,10 +380,10 @@ def _build_drift_sarif(findings: list[HardeningFinding]) -> dict[str, Any]:
 def audit_drift(topology_path: Path, opts: DriftOptions) -> dict[str, Any]:
     """Compare declared topology expectations vs observed snapshot/RO HTTPS -> SARIF 2.1.0 (REQ-037)."""
     try:
-        load_topology(topology_path)
+        topology = load_topology(topology_path)
     except TopologyValidationError as exc:
         raise DriftAuditError(f"Invalid topology: {exc}") from exc
-    uri, obs = _load_observed_state(opts)
+    uri, obs = _load_observed_state(opts, topology)
     headers = _normalize_headers(obs.get("headers"))
     findings = [
         *_check_tls_state(uri, obs),

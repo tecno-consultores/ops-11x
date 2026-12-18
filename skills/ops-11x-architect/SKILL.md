@@ -69,7 +69,7 @@ description: >-
 
 | Contract | Version | Regression Guard | Behavior |
 | :--- | :---: | :---: | :--- |
-| `pr_verdict_attestation.json` | `1` (int) | `R1` + `Waves 4–5` | Skipped if `require_qa11x_verdict: false`; fail-closed unless `verdict` approved (`APTO PARA MERGE` / `CERTIFIED_CLEAN`), accepts additive `mutation_msi_pct`, `mutation_mode`, and offline `Cosign` metadata. |
-| `fleet.lock.json` | `"1.0"` | `R2` | Fail-closed when provided and `images` empty or missing target `@sha256:` digest. |
+| `pr_verdict_attestation.json` | `1` (int) | `R1` + `Waves 4–5` + `C-01` | Skipped if `require_qa11x_verdict: false`; fail-closed unless `verdict == "APTO PARA MERGE"`, `worktree_clean == true`, valid canonical `attestation_sha256`, duplicate-key-free JSON, and verified optional HMAC/`.sha256`/`.cosign.bundle` sidecars; preserves additive `Waves 4–5` fields. |
+| `fleet.lock.json` | `"1.0"` | `R2` + `C-01` | Fail-closed when `images` empty, target `@sha256:` digest missing or `certified != true`, duplicate JSON keys, or tampered `.sha256`/`.hmac`/`.cosign.bundle` sidecars. |
 | `architecture/*.calm.json` | CALM | `R5` | Discovers both `calm.json` and `*.calm.json`. |
 | `*.sarif` (`ops-11x` → `qa-11x`) | `"2.1.0"` | `R6` + `SEC-06` | 4 severities (`CRITICAL`..`LOW`, `INFO`→`LOW`), ignores `status: "rejected"`, emits `partialFingerprints.primaryLocationLineHash`, strips source snippets/secrets. |

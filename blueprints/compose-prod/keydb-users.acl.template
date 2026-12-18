@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-010 / H-04: Hardened KeyDB ACL template (user default off, OWASP ASVS 5.0).
+# Pre-hash credentials offline as SHA-256 (#<64-hex>) via SOPS + age into a 0400
+# read-only ACL file before starting KeyDB. NEVER embed cleartext passwords or
+# literal ${ENV_VAR} tokens directly inside a live KeyDB --aclfile.
+user default off
+user app_worker on #<REPLACE_WITH_SHA256_OF_KEYDB_APP_PASSWORD> ~idemp:* ~session:* ~ws:* &ws:* +@read +@write +@pubsub -@admin -@dangerous
+user healthcheck on #<REPLACE_WITH_SHA256_OF_KEYDB_HC_PASSWORD> -@all +ping

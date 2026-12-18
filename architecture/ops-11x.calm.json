@@ -1,4 +1,16 @@
 {
+  "$schema": "https://calm.finos.org/release/1.2/meta/calm.json",
+  "metadata": [
+    {
+      "qa-11x": {
+        "standard": "QA-11X v3.23",
+        "version": "1.0.1",
+        "project": "ops-11x",
+        "tier": "enterprise",
+        "owner": "Tecno Consultores"
+      }
+    }
+  ],
   "unique-id": "ops-11x-architecture",
   "name": "ops-11x Sovereign Infrastructure & Secure Delivery Architecture (FINOS CALM)",
   "description": "Declarative trust-boundary architecture for tecno-consultores/ops-11x separating untrusted app repositories from isolated build runners, manual deployment gates, Semaphore Vault / SSH forced-command custody, and hardened production target hosts.",

@@ -136,3 +136,125 @@ def test_req_024_dogfood_qa11x_hub_topology_audit_gate_and_runbook() -> None:
     assert runbook["metadata"]["live_mutations_executed"] == 0
     assert DIGEST_HUB in runbook["markdown"]
     assert DIGEST_PREV in runbook["metadata"]["rollback_command"]
+
+
+def test_c01_lab_adversarial_mutants_and_sidecar_tampering_fail_closed(
+    tmp_path: Path,
+) -> None:
+    """C-01: Adversarial lab mutants (CERTIFIED_CLEAN, dirty worktree, tampered SHA, uncertified fleet, duplicate keys, tampered sidecars) fail closed."""
+    nom_dir = LAB_ROOT / "nominal"
+    deg_dir = LAB_ROOT / "degraded"
+    topo = nom_dir / "client-topology.yaml"
+    nom_att = nom_dir / ".agents" / "artifacts" / "pr_verdict_attestation.json"
+    nom_fleet = nom_dir / "dist" / "fleet.lock.json"
+
+    for mutant_name in (
+        "pr_verdict_attestation.certified_clean.json",
+        "pr_verdict_attestation.dirty_worktree.json",
+        "pr_verdict_attestation.tampered_sha.json",
+    ):
+        res = evaluate_deploy_gate(
+            DeployGateRequest(
+                topology_path=topo,
+                target_app="nominal-app",
+                image_digest=DIGEST_NOMINAL,
+                rollback_digest=DIGEST_PREV,
+                attestation_path=deg_dir / mutant_name,
+                fleet_lock_path=nom_fleet,
+            )
+        )
+        assert res["verdict"] == "NO_GO", f"Mutant must fail closed: {mutant_name}"
+
+    uncert_res = evaluate_deploy_gate(
+        DeployGateRequest(
+            topology_path=topo,
+            target_app="nominal-app",
+            image_digest=DIGEST_NOMINAL,
+            rollback_digest=DIGEST_PREV,
+            attestation_path=nom_att,
+            fleet_lock_path=deg_dir / "fleet.lock.uncertified.json",
+        )
+    )
+    assert uncert_res["verdict"] == "NO_GO"
+
+    dup_att = tmp_path / "dup.json"
+    dup_att.write_text(
+        '{"schema_version": 1, "verdict": "BLOQUEADO", "verdict": "APTO PARA MERGE"}',
+        encoding="utf-8",
+    )
+    assert (
+        evaluate_deploy_gate(
+            DeployGateRequest(
+                topology_path=topo,
+                target_app="nominal-app",
+                image_digest=DIGEST_NOMINAL,
+                rollback_digest=DIGEST_PREV,
+                attestation_path=dup_att,
+                fleet_lock_path=nom_fleet,
+            )
+        )["verdict"]
+        == "NO_GO"
+    )
+
+    # Tampered .sha256, .hmac, and .cosign.bundle sidecars fail closed
+    tamp_dir = tmp_path / "tampered_sidecars"
+    tamp_dir.mkdir()
+    att_copy = tamp_dir / "pr_verdict_attestation.json"
+    att_copy.write_bytes(nom_att.read_bytes())
+    fleet_copy = tamp_dir / "fleet.lock.json"
+    fleet_copy.write_bytes(nom_fleet.read_bytes())
+
+    (tamp_dir / "fleet.lock.json.sha256").write_text(
+        f"{'0' * 64}  fleet.lock.json\n", encoding="utf-8"
+    )
+    assert (
+        evaluate_deploy_gate(
+            DeployGateRequest(
+                topology_path=topo,
+                target_app="nominal-app",
+                image_digest=DIGEST_NOMINAL,
+                rollback_digest=DIGEST_PREV,
+                attestation_path=att_copy,
+                fleet_lock_path=fleet_copy,
+            )
+        )["verdict"]
+        == "NO_GO"
+    )
+    (tamp_dir / "fleet.lock.json.sha256").unlink()
+
+    (tamp_dir / "pr_verdict_attestation.json.hmac").write_text(
+        f"hmac-sha256:{'0' * 64}  pr_verdict_attestation.json\n", encoding="utf-8"
+    )
+    assert (
+        evaluate_deploy_gate(
+            DeployGateRequest(
+                topology_path=topo,
+                target_app="nominal-app",
+                image_digest=DIGEST_NOMINAL,
+                rollback_digest=DIGEST_PREV,
+                attestation_path=att_copy,
+                fleet_lock_path=fleet_copy,
+                hmac_key="lab-test-hmac-key",
+            )
+        )["verdict"]
+        == "NO_GO"
+    )
+    (tamp_dir / "pr_verdict_attestation.json.hmac").unlink()
+
+    (tamp_dir / "pr_verdict_attestation.json.cosign.bundle").write_text(
+        '{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json"}',
+        encoding="utf-8",
+    )
+    assert (
+        evaluate_deploy_gate(
+            DeployGateRequest(
+                topology_path=topo,
+                target_app="nominal-app",
+                image_digest=DIGEST_NOMINAL,
+                rollback_digest=DIGEST_PREV,
+                attestation_path=att_copy,
+                fleet_lock_path=fleet_copy,
+            )
+        )["verdict"]
+        == "NO_GO"
+    )

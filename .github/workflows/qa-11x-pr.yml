@@ -37,19 +37,23 @@ jobs:
       - name: Pull pinned QA-11X Rule Zero tool images
         run: |
           set -euo pipefail
-          docker pull sinfallas/base-python-uv@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7
-          docker pull sinfallas/base-node-ionic@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9
+          docker pull sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7
+          docker pull sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9
           docker pull sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d
           docker pull postgres@sha256:d3244e8ce3f165ee3c93d9c4a4b1d0fe48b3a89e2287b717fdcbbde92d405065
 
-      - name: Validate workflows and FINOS CALM architecture
+      - name: Pre-fetch pinned @sinfallas/mcp-qa-11x CLI into ephemeral offline cache
         run: |
           set -euo pipefail
-          docker compose -f docker-compose.qa.yml run --rm -T -u "$(id -u):$(id -g)" qa-python \
-            python3 .agents/scripts/lint_workflows.py --workspace /app
-          ./.agents/scripts/validate_calm_architecture.sh
+          ./scripts/run-qa11x-cli.sh --prefetch-dir /tmp/qa11x-cli
+          echo "QA11X_CLI_CACHE_DIR=/tmp/qa11x-cli" >> "${GITHUB_ENV}"
 
-      - name: Run Rule Zero static lint, typecheck, complexity, and secrets audit
+      - name: Validate FINOS CALM architecture via pinned @sinfallas/mcp-qa-11x
+        run: |
+          set -euo pipefail
+          make validate-calm
+
+      - name: Run Rule Zero static lint, typecheck, complexity, workflow audit, and secrets audit
         run: |
           set -euo pipefail
           make qa-lint
@@ -71,3 +75,4 @@ jobs:
         if: always()
         run: |
           make clean-cache
+          rm -rf /tmp/qa11x-cli

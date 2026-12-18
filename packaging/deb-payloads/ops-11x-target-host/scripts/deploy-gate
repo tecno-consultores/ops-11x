@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# OPS-DEPLOY-GATE-01 / REQ-006 / REQ-007 / REQ-041: Restricted SSH forced-command wrapper.
+# OPS-DEPLOY-GATE-01 / REQ-006 / REQ-007 / REQ-041 / M-03: Restricted SSH forced-command wrapper.
 # Accepts strictly: deploy|rollback <app-slug> sha256:<64-lowercase-hex>
 set -euo pipefail
 
-readonly APPS_DIR="${OPS11X_APPS_DIR:-/etc/ops-11x/apps.d}"
-readonly LOG_FILE="${OPS11X_LOG_FILE:-/var/log/ops-11x/deploy-gate.jsonl}"
-readonly DRY_RUN="${OPS11X_DRY_RUN:-0}"
-readonly COMPOSE_BIN="${OPS11X_COMPOSE_BIN:-docker}"
-readonly CMD_REGEX='^(deploy|rollback) ([a-z0-9][a-z0-9-]{0,62}) (sha256:[a-f0-9]{64})$'
+APPS_DIR="${OPS11X_APPS_DIR:-/etc/ops-11x/apps.d}"
+LOG_FILE="${OPS11X_LOG_FILE:-/var/log/ops-11x/deploy-gate.jsonl}"
+FLEET_LOCK_PATH="${OPS11X_FLEET_LOCK_PATH:-}"
+DRY_RUN="${OPS11X_DRY_RUN:-0}"
+COMPOSE_BIN="${OPS11X_COMPOSE_BIN:-docker}"
+CMD_REGEX='^(deploy|rollback) ([a-z0-9][a-z0-9-]{0,62}) (sha256:[a-f0-9]{64})$'
+SERVICE_REGEX='^[a-z0-9][a-z0-9_.-]*$'
+readonly APPS_DIR LOG_FILE FLEET_LOCK_PATH DRY_RUN COMPOSE_BIN CMD_REGEX SERVICE_REGEX
 
 usage() {
   cat <<'EOF'
@@ -45,8 +48,10 @@ log_event() {
   local line
   printf -v line '{"ts":"%s","event":"%s","action":"%s","app":"%s","detail":"%s"}' \
     "${ts}" "${event}" "${action}" "${app}" "${detail}"
-  if [ -w "$(dirname "${LOG_FILE}")" ] || [ -w "${LOG_FILE}" ]; then
-    printf '%s\n' "${line}" >>"${LOG_FILE}" 2>/dev/null || true
+  if [ ! -L "${LOG_FILE}" ]; then
+    if [ -w "$(dirname "${LOG_FILE}")" ] || [ -w "${LOG_FILE}" ]; then
+      printf '%s\n' "${line}" >>"${LOG_FILE}" 2>/dev/null || true
+    fi
   fi
   printf '%s\n' "${line}" >&2
 }
@@ -55,6 +60,97 @@ reject_command() {
   local reason="$1"
   log_event "deploy_gate_rejected" "none" "none" "${reason}"
   exit 126
+}
+
+run_fleet_lock_check() {
+  python3 - "$1" "$2" <<'PY'
+import hashlib
+import hmac
+import json
+import pathlib
+import re
+import sys
+
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def no_dups(pairs):
+    out = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError("duplicate_json_key")
+        out[k] = v
+    return out
+
+
+lock_path = pathlib.Path(sys.argv[1])
+target_digest = sys.argv[2]
+raw = lock_path.read_bytes()
+
+sidecar = lock_path.with_name(f"{lock_path.name}.sha256")
+if sidecar.exists():
+    if not sidecar.is_file():
+        print("invalid_fleet_lock_sidecar")
+        sys.exit(1)
+    try:
+        sidecar_text = sidecar.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        print("invalid_fleet_lock_sidecar")
+        sys.exit(1)
+    lines = [ln.strip() for ln in sidecar_text.splitlines() if ln.strip()]
+    tokens = lines[0].split() if len(lines) == 1 else []
+    name_ok = len(tokens) == 1 or (
+        len(tokens) == 2 and tokens[1].lstrip("*") == lock_path.name
+    )
+    digest_ok = bool(tokens) and bool(HEX64.fullmatch(tokens[0]))
+    expected = hashlib.sha256(raw).hexdigest()
+    if not (name_ok and digest_ok and hmac.compare_digest(tokens[0], expected)):
+        print("fleet_lock_sha256_mismatch")
+        sys.exit(1)
+
+try:
+    doc = json.loads(raw.decode("utf-8"), object_pairs_hook=no_dups)
+except (UnicodeDecodeError, ValueError):
+    print("invalid_fleet_lock_json")
+    sys.exit(1)
+
+if not isinstance(doc, dict) or doc.get("schema_version") != "1.0":
+    print("invalid_fleet_lock_schema")
+    sys.exit(1)
+if "certified" in doc and doc.get("certified") is not True:
+    print("uncertified_fleet_lock")
+    sys.exit(1)
+images = doc.get("images")
+if not isinstance(images, list) or not images:
+    print("invalid_fleet_lock_schema")
+    sys.exit(1)
+matches = [
+    it
+    for it in images
+    if isinstance(it, dict) and it.get("digest") == target_digest
+]
+if not matches or not all(it.get("certified") is True for it in matches):
+    print("uncertified_fleet_digest")
+    sys.exit(1)
+PY
+}
+
+verify_fleet_lock() {
+  local lock_path="$1"
+  local target_digest="$2"
+  local lock_dir
+  lock_dir="$(dirname "${lock_path}")"
+  if [ -L "${lock_path}" ] || [ -L "${lock_dir}" ] || [ ! -f "${lock_path}" ]; then
+    reject_command "invalid_fleet_lock_path"
+  fi
+  local sidecar="${lock_path}.sha256"
+  if [ -L "${sidecar}" ]; then
+    reject_command "invalid_fleet_lock_sidecar"
+  fi
+  local reason=""
+  if ! reason="$(run_fleet_lock_check "${lock_path}" "${target_digest}")"; then
+    reject_command "${reason:-fleet_lock_verification_failed}"
+  fi
 }
 
 main() {
@@ -100,7 +196,7 @@ main() {
   local digest="${BASH_REMATCH[3]}"
   local app_conf="${APPS_DIR}/${app}.conf"
 
-  if [ ! -f "${app_conf}" ] || [ -L "${app_conf}" ]; then
+  if [ -L "${APPS_DIR}" ] || [ ! -f "${app_conf}" ] || [ -L "${app_conf}" ]; then
     reject_command "unregistered_app"
   fi
 
@@ -117,6 +213,24 @@ main() {
     reject_command "invalid_app_config"
   fi
 
+  if [[ ! "${service_name}" =~ ${SERVICE_REGEX} ]]; then
+    reject_command "invalid_service_name"
+  fi
+
+  if [[ "${compose_file}" != /* ]] || [[ "${compose_file}" == *".."* ]]; then
+    reject_command "invalid_compose_path"
+  fi
+
+  local compose_dir
+  compose_dir="$(dirname "${compose_file}")"
+  if [ -L "${compose_file}" ] || [ -L "${compose_dir}" ]; then
+    reject_command "symlink_compose_path"
+  fi
+
+  if [ -n "${FLEET_LOCK_PATH}" ]; then
+    verify_fleet_lock "${FLEET_LOCK_PATH}" "${digest}"
+  fi
+
   if [ "${DRY_RUN}" = "1" ]; then
     log_event "deploy_gate_accepted_dry_run" "${action}" "${app}" "${digest}"
     printf '{"status":"DRY_RUN_ACCEPTED","action":"%s","app":"%s","digest":"%s","service":"%s"}\n' \
@@ -129,7 +243,7 @@ main() {
   fi
 
   log_event "deploy_gate_executing" "${action}" "${app}" "${digest}"
-  OPS11X_IMAGE_DIGEST="${digest}" "${COMPOSE_BIN}" compose -f "${compose_file}" up -d --no-build --remove-orphans "${service_name}"
+  OPS11X_IMAGE_DIGEST="${digest}" "${COMPOSE_BIN}" compose -f "${compose_file}" up -d --no-build --remove-orphans -- "${service_name}"
   log_event "deploy_gate_completed" "${action}" "${app}" "${digest}"
 }
 

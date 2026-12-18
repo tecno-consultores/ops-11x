@@ -196,7 +196,7 @@ ops-11x/
 
 | Direction | Contract | Standalone Behavior (without `qa-11x`) | Integrated Behavior (with `qa-11x`) |
 | :--- | :--- | :--- | :--- |
-| `qa-11x` → `ops-11x` | `pr_verdict_attestation.json` (`v1`, int) | Skipped when `require_qa11x_verdict: false`. | Fail-closed: rejects deploy unless app is `CERTIFIED_CLEAN` / `APTO PARA MERGE` (accepts `manifest_sha256: string \| null` (`R1`) and `Waves 4–5` additive fields). |
+| `qa-11x` → `ops-11x` | `pr_verdict_attestation.json` (`v1`, int) | Skipped when `require_qa11x_verdict: false`. | Fail-closed: rejects deploy unless app is `APTO PARA MERGE` with `worktree_clean: true` and verified canonical `attestation_sha256` (accepts `manifest_sha256: string \| null` (`R1`) and `Waves 4–5` additive fields). |
 | `qa-11x` → `ops-11x` | `fleet.lock.json` (`"1.0"`, `qa-11x-fleet-sync`) | Validates local `@sha256:` digests. | Requires base/runtime images to match certified fleet lock digests (`R2`). |
 | `qa-11x` → `ops-11x` | `architecture/*.calm.json` (`R5`) | Enforces baseline `ops-11x` OPA policies. | Validates CALM isolation/mTLS rules against real Compose/OpenTofu manifests. |
 | `ops-11x` → `qa-11x` | `*.sarif` (`2.1.0`, `SEC-06` redacted, `R6`) | Local report and GitLab MR annotations. | Native ingestion by `qa-11x-hub`, `qa-11x-ui`, and `qa-11x-compliance-bundle` (OSCAL) with **0 changes in `qa-11x`**. |

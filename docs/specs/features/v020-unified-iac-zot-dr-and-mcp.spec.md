@@ -103,7 +103,7 @@ The following capabilities remain explicitly excluded from Milestone 2 (`v0.2.0`
 | REQ-034 | MUST | PASS | `engine/analyze_plan.py:L262` | `tests/engine/test_m2_engine_modules.unit.py:L197` | analyze_plan_blast_radius + Squawk DB guard |
 | REQ-035 | MUST | PASS | `engine/bootstrap_ops.py:L185` | `tests/engine/test_m2_engine_modules.unit.py:L380` | bootstrap_ops dry_run & no-overwrite |
 | REQ-036 | MUST | PASS | `engine/dr_restore.py:L170` | `tests/engine/test_m2_engine_modules.unit.py:L451` | dr_restore offline report & SLA gate |
-| REQ-037 | MUST | PASS | `engine/audit_drift.py:L326` | `tests/engine/test_m2_engine_modules.unit.py:L552` | audit_drift SARIF SEC-06 & anti-SSRF |
+| REQ-037 | MUST | PASS | `engine/audit_drift.py:L380`, `engine/_drift_ssrf.py:L187` | `tests/engine/test_m2_engine_modules.unit.py:L612` | audit_drift SARIF SEC-06 & anti-SSRF |
 | REQ-038 | MUST | PASS | `mcp-server/src/server.ts:L358` | `mcp-server/tests/mcp-server.test.ts:L97` | MCP 8/8 ceiling & InMemoryTransport |
 | REQ-039 | MUST | PASS | `mcp-server/src/pathGuard.ts:L42` | `mcp-server/tests/mcp-server.test.ts:L332` | SEC-PATH-01 & anti-SSRF on tools 5-8 |
 | REQ-040 | MUST | PASS | `scripts/run-dr-restore-drill.sh:L1` | `tests/bats/dr_restore_drill.bats:L59` | Host disposable PG17 DR restore drill |

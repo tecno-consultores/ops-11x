@@ -9,8 +9,15 @@ from pathlib import Path
 
 import pytest
 
+from engine._external_scanners import load_external_findings, sanitize_sarif_uri
 from engine._sarif_rules import FORBIDDEN_SEC06_KEYS, normalize_severity
-from engine.audit_hardening import _sanitize_uri, audit_workspace, main
+from engine.audit_hardening import (
+    _resolve_contained_output,
+    _sanitize_uri,
+    audit_workspace,
+    main,
+)
+from engine.cli import main as ops_cli_main
 
 
 def _assert_no_sec06_keys(obj: object) -> None:
@@ -153,17 +160,19 @@ def test_req_018_external_sarif_r6_suppressions_and_sec06_stripping(
 
 
 def test_req_018_cli_output_and_path_traversal_guard(tmp_path: Path) -> None:
-    """REQ-018: CLI writes SARIF output and returns 1 on blocking findings, 0 on clean."""
+    """REQ-018 & H-06: CLI writes contained SARIF output, rejects escapes/symlinks, returns 1 on blocking."""
     assert normalize_severity("INFO") == "LOW"
     assert normalize_severity("UNKNOWN") == "MEDIUM"
     with pytest.raises(ValueError, match="traversal"):
         _sanitize_uri("../../etc/passwd")
 
-    out_sarif = tmp_path / "report.sarif"
     clean_dir = tmp_path / "clean"
     clean_dir.mkdir()
+    out_sarif = clean_dir / "report.sarif"
     assert main(["--workspace", str(clean_dir), "--output", str(out_sarif)]) == 0
     assert json.loads(out_sarif.read_text(encoding="utf-8"))["version"] == "2.1.0"
+    assert main(["--workspace", str(clean_dir), "--output", "nested/sub.sarif"]) == 0
+    assert (clean_dir / "nested" / "sub.sarif").is_file()
 
     bad_dir = tmp_path / "bad"
     bad_dir.mkdir()
@@ -347,3 +356,162 @@ def test_req_018_sarif_rules_direct_security_invariants() -> None:
     assert primary_location_line_hash(
         "OPS-SEC-001", "a.yml", 3
     ) != primary_location_line_hash("OPS-SEC-001", "a.yml", 4)
+
+
+def test_h06_sec06_expanded_secret_redaction_and_non_secret_preservation() -> None:
+    """H-06: Redacts AWS, GitHub, GitLab, Slack, OpenAI/Anthropic, PEM, JWT, Bearer & DB URIs without FPs."""
+    from engine._sarif_rules import redact_sec06_text
+
+    secrets = (
+        "AKIAIOSFODNN7EXAMPLE",
+        "ASIAIOSFODNN7EXAMPLE",
+        "ghp_1234567890abcdef1234567890abcdef1234",
+        "github_pat_11ABCDEF0123456789_xyz123",
+        "glpat-abcdefghijklmnopqrst",
+        "xoxb-123456789012-abcdefghijkl",
+        "xoxp-123456789012-mnopqrstuvwx",
+        "sk-1234567890abcdef123456",
+        "sk-ant-api03-1234567890abcdef",
+        "-----BEGIN RSA PRIVATE KEY-----",
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyMTIzIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV",
+        "Bearer super-secret-bearer-token-99",
+        "postgres://admin:SuperPass99@db.internal:5432/app",
+        "postgresql://ro_user:AnotherPass88@pg.internal/db",
+        "mysql://app:MySqlPass77@mysql.internal:3306/app",
+        "rediss://default:RedisPass66@cache.internal:6379/0",
+        "mongodb+srv://app:MongoPass55@cluster.internal/db",
+        "amqps://mq:RabbitPass44@broker.internal/",
+    )
+    for secret in secrets:
+        redacted = redact_sec06_text(f"leaked {secret} end")
+        assert "[REDACTED_SEC06]" in redacted, f"Failed to redact: {secret}"
+        assert secret not in redacted
+
+    for safe_text in (
+        "Authorization: Bearer ${SEMAPHORE_API_TOKEN}",
+        "Authorization: f\"Bearer {os.environ['SEMAPHORE_API_TOKEN']}\"",
+        "postgres://${DB_USER}:${DB_PASS}@pg.internal:5432/app",
+        "greenmask-prod-to-staging.sh",
+        "clean diagnostic message",
+    ):
+        assert redact_sec06_text(safe_text) == safe_text
+
+
+def test_h06_sarif_uri_strict_json_and_output_sec_path_01(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """H-06: Rejects absolute/traversal/NUL SARIF URIs, duplicate JSON keys, and escaping/symlink --output."""
+    assert sanitize_sarif_uri("./infra\\sub/main.yml") == "infra/sub/main.yml"
+    assert sanitize_sarif_uri(".") == "unknown"
+    for bad_uri in (
+        "/etc/passwd",
+        "\\etc\\passwd",
+        "file:///etc/passwd",
+        "C:/Windows/win.ini",
+        "../secret.yml",
+        "a/\x00/b.yml",
+    ):
+        with pytest.raises(ValueError, match="SEC-PATH-01"):
+            sanitize_sarif_uri(bad_uri)
+
+    # Duplicate keys & symlink external SARIF fail closed
+    dup_ext = tmp_path / "dup.sarif.json"
+    dup_ext.write_text('{"runs": [], "runs": []}', encoding="utf-8")
+    with pytest.raises(ValueError, match="Duplicate JSON key"):
+        load_external_findings([dup_ext])
+
+    abs_ext = tmp_path / "abs.sarif.json"
+    abs_ext.write_text(
+        json.dumps(
+            {
+                "version": "2.1.0",
+                "runs": [
+                    {
+                        "results": [
+                            {
+                                "ruleId": "EXT-ABS",
+                                "level": "error",
+                                "locations": [
+                                    {
+                                        "physicalLocation": {
+                                            "artifactLocation": {"uri": "/etc/passwd"},
+                                            "region": {"startLine": 1},
+                                        }
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="absolute path"):
+        load_external_findings([abs_ext])
+
+    real_ext = tmp_path / "real.sarif.json"
+    real_ext.write_text('{"version": "2.1.0", "runs": []}', encoding="utf-8")
+    sym_ext = tmp_path / "link.sarif.json"
+    sym_ext.symlink_to(real_ext)
+    with pytest.raises(ValueError, match="SEC-PATH-01 symlink"):
+        load_external_findings([sym_ext])
+
+    # SEC-PATH-01 workspace containment on --output
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    outside_out = outside / "escape.sarif"
+    assert main(["--workspace", str(ws), "--output", str(outside_out)]) == 2
+    assert not outside_out.exists()
+    assert "SEC-PATH-01" in capsys.readouterr().err
+
+    assert main(["--workspace", str(ws), "--output", "../escape.sarif"]) == 2
+    assert main(["--workspace", str(ws), "--output", "."]) == 2
+    assert main(["--workspace", str(ws), "--output", "   "]) == 2
+    assert main(["--workspace", str(ws), "--external-sarif", str(sym_ext)]) == 2
+    assert main(["--workspace", str(ws), "--external-sarif", str(dup_ext)]) == 2
+
+    with pytest.raises(ValueError, match="SEC-PATH-01"):
+        _resolve_contained_output(ws, "bad\x00out.sarif")
+
+    sym_file = ws / "sym-out.sarif"
+    sym_file.symlink_to(outside / "target.sarif")
+    assert main(["--workspace", str(ws), "--output", str(sym_file)]) == 2
+    assert not (outside / "target.sarif").exists()
+
+    sym_dir = ws / "sym-dir"
+    sym_dir.symlink_to(outside)
+    assert main(["--workspace", str(ws), "--output", "sym-dir/out.sarif"]) == 2
+    assert not (outside / "out.sarif").exists()
+
+    # Unified CLI rejects symlink external SARIF and duplicate-key verdict fail-closed (exit 2)
+    assert (
+        ops_cli_main(
+            [
+                "audit",
+                "--workspace",
+                str(ws),
+                "--external-sarif",
+                str(sym_ext),
+                "--json",
+            ]
+        )
+        == 2
+    )
+    dup_verdict = ws / "dup-verdict.json"
+    dup_verdict.write_text('{"verdict": "NO_GO", "verdict": "GO"}', encoding="utf-8")
+    assert (
+        ops_cli_main(
+            [
+                "runbook",
+                "--topology",
+                str(ws / "missing.yaml"),
+                "--verdict",
+                str(dup_verdict),
+                "--json",
+            ]
+        )
+        == 2
+    )

@@ -13,6 +13,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createPythonEngineExecutor } from "../src/engineBridge";
 import { CLI_USAGE_TEXT, runCli } from "../src/index";
 import {
+  getAllowedWorkspaceRoots,
   PathSecurityError,
   resolveSafeWorkspaceFile,
   resolveSafeWorkspaceRoot,
@@ -60,20 +61,53 @@ function makeTempWorkspace(): string {
     JSON.stringify(topology, null, 2),
   );
   fs.mkdirSync(path.join(dir, ".agents", "artifacts"), { recursive: true });
+  const attCore = {
+    ast_dependents: [],
+    blocking_reasons: [],
+    breaker_health: { blocked: false, max_streak: 0, total_oscillations: 0 },
+    changed_files: ["src/app.py"],
+    diff_coverage: {
+      branch_coverage_pct: 95.8,
+      line_coverage_pct: 97.5,
+      status: "PASSED",
+    },
+    generated_at_utc: "2026-12-15T20:00:00Z",
+    git_head_sha: "f0f0d45",
+    git_tree_sha: "a".repeat(40),
+    manifest_sha256: null,
+    qa_evidence_stages: ["lint", "unit"],
+    release_gate: { decision: "GO", scope: "full" },
+    risk_level: "BAJO",
+    schema_version: 1,
+    verdict: "APTO PARA MERGE",
+    worktree_clean: true,
+  };
+  const attSha = crypto
+    .createHash("sha256")
+    .update(JSON.stringify(attCore))
+    .digest("hex");
   fs.writeFileSync(
     path.join(dir, ".agents", "artifacts", "pr_verdict_attestation.json"),
-    JSON.stringify({
-      schema_version: 1,
-      manifest_sha256: null,
-      verdict: "APTO PARA MERGE",
-      blocking_reasons: [],
-      breaker_health: { blocked: false, max_streak: 0, total_oscillations: 0 },
-      release_gate: { decision: "GO", scope: "full" },
-    }),
+    JSON.stringify({ ...attCore, attestation_sha256: attSha }),
   );
   fs.writeFileSync(
     path.join(dir, "fleet.lock.json"),
-    JSON.stringify({ schema_version: "1.0", images: [{ digest: DIGEST_NEW }] }),
+    JSON.stringify({
+      schema_version: "1.0",
+      manifest_sha256: `sha256:${"4".repeat(64)}`,
+      certified_at: "2026-12-15T20:00:00Z",
+      images: [
+        {
+          id: "qa-11x-hub",
+          group: "qa-11x",
+          repo: "registry.internal/app",
+          tag: "1.0.0",
+          digest: DIGEST_NEW,
+          platforms: ["linux/amd64", "linux/arm64"],
+          certified: true,
+        },
+      ],
+    }),
   );
   fs.writeFileSync(
     path.join(dir, "docker-compose.prod.yml"),
@@ -94,6 +128,27 @@ function getTextPayload(res: Record<string, unknown>): string {
   return items[0].text;
 }
 
+async function withWorkspaceRoots<T>(
+  roots: string | undefined,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const previous = process.env.OPS11X_WORKSPACE_ROOTS;
+  if (roots === undefined) {
+    delete process.env.OPS11X_WORKSPACE_ROOTS;
+  } else {
+    process.env.OPS11X_WORKSPACE_ROOTS = roots;
+  }
+  try {
+    return await fn();
+  } finally {
+    if (previous === undefined) {
+      delete process.env.OPS11X_WORKSPACE_ROOTS;
+    } else {
+      process.env.OPS11X_WORKSPACE_ROOTS = previous;
+    }
+  }
+}
+
 describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
   it("REQ-038: exposes exactly 8 strictly RO/plan/gate tools via real InMemoryTransport", async () => {
     const server = createOpsMcpServer();
@@ -112,8 +167,24 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
     assert.ok(names.length <= MAX_ALLOWED_MCP_TOOLS);
     assert.deepEqual(names, [...OPS11X_MCP_TOOL_NAMES].sort());
 
+    for (const tool of listed.tools) {
+      if (tool.name === "bootstrap_or_merge_ops") {
+        assert.deepEqual(tool.annotations, {
+          readOnlyHint: false,
+          idempotentHint: true,
+          destructiveHint: false,
+        });
+      } else {
+        assert.deepEqual(tool.annotations, {
+          readOnlyHint: true,
+        });
+      }
+    }
+
     const ws = makeTempWorkspace();
+    const bootDir = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-boot-"));
     try {
+      await withWorkspaceRoots(`${ws}:${bootDir}`, async () => {
       const inspectRes = await client.callTool({
         name: "inspect_infra_topology",
         arguments: {
@@ -195,39 +266,96 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       const noGo = JSON.parse(getTextPayload(noGoRes));
       assert.equal(noGo.verdict, "NO_GO");
 
-      // Tool #5: bootstrap_or_merge_ops (dry_run default + apply without overwrite)
-      const bootDir = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-boot-"));
-      try {
-        const bootDry = await client.callTool({
-          name: "bootstrap_or_merge_ops",
-          arguments: {
-            workspace_path: bootDir,
-            client: "acme-boot",
-            provider: "proxmox",
-            profile: "zot",
-          },
-        });
-        const bootDryJson = JSON.parse(getTextPayload(bootDry));
-        assert.equal(bootDryJson.dry_run, true);
-        assert.equal(fs.existsSync(path.join(bootDir, "client-topology.yaml")), false);
+      // Tool #5: bootstrap_or_merge_ops (dry_run default, confirm_local_write fail-closed, 0 overwrites)
+      const bootDry = await client.callTool({
+        name: "bootstrap_or_merge_ops",
+        arguments: {
+          workspace_path: bootDir,
+          client: "acme-boot",
+          provider: "proxmox",
+          profile: "zot",
+        },
+      });
+      const bootDryJson = JSON.parse(getTextPayload(bootDry));
+      assert.equal(bootDryJson.dry_run, true);
+      assert.equal(
+        fs.existsSync(path.join(bootDir, "client-topology.yaml")),
+        false,
+      );
 
-        const bootApply = await client.callTool({
-          name: "bootstrap_or_merge_ops",
-          arguments: {
-            workspace_path: bootDir,
-            client: "acme-boot",
-            provider: "proxmox",
-            profile: "zot",
-            dry_run: false,
-            write_examples_on_conflict: true,
-          },
-        });
-        const bootApplyJson = JSON.parse(getTextPayload(bootApply));
-        assert.equal(bootApplyJson.dry_run, false);
-        assert.equal(fs.existsSync(path.join(bootDir, "client-topology.yaml")), true);
-      } finally {
-        fs.rmSync(bootDir, { recursive: true, force: true });
-      }
+      const bootBlockedMissing = await client.callTool({
+        name: "bootstrap_or_merge_ops",
+        arguments: {
+          workspace_path: bootDir,
+          client: "acme-boot",
+          provider: "proxmox",
+          profile: "zot",
+          dry_run: false,
+        },
+      });
+      assert.equal(bootBlockedMissing.isError, true);
+      assert.ok(getTextPayload(bootBlockedMissing).includes("OPS-DEPLOY-GATE-01"));
+      assert.equal(
+        fs.existsSync(path.join(bootDir, "client-topology.yaml")),
+        false,
+      );
+
+      const bootBlockedFalse = await client.callTool({
+        name: "bootstrap_or_merge_ops",
+        arguments: {
+          workspace_path: bootDir,
+          client: "acme-boot",
+          provider: "proxmox",
+          profile: "zot",
+          dry_run: false,
+          confirm_local_write: false,
+        },
+      });
+      assert.equal(bootBlockedFalse.isError, true);
+      assert.ok(getTextPayload(bootBlockedFalse).includes("OPS-DEPLOY-GATE-01"));
+      assert.equal(
+        fs.existsSync(path.join(bootDir, "client-topology.yaml")),
+        false,
+      );
+
+      const bootApply = await client.callTool({
+        name: "bootstrap_or_merge_ops",
+        arguments: {
+          workspace_path: bootDir,
+          client: "acme-boot",
+          provider: "proxmox",
+          profile: "zot",
+          dry_run: false,
+          confirm_local_write: true,
+        },
+      });
+      const bootApplyJson = JSON.parse(getTextPayload(bootApply));
+      assert.equal(bootApplyJson.dry_run, false);
+      const topoFile = path.join(bootDir, "client-topology.yaml");
+      assert.equal(fs.existsSync(topoFile), true);
+
+      // Zero overwrites of existing files even when confirmed + write_examples_on_conflict
+      const sentinel = "# custom operator topology preserved\n";
+      fs.writeFileSync(topoFile, sentinel);
+      const bootConflict = await client.callTool({
+        name: "bootstrap_or_merge_ops",
+        arguments: {
+          workspace_path: bootDir,
+          client: "acme-boot",
+          provider: "proxmox",
+          profile: "zot",
+          dry_run: false,
+          confirm_local_write: true,
+          write_examples_on_conflict: true,
+        },
+      });
+      const bootConflictJson = JSON.parse(getTextPayload(bootConflict));
+      assert.equal(bootConflictJson.dry_run, false);
+      assert.equal(fs.readFileSync(topoFile, "utf-8"), sentinel);
+      assert.equal(
+        fs.existsSync(path.join(bootDir, "client-topology.yaml.ops-11x.example")),
+        true,
+      );
 
       // Tool #6: analyze_plan_blast_radius (blocks destructive DB plan + honors verified override)
       fs.writeFileSync(
@@ -363,10 +491,12 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       });
       assert.equal(ssrfRes.isError, true);
       assert.ok(getTextPayload(ssrfRes).includes("SSRF_BLOCKED"));
+      });
     } finally {
       await client.close();
       await server.close();
       fs.rmSync(ws, { recursive: true, force: true });
+      fs.rmSync(bootDir, { recursive: true, force: true });
     }
   });
 
@@ -380,100 +510,134 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
     const danglingEscape = path.join(ws, "dangling-escape.json");
     fs.symlinkSync(path.join(outside, "does-not-exist-yet.json"), danglingEscape);
 
+    const symlinkWorkspaceEscape = path.join(ws, "escape-ws-link");
+    fs.symlinkSync(outside, symlinkWorkspaceEscape);
+
     const server = createOpsMcpServer();
     const client = new Client({ name: "sec-client", version: "1.0.0" });
     const [ct, st] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(st), client.connect(ct)]);
 
     try {
-      assert.throws(() => resolveSafeWorkspaceRoot(""), PathSecurityError);
-      assert.throws(() => resolveSafeWorkspaceRoot("../etc"), PathSecurityError);
-      assert.throws(
-        () => resolveSafeWorkspaceRoot(path.join(ws, "nonexistent-dir")),
-        PathSecurityError,
-      );
-      assert.throws(() => resolveSafeWorkspaceFile(ws, ""), PathSecurityError);
-      assert.throws(
-        () => resolveSafeWorkspaceFile(ws, "../outside.json"),
-        PathSecurityError,
-      );
-      assert.throws(
-        () => resolveSafeWorkspaceFile(ws, "escape-link.json"),
-        PathSecurityError,
-      );
-      assert.throws(
-        () => resolveSafeWorkspaceFile(ws, "dangling-escape.json"),
-        PathSecurityError,
-      );
-      assert.equal(
-        resolveSafeWorkspaceFile(ws, "nested/new-file.json"),
-        path.join(fs.realpathSync(ws), "nested", "new-file.json"),
-      );
-
-      for (const toolCall of [
-        {
+      // H-08: Default OPS11X_WORKSPACE_ROOTS=[process.cwd()] rejects external os.tmpdir() fail-closed
+      await withWorkspaceRoots(undefined, async () => {
+        assert.equal(
+          resolveSafeWorkspaceRoot(process.cwd()),
+          fs.realpathSync(process.cwd()),
+        );
+        assert.throws(() => resolveSafeWorkspaceRoot(ws), PathSecurityError);
+        const deniedRes = await client.callTool({
           name: "inspect_infra_topology",
-          arguments: { workspace_path: ws, topology_path: "../escape.yaml" },
-        },
-        {
-          name: "audit_infra_hardening",
-          arguments: {
-            workspace_path: ws,
-            external_sarif_paths: ["escape-link.json"],
+          arguments: { workspace_path: ws },
+        });
+        assert.equal(deniedRes.isError, true);
+        assert.ok(getTextPayload(deniedRes).includes("SEC-PATH-01"));
+      });
+
+      // H-08: Empty or invalid OPS11X_WORKSPACE_ROOTS fails closed
+      await withWorkspaceRoots("", async () => {
+        assert.throws(() => getAllowedWorkspaceRoots(), PathSecurityError);
+        assert.throws(() => resolveSafeWorkspaceRoot(ws), PathSecurityError);
+      });
+      await withWorkspaceRoots("/nonexistent-ops11x-root:../bad", async () => {
+        assert.throws(() => getAllowedWorkspaceRoots(), PathSecurityError);
+      });
+
+      await withWorkspaceRoots(ws, async () => {
+        assert.throws(() => resolveSafeWorkspaceRoot(""), PathSecurityError);
+        assert.throws(() => resolveSafeWorkspaceRoot("../etc"), PathSecurityError);
+        assert.throws(
+          () => resolveSafeWorkspaceRoot(path.join(ws, "nonexistent-dir")),
+          PathSecurityError,
+        );
+        assert.throws(() => resolveSafeWorkspaceRoot(outside), PathSecurityError);
+        assert.throws(
+          () => resolveSafeWorkspaceRoot(symlinkWorkspaceEscape),
+          PathSecurityError,
+        );
+        assert.throws(() => resolveSafeWorkspaceFile(ws, ""), PathSecurityError);
+        assert.throws(
+          () => resolveSafeWorkspaceFile(ws, "../outside.json"),
+          PathSecurityError,
+        );
+        assert.throws(
+          () => resolveSafeWorkspaceFile(ws, "escape-link.json"),
+          PathSecurityError,
+        );
+        assert.throws(
+          () => resolveSafeWorkspaceFile(ws, "dangling-escape.json"),
+          PathSecurityError,
+        );
+        assert.equal(
+          resolveSafeWorkspaceFile(ws, "nested/new-file.json"),
+          path.join(fs.realpathSync(ws), "nested", "new-file.json"),
+        );
+
+        for (const toolCall of [
+          {
+            name: "inspect_infra_topology",
+            arguments: { workspace_path: ws, topology_path: "../escape.yaml" },
           },
-        },
-        {
-          name: "evaluate_deploy_gate",
-          arguments: {
-            workspace_path: ws,
-            topology_path: "escape-link.json",
-            target_app: "hub",
-            image_digest: DIGEST_NEW,
+          {
+            name: "audit_infra_hardening",
+            arguments: {
+              workspace_path: ws,
+              external_sarif_paths: ["escape-link.json"],
+            },
           },
-        },
-        {
-          name: "generate_release_runbook",
-          arguments: {
-            workspace_path: ws,
-            topology_path: "client-topology.json",
-            verdict_path: "../verdict.json",
+          {
+            name: "evaluate_deploy_gate",
+            arguments: {
+              workspace_path: ws,
+              topology_path: "escape-link.json",
+              target_app: "hub",
+              image_digest: DIGEST_NEW,
+            },
           },
-        },
-        {
-          name: "bootstrap_or_merge_ops",
-          arguments: {
-            workspace_path: "../outside-dir",
-            client: "acme-sec",
+          {
+            name: "generate_release_runbook",
+            arguments: {
+              workspace_path: ws,
+              topology_path: "client-topology.json",
+              verdict_path: "../verdict.json",
+            },
           },
-        },
-        {
-          name: "analyze_plan_blast_radius",
-          arguments: {
-            workspace_path: ws,
-            plan_path: "escape-link.json",
+          {
+            name: "bootstrap_or_merge_ops",
+            arguments: {
+              workspace_path: "../outside-dir",
+              client: "acme-sec",
+            },
           },
-        },
-        {
-          name: "verify_dr_backup_restore",
-          arguments: {
-            workspace_path: ws,
-            topology_path: "client-topology.json",
-            report_path: "../escape.json",
+          {
+            name: "analyze_plan_blast_radius",
+            arguments: {
+              workspace_path: ws,
+              plan_path: "escape-link.json",
+            },
           },
-        },
-        {
-          name: "audit_live_drift",
-          arguments: {
-            workspace_path: ws,
-            topology_path: "escape-link.json",
-            observed_state_path: "observed.json",
+          {
+            name: "verify_dr_backup_restore",
+            arguments: {
+              workspace_path: ws,
+              topology_path: "client-topology.json",
+              report_path: "../escape.json",
+            },
           },
-        },
-      ]) {
-        const res = await client.callTool(toolCall);
-        assert.equal(res.isError, true);
-        assert.ok(getTextPayload(res).includes("SEC-PATH-01"));
-      }
+          {
+            name: "audit_live_drift",
+            arguments: {
+              workspace_path: ws,
+              topology_path: "escape-link.json",
+              observed_state_path: "observed.json",
+            },
+          },
+        ]) {
+          const res = await client.callTool(toolCall);
+          assert.equal(res.isError, true);
+          assert.ok(getTextPayload(res).includes("SEC-PATH-01"));
+        }
+      });
     } finally {
       await client.close();
       await server.close();
@@ -564,6 +728,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
 
     const ws = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-m3-mcp-"));
     try {
+      await withWorkspaceRoots(ws, async () => {
       const listed = await client.listTools();
       assert.equal(listed.tools.length, 8);
       assert.equal(listed.tools.length, MAX_ALLOWED_MCP_TOOLS);
@@ -675,6 +840,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       assert.equal(sarifText.includes("jane@real-domain.org"), false);
       assert.equal(sarifText.includes("123-45-6789"), false);
       assert.equal(sarifText.includes("raw-cleartext-seed"), false);
+      });
     } finally {
       await client.close();
       await server.close();
@@ -690,6 +856,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
 
     const ws = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-m4-mcp-"));
     try {
+      await withWorkspaceRoots(ws, async () => {
       const listed = await client.listTools();
       const sortedNames = listed.tools.map((t) => t.name).sort();
       assert.equal(sortedNames.length, 8);
@@ -822,6 +989,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
         assert.ok(ruleIds.has(expected), `Missing ${expected}`);
       }
       assert.equal(sarifText.includes("fake-leaked-provider-secret-999"), false);
+      });
     } finally {
       await client.close();
       await server.close();
@@ -837,6 +1005,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
 
     const ws = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-tok-mcp-"));
     try {
+      await withWorkspaceRoots(ws, async () => {
       const listed = await client.listTools();
       assert.equal(listed.tools.length, 8);
       const listBytes = Buffer.byteLength(JSON.stringify(listed.tools), "utf-8");
@@ -887,6 +1056,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       const pageJson = JSON.parse(getTextPayload(pageRes));
       assert.equal(pageJson.findings.length, 5);
       assert.equal(pageJson.offset, 5);
+      });
     } finally {
       await client.close();
       await server.close();

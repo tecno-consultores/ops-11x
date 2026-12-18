@@ -14,5 +14,5 @@
   "diff_coverage": { "status": "PASSED", "line_coverage_pct": 97.5, "branch_coverage_pct": 95.8 },
   "breaker_health": { "blocked": false, "max_streak": 0, "total_oscillations": 0 },
   "blocking_reasons": [],
-  "attestation_sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+  "attestation_sha256": "3fe95c91b8bd7cd12c9b828bf715ced86318b542234bb5dbc4cb031c3884cb9f"
 }

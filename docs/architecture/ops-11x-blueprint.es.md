@@ -196,7 +196,7 @@ ops-11x/
 
 | Dirección | Contrato | Comportamiento Standalone (sin `qa-11x`) | Comportamiento Integrado (con `qa-11x`) |
 | :--- | :--- | :--- | :--- |
-| `qa-11x` → `ops-11x` | `pr_verdict_attestation.json` (`v1`, int) | Omitido si `require_qa11x_verdict: false`. | Fail-closed: rechaza deploy si la app no está `CERTIFIED_CLEAN` / `APTO PARA MERGE` (acepta `manifest_sha256: string \| null` (`R1`) y campos aditivos `Waves 4–5`). |
+| `qa-11x` → `ops-11x` | `pr_verdict_attestation.json` (`v1`, int) | Omitido si `require_qa11x_verdict: false`. | Fail-closed: rechaza deploy salvo `APTO PARA MERGE` con `worktree_clean: true` y `attestation_sha256` canónico verificado (acepta `manifest_sha256: string \| null` (`R1`) y campos aditivos `Waves 4–5`). |
 | `qa-11x` → `ops-11x` | `fleet.lock.json` (`"1.0"`, `qa-11x-fleet-sync`) | Valida digests `@sha256:` locales. | Exige que imágenes base/runtime coincidan con digests certificados de la flota (`R2`). |
 | `qa-11x` → `ops-11x` | `architecture/*.calm.json` (`R5`) | Aplica políticas OPA base de `ops-11x`. | Valida reglas de aislamiento/mTLS definidas en CALM contra el compose/OpenTofu real. |
 | `ops-11x` → `qa-11x` | `*.sarif` (`2.1.0`, `SEC-06` redactado, `R6`) | Reporte local y anotaciones GitLab MR. | Ingesta nativa en `qa-11x-hub`, `qa-11x-ui` y `qa-11x-compliance-bundle` (OSCAL) con **0 cambios en `qa-11x`**. |

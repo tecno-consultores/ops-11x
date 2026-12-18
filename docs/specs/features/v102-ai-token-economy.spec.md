@@ -25,7 +25,7 @@ Enforces Section 8 (`OPS-AI-TOKEN-ECON-01`) across all `ops-11x` CLIs, wrappers,
 | REQ-ID | Priority | Status | Implementation | Verification Test | Notes |
 | :--- | :---: | :---: | :--- | :--- | :--- |
 | REQ-075 | MUST | PASS | `engine/_token_econ.py:L97`, `engine/_cli_ux.py:L97`, `engine/cli.py:L191` | `tests/engine/test_token_economy.unit.py:L36`, `tests/engine/test_token_economy.unit.py:L111` | Pass-Quiet <= 2 KB, Fail-Verbose top-15 + report_path |
-| REQ-076 | MUST | PASS | `engine/_token_econ.py:L27`, `engine/audit_hardening.py:L331`, `engine/audit_drift.py:L480`, `mcp-server/src/index.ts:L33` | `tests/engine/test_token_economy.unit.py:L36`, `tests/engine/test_token_economy.unit.py:L111` | Minified JSON, 0 null/empty keys, 0 ANSI, --limit/--offset |
+| REQ-076 | MUST | PASS | `engine/_token_econ.py:L27`, `engine/audit_hardening.py:L331`, `engine/audit_drift.py:L408`, `mcp-server/src/index.ts:L33` | `tests/engine/test_token_economy.unit.py:L36`, `tests/engine/test_token_economy.unit.py:L111` | Minified JSON, 0 null/empty keys, 0 ANSI, --limit/--offset |
 | REQ-077 | MUST | PASS | `mcp-server/src/server.ts:L28`, `mcp-server/src/server.ts:L75`, `mcp-server/src/server.ts:L335`, `mcp-server/src/engineBridge.ts:L48` | `mcp-server/tests/mcp-server.test.ts:L832` | 8/8 MCP tools, desc <= 160, params <= 80, tools/list <= 5 KB |
 | REQ-078 | MUST | PASS | `llms.txt:L1`, `AGENTS.md:L1` | `tests/engine/test_token_economy.unit.py:L207` | llms.txt <= 4096 B, AGENTS.md <= 8192 B |
 | REQ-079 | MUST | PASS | `scripts/run-ops-lab.sh:L266` | `tests/engine/test_token_economy.unit.py:L111`, `tests/engine/test_token_economy.unit.py:L207`, `mcp-server/tests/mcp-server.test.ts:L832` | Automated lab Scenario #8 + Python/TS token-budget gates |

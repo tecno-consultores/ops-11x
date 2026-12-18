@@ -4,7 +4,7 @@
 # Zero Docker socket mounts, zero 0.0.0.0 bindings, SOPS+age runtime secrets (OPS-RULE-ZERO / OPS-ZERO-EXPOSURE-01).
 services:
   ollama:
-    image: "ollama/ollama@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d21"
+    image: "ollama/ollama:0.6.5@sha256:96b7667cb536ab69bfd5cc0c2bd1e29602218e076fe6d34f402b786f17b4fde0"
     user: "10001:10001"
     read_only: true
     cap_drop:
@@ -30,7 +30,7 @@ services:
       - ai_egress
 
   bifrost:
-    image: "maximhq/bifrost@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d22"
+    image: "maximhq/bifrost@sha256:1d0a243bf1d1c3e52c4673e0b8a0fca937774c3172e46023d1b5865cde76352e"
     user: "10001:10001"
     read_only: true
     cap_drop:

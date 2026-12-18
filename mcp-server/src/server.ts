@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Tecno Consultores
-// REQ-022, REQ-038, REQ-039 / OPS-DEPLOY-GATE-01: Minimalist 8-tool strictly read-only/plan/gate MCP server.
+// REQ-022, REQ-038, REQ-039 / OPS-DEPLOY-GATE-01: Minimalist 8-tool MCP server (7 RO/plan/gate + 1 opt-in local scaffold).
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { createPythonEngineExecutor, type EngineExecutor } from "./engineBridge";
 import { resolveSafeWorkspaceFile, resolveSafeWorkspaceRoot } from "./pathGuard";
@@ -19,6 +20,16 @@ export const OPS11X_MCP_TOOL_NAMES = [
 ] as const;
 
 export const MAX_ALLOWED_MCP_TOOLS = 8;
+
+const RO_TOOL_ANNOTATIONS: ToolAnnotations = Object.freeze({
+  readOnlyHint: true,
+});
+
+const LOCAL_SCAFFOLD_ANNOTATIONS: ToolAnnotations = Object.freeze({
+  readOnlyHint: false,
+  idempotentHint: true,
+  destructiveHint: false,
+});
 
 type ToolResult = {
   content: Array<{ type: "text"; text: string }>;
@@ -52,12 +63,16 @@ function registerInspectTopologyTool(
   server: McpServer,
   runEngine: EngineExecutor,
 ): void {
-  server.tool(
+  server.registerTool(
     "inspect_infra_topology",
-    "RO offline inspection of client-topology, roles, SOPS, and QA-11X contracts.",
     {
-      workspace_path: z.string().min(1),
-      topology_path: z.string().min(1).optional(),
+      description:
+        "RO offline inspect of client-topology, roles, SOPS & QA-11X contracts.",
+      inputSchema: {
+        workspace_path: z.string().min(1),
+        topology_path: z.string().min(1).optional(),
+      },
+      annotations: RO_TOOL_ANNOTATIONS,
     },
     async ({ workspace_path, topology_path }) => {
       try {
@@ -82,15 +97,18 @@ function registerAuditHardeningTool(
   server: McpServer,
   runEngine: EngineExecutor,
 ): void {
-  server.tool(
+  server.registerTool(
     "audit_infra_hardening",
-    "Offline hardening audit (summary-first; full SEC-06 SARIF cached).",
     {
-      workspace_path: z.string().min(1),
-      external_sarif_paths: z.array(z.string().min(1)).optional(),
-      detail: z.enum(["summary", "full"]).optional(),
-      limit: z.number().int().min(1).max(50).optional(),
-      offset: z.number().int().min(0).optional(),
+      description: "Offline hardening audit (summary-first; SEC-06 SARIF cached).",
+      inputSchema: {
+        workspace_path: z.string().min(1),
+        external_sarif_paths: z.array(z.string().min(1)).optional(),
+        detail: z.enum(["summary", "full"]).optional(),
+        limit: z.number().int().min(1).max(50).optional(),
+        offset: z.number().int().min(0).optional(),
+      },
+      annotations: RO_TOOL_ANNOTATIONS,
     },
     async ({ workspace_path, external_sarif_paths, detail, limit, offset }) => {
       try {
@@ -124,18 +142,22 @@ function registerEvaluateDeployGateTool(
   server: McpServer,
   runEngine: EngineExecutor,
 ): void {
-  server.tool(
+  server.registerTool(
     "evaluate_deploy_gate",
-    "Offline OPS-DEPLOY-GATE-01 check (topology, attestation, fleet.lock, Restic, N-1 digest).",
     {
-      workspace_path: z.string().min(1),
-      topology_path: z.string().min(1),
-      target_app: z.string().min(1),
-      image_digest: z.string().min(1),
-      rollback_digest: z.string().min(1).optional(),
-      attestation_path: z.string().min(1).optional(),
-      fleet_lock_path: z.string().min(1).optional(),
-      backup_verified: z.boolean().optional(),
+      description:
+        "Offline deploy gate check (topology, attestation, fleet.lock, Restic, N-1).",
+      inputSchema: {
+        workspace_path: z.string().min(1),
+        topology_path: z.string().min(1),
+        target_app: z.string().min(1),
+        image_digest: z.string().min(1),
+        rollback_digest: z.string().min(1).optional(),
+        attestation_path: z.string().min(1).optional(),
+        fleet_lock_path: z.string().min(1).optional(),
+        backup_verified: z.boolean().optional(),
+      },
+      annotations: RO_TOOL_ANNOTATIONS,
     },
     async (input) => {
       try {
@@ -183,14 +205,18 @@ function registerGenerateRunbookTool(
   server: McpServer,
   runEngine: EngineExecutor,
 ): void {
-  server.tool(
+  server.registerTool(
     "generate_release_runbook",
-    "Emit deterministic operator release and <15s N-1 rollback runbook (0 live mutations).",
     {
-      workspace_path: z.string().min(1),
-      topology_path: z.string().min(1),
-      verdict_path: z.string().min(1),
-      format: z.enum(["json", "markdown"]).optional(),
+      description:
+        "Emit deterministic release & <15s N-1 rollback runbook (0 live mutations).",
+      inputSchema: {
+        workspace_path: z.string().min(1),
+        topology_path: z.string().min(1),
+        verdict_path: z.string().min(1),
+        format: z.enum(["json", "markdown"]).optional(),
+      },
+      annotations: RO_TOOL_ANNOTATIONS,
     },
     async ({ workspace_path, topology_path, verdict_path, format }) => {
       try {
@@ -221,19 +247,36 @@ function registerBootstrapOpsTool(
   server: McpServer,
   runEngine: EngineExecutor,
 ): void {
-  server.tool(
+  server.registerTool(
     "bootstrap_or_merge_ops",
-    "Hydrate starter ops-11x configs locally (dry_run default, 0 prod overwrites).",
     {
-      workspace_path: z.string().min(1),
-      client: z.string().min(2),
-      provider: z.enum(["ssh_existing", "proxmox", "aws", "azure"]).optional(),
-      profile: z.enum(["gitlab_registry", "zot", "zero_registry_zstd"]).optional(),
-      dry_run: z.boolean().optional(),
-      write_examples_on_conflict: z.boolean().optional(),
+      description: "Hydrate local ops-11x configs (dry_run default, confirm_local_write).",
+      inputSchema: {
+        workspace_path: z.string().min(1),
+        client: z.string().min(2),
+        provider: z.enum(["ssh_existing", "proxmox", "aws", "azure"]).optional(),
+        profile: z
+          .enum(["gitlab_registry", "zot", "zero_registry_zstd"])
+          .optional(),
+        dry_run: z.boolean().optional(),
+        confirm_local_write: z.boolean().optional(),
+        write_examples_on_conflict: z.boolean().optional(),
+      },
+      annotations: LOCAL_SCAFFOLD_ANNOTATIONS,
     },
     async (input) => {
       try {
+        if (input.dry_run === false && input.confirm_local_write !== true) {
+          return formatToolText(
+            JSON.stringify({
+              status: "ERROR",
+              diagnostic_code: "OPS-DEPLOY-GATE-01",
+              error:
+                "OPS-DEPLOY-GATE-01: local scaffold write requires confirm_local_write=true when dry_run=false.",
+            }),
+            true,
+          );
+        }
         const ws = resolveSafeWorkspaceRoot(input.workspace_path);
         const args = [
           "--target",
@@ -267,13 +310,17 @@ function registerAnalyzeBlastRadiusTool(
   server: McpServer,
   runEngine: EngineExecutor,
 ): void {
-  server.tool(
+  server.registerTool(
     "analyze_plan_blast_radius",
-    "Offline blast-radius classifier for OpenTofu, Ansible, Compose, and Squawk plans.",
     {
-      workspace_path: z.string().min(1),
-      plan_path: z.string().min(1),
-      backup_override_verified: z.boolean().optional(),
+      description:
+        "Offline blast-radius check for OpenTofu, Ansible, Compose & Squawk plans.",
+      inputSchema: {
+        workspace_path: z.string().min(1),
+        plan_path: z.string().min(1),
+        backup_override_verified: z.boolean().optional(),
+      },
+      annotations: RO_TOOL_ANNOTATIONS,
     },
     async ({ workspace_path, plan_path, backup_override_verified }) => {
       try {
@@ -298,15 +345,19 @@ function registerVerifyDrRestoreTool(
   server: McpServer,
   runEngine: EngineExecutor,
 ): void {
-  server.tool(
+  server.registerTool(
     "verify_dr_backup_restore",
-    "Offline check of backup topology and disposable PG17 DR restore reports (0 docker.sock).",
     {
-      workspace_path: z.string().min(1),
-      topology_path: z.string().min(1),
-      report_path: z.string().min(1).optional(),
-      max_age_hours: z.number().int().positive().optional(),
-      max_rto_seconds: z.number().positive().optional(),
+      description:
+        "Offline backup & disposable PG17 DR restore check (0 docker.sock).",
+      inputSchema: {
+        workspace_path: z.string().min(1),
+        topology_path: z.string().min(1),
+        report_path: z.string().min(1).optional(),
+        max_age_hours: z.number().int().positive().optional(),
+        max_rto_seconds: z.number().positive().optional(),
+      },
+      annotations: RO_TOOL_ANNOTATIONS,
     },
     async (input) => {
       try {
@@ -338,19 +389,23 @@ function registerAuditLiveDriftTool(
   server: McpServer,
   runEngine: EngineExecutor,
 ): void {
-  server.tool(
+  server.registerTool(
     "audit_live_drift",
-    "Audit topology vs observed snapshot or RO HTTPS probe (summary-first; SARIF cached).",
     {
-      workspace_path: z.string().min(1),
-      topology_path: z.string().min(1),
-      observed_state_path: z.string().min(1).optional(),
-      target_url: z.string().min(1).optional(),
-      allow_live_ro: z.boolean().optional(),
-      timeout_seconds: z.number().positive().max(5).optional(),
-      detail: z.enum(["summary", "full"]).optional(),
-      limit: z.number().int().min(1).max(50).optional(),
-      offset: z.number().int().min(0).optional(),
+      description:
+        "Audit topology vs observed state or RO HTTPS probe (summary-first).",
+      inputSchema: {
+        workspace_path: z.string().min(1),
+        topology_path: z.string().min(1),
+        observed_state_path: z.string().min(1).optional(),
+        target_url: z.string().min(1).optional(),
+        allow_live_ro: z.boolean().optional(),
+        timeout_seconds: z.number().positive().max(5).optional(),
+        detail: z.enum(["summary", "full"]).optional(),
+        limit: z.number().int().min(1).max(50).optional(),
+        offset: z.number().int().min(0).optional(),
+      },
+      annotations: RO_TOOL_ANNOTATIONS,
     },
     async (input) => {
       try {

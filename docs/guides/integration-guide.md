@@ -14,7 +14,7 @@ This guide walks platform engineers through operating `tecno-consultores/ops-11x
 | Mode | Configuration in `client-topology.yaml` | Required Inputs |
 | :--- | :--- | :--- |
 | **Standalone (`ops-11x` only)** | `artifact_delivery.require_qa11x_verdict: false` | Valid topology, `@sha256:` digest, Restic backup policy + `N-1` rollback digest (when stateful). |
-| **Bridged (`qa-11x` ↔ `ops-11x`)** | `artifact_delivery.require_qa11x_verdict: true` | Same as above + `.agents/artifacts/pr_verdict_attestation.json` (`v1`, `APTO PARA MERGE` / `CERTIFIED_CLEAN`) + optional `dist/fleet.lock.json` (`"1.0"`). |
+| **Bridged (`qa-11x` ↔ `ops-11x`)** | `artifact_delivery.require_qa11x_verdict: true` | Same as above + canonical `.agents/artifacts/pr_verdict_attestation.json` (`v1`, `APTO PARA MERGE`, `worktree_clean: true`, `attestation_sha256`) + optional certified `dist/fleet.lock.json` (`"1.0"`, `certified: true`). |
 
 1. **Bootstrap a new `<client>-ops` workspace (dry-run by default):**
    ```bash

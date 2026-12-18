@@ -23,6 +23,7 @@ from engine._cli_ux import (
     outcome_for,
     render_human_envelope,
 )
+from engine._deploy_sidecars import read_strict_json_file
 from engine._token_econ import (
     DEFAULT_FINDINGS_LIMIT,
     SummaryPage,
@@ -114,6 +115,8 @@ def _register_core_subcommands(sub: Any) -> None:
     p_gate.add_argument("--rollback-digest", default=None)
     p_gate.add_argument("--attestation", default=None)
     p_gate.add_argument("--fleet-lock", default=None)
+    p_gate.add_argument("--hmac-key", default=None)
+    p_gate.add_argument("--fleet-hmac-key", default=None)
     p_gate.add_argument("--backup-unverified", action="store_true")
     _add_global_json_flag(p_gate)
 
@@ -216,7 +219,7 @@ def _sarif_result_payload(
 
 def _run_audit(args: argparse.Namespace) -> dict[str, Any]:
     workspace = Path(args.workspace).resolve()
-    exts = [Path(p).resolve() for p in args.external_sarif]
+    exts = [Path(p) for p in args.external_sarif]
     sarif = audit_workspace(workspace, exts)
     fail_rule = _first_blocking_rule(sarif)
     outcome = outcome_for(
@@ -245,6 +248,8 @@ def _run_gate(args: argparse.Namespace) -> dict[str, Any]:
         attestation_path=_opt_resolved(args.attestation),
         fleet_lock_path=_opt_resolved(args.fleet_lock),
         backup_verified=not args.backup_unverified,
+        hmac_key=args.hmac_key,
+        fleet_hmac_key=args.fleet_hmac_key,
     )
     verdict = evaluate_deploy_gate(req)
     outcome = outcome_for(
@@ -256,7 +261,7 @@ def _run_gate(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _run_runbook(args: argparse.Namespace) -> dict[str, Any]:
-    verdict = json.loads(Path(args.verdict).resolve().read_text(encoding="utf-8"))
+    _, verdict = read_strict_json_file(Path(args.verdict))
     bundle = generate_release_runbook(Path(args.topology).resolve(), verdict)
     return build_envelope(
         "ops-11x runbook", CliOutcome("PASS", EXIT_PASS, "OPS-RUNBOOK-000"), bundle

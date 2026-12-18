@@ -34,7 +34,7 @@
 
 - **REQ-014** `[MUST]` (`Ubiquitous`): THE SYSTEM SHALL provide GitLab CD templates under `blueprints/gitlab-cd-components/` implementing 3-layer repository isolation (`ops-11x-templates` read-only group, `<client>-ops` Ops-only repository, and app repos consuming via `include:` + non-secret variables only), supporting `Profile A` (`gitlab_registry` pushing immutable `@sha256:` digests) and `Profile C` (`zero_registry_zstd` building with BuildKit cache on the runner and exporting `.tar.zst` via `docker save | zstd` with `0` compilation steps on production hosts).
 - **REQ-015** `[MUST]` (`State-driven`): WHILE executing production release stages in GitLab CD templates, THE SYSTEM SHALL require a protected branch and `when: manual` approval (`OPS-DEPLOY-GATE-01`), dispatching deployments exclusively via the Semaphore REST API (transmitting only `app`, `commit_sha`, and `image_digest` with `0` SSH keys stored in the app repository) or the restricted SSH forced-command fallback (`ops-11x-deploy-gate`).
-- **REQ-016** `[MUST]` (`Unwanted`): IF `REQUIRE_QA11X_VERDICT == "true"` AND `pr_verdict_attestation.json` is absent, fails JSON schema validation, has `schema_version != 1`, or reports a status other than `"CERTIFIED_CLEAN"` THEN THE SYSTEM SHALL abort the GitLab CD deploy stage with exit code `!= 0` before calling Semaphore API or SSH; WHERE `REQUIRE_QA11X_VERDICT == "false"`, THE SYSTEM SHALL execute in standalone mode without requiring QA-11X attestation files.
+- **REQ-016** `[MUST]` (`Unwanted`): IF `REQUIRE_QA11X_VERDICT == "true"` AND `pr_verdict_attestation.json` is absent, fails JSON schema or duplicate-key validation, has `schema_version != 1`, has `worktree_clean != true`, fails canonical `attestation_sha256`/HMAC/Cosign verification, or reports a verdict other than `"APTO PARA MERGE"` THEN THE SYSTEM SHALL abort the GitLab CD deploy stage with exit code `!= 0` before calling Semaphore API or SSH; WHERE `REQUIRE_QA11X_VERDICT == "false"`, THE SYSTEM SHALL execute in standalone mode without requiring QA-11X attestation files.
 
 ### E. Pure Python 3.15 Stdlib Verification Engine (`engine/`)
 
@@ -85,7 +85,7 @@ The following capabilities are explicitly excluded from Milestone 1 (`v0.1.0`) a
 | :--- | :---: | :---: | :--- | :--- | :--- |
 | REQ-001 | MUST | PASS | `schemas/client-topology.schema.json:L1` | `tests/engine/test_yaml_and_topology.unit.py:L97` | Schema v1.0 validated |
 | REQ-002 | MUST | RETIRED | `n/a` | `n/a` | Superseded by SPEC-V020-IAC-ZOT-DR REQ-025 |
-| REQ-003 | MUST | PASS | `schemas/ops-deploy-verdict.schema.json:L1` | `tests/engine/test_deploy_gate_and_runbook.unit.py:L90` | SemVer 1.0.0 verdict schema |
+| REQ-003 | MUST | PASS | `schemas/ops-deploy-verdict.schema.json:L1` | `tests/engine/test_deploy_gate_and_runbook.unit.py:L183` | SemVer 1.0.0 verdict schema |
 | REQ-004 | MUST | PASS | `engine/inspect_topology.py:L113` | `tests/engine/test_yaml_and_topology.unit.py:L247` | Frozen R1/R2/R5 contract parity |
 | REQ-005 | MUST | RETIRED | `n/a` | `n/a` | Superseded by SPEC-V020-IAC-ZOT-DR REQ-041 |
 | REQ-006 | MUST | PASS | `packaging/deb-payloads/ops-11x-target-host/scripts/deploy-gate:L36` | `tests/bats/deploy_gate.bats:L25` | Mode 0755 + 5 SSH restrictions |
@@ -98,10 +98,10 @@ The following capabilities are explicitly excluded from Milestone 1 (`v0.1.0`) a
 | REQ-013 | MUST | PASS | `blueprints/ansible-semaphore/roles/gitlab_registry/tasks/main.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L141` | TLS, retention & weekly GC |
 | REQ-014 | MUST | PASS | `blueprints/gitlab-cd-components/profile-a-gitlab-registry.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L185` | 3-layer Profile A + Profile C |
 | REQ-015 | MUST | PASS | `blueprints/gitlab-cd-components/deploy-semaphore-manual.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L185` | Protected when:manual + SSH fallback |
-| REQ-016 | MUST | PASS | `blueprints/gitlab-cd-components/ops-11x-qa-gate.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L205` | Accepts APTO PARA MERGE/CERTIFIED_CLEAN |
+| REQ-016 | MUST | PASS | `blueprints/gitlab-cd-components/ops-11x-qa-gate.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L229` | Strictly enforces APTO PARA MERGE + SHA-256/HMAC/Cosign |
 | REQ-017 | MUST | PASS | `engine/_yaml_lite.py:L28` | `tests/engine/test_yaml_and_topology.unit.py:L48` | Pure stdlib, CC<=5, mypy strict |
 | REQ-018 | MUST | PASS | `engine/audit_hardening.py:L261` | `tests/engine/test_audit_hardening.unit.py:L27` | SARIF 2.1.0 R6 + SEC-06 redaction |
-| REQ-019 | MUST | PASS | `engine/deploy_gate.py:L332` | `tests/engine/test_deploy_gate_and_runbook.unit.py:L90` | GO/NO_GO + Restic + N-1 rollback |
+| REQ-019 | MUST | PASS | `engine/deploy_gate.py:L302` | `tests/engine/test_deploy_gate_and_runbook.unit.py:L183` | GO/NO_GO + C-01 crypto + Restic + N-1 rollback |
 | REQ-020 | MUST | PASS | `engine/runbook_gen.py:L91` | `tests/engine/test_deploy_gate_and_runbook.unit.py:L208` | Deterministic runbook, 0 live ops |
 | REQ-021 | MUST | RETIRED | `n/a` | `n/a` | Superseded by SPEC-V020-IAC-ZOT-DR REQ-038 |
 | REQ-022 | MUST | PASS | `mcp-server/src/pathGuard.ts:L42` | `mcp-server/tests/mcp-server.test.ts:L332` | SEC-PATH-01 + QA-CLI-TTY-01 |

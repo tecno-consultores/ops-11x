@@ -5,7 +5,7 @@
 
 > 🌐 **Idioma:** [🇬🇧 Read in English (Canonical)](ROADMAP.md) · **Español (Espejo 1:1)**
 
-**Política:** Hoja de Ruta Viva Patrón A (verificada mecánicamente por `verify_roadmap_consistency.py`; los hitos completados se gradúan en [CHANGELOG.es.md](CHANGELOG.es.md)).
+**Política:** Hoja de Ruta Viva Patrón A (verificada mecánicamente por `@sinfallas/mcp-qa-11x` y `scripts/check_governance.py`; los hitos completados se gradúan en [CHANGELOG.es.md](CHANGELOG.es.md)).
 
 ## 📊 Resumen de Hitos
 

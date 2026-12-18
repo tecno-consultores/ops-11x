@@ -114,7 +114,7 @@ EOF
   OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
     SSH_ORIGINAL_COMMAND="deploy live-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"CALLED digest=${VALID_DIGEST} args=compose -f ${fake_compose} up -d --no-build --remove-orphans hub-api"* ]]
+  [[ "${output}" == *"CALLED digest=${VALID_DIGEST} args=compose -f ${fake_compose} up -d --no-build --remove-orphans -- hub-api"* ]]
 }
 
 @test "REQ-071 (QA-CLI-DUAL-UX-01): supports --help, --status --json, and exit 2 on invalid flag when SSH_ORIGINAL_COMMAND is empty" {
@@ -133,4 +133,189 @@ EOF
   SSH_ORIGINAL_COMMAND="" run bash "${GATE_SCRIPT}" --unknown-opt
   [ "${status}" -eq 2 ]
   [[ "${output}" == *'"diagnostic_code":"OPS-GATE-002"'* ]]
+}
+
+@test "M-03: sshd drop-in 90-ops-11x-deploy-gate.conf enforces PermitUserEnvironment no and AllowStreamLocalForwarding no" {
+  local sshd_conf="${REPO_ROOT}/packaging/deb-payloads/ops-11x-target-host/files/90-ops-11x-deploy-gate.conf"
+  grep -q 'PermitUserEnvironment no' "${sshd_conf}"
+  grep -q 'AllowStreamLocalForwarding no' "${sshd_conf}"
+  grep -q 'AllowTcpForwarding no' "${sshd_conf}"
+  grep -q 'PermitTTY no' "${sshd_conf}"
+}
+
+@test "M-03: validates service_name strictly against ^[a-z0-9][a-z0-9_.-]*$ and rejects option injection with exit 126" {
+  for bad_svc in "--privileged" "-f" "BadService" "svc/evil" ".hidden"; do
+    cat >"${OPS11X_APPS_DIR}/bad-svc.conf" <<EOF
+COMPOSE_FILE=/srv/ops-11x/bad-svc/docker-compose.yml
+SERVICE_NAME=${bad_svc}
+EOF
+    SSH_ORIGINAL_COMMAND="deploy bad-svc ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+    [ "${status}" -eq 126 ]
+    [[ "${output}" == *'"detail":"invalid_service_name"'* ]]
+  done
+
+  cat >"${OPS11X_APPS_DIR}/good-svc.conf" <<'EOF'
+COMPOSE_FILE=/srv/ops-11x/good-svc/docker-compose.yml
+SERVICE_NAME=hub_api-v2.0
+EOF
+  SSH_ORIGINAL_COMMAND="deploy good-svc ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *'"service":"hub_api-v2.0"'* ]]
+}
+
+@test "M-03: rejects symlink compose_file, symlink parent dir, symlink APPS_DIR, and unsafe compose paths with exit 126" {
+  local real_dir="${TMP_DIR}/real-app"
+  mkdir -p "${real_dir}"
+  printf 'services:\n  hub-api: {}\n' >"${real_dir}/docker-compose.yml"
+
+  # Symlink compose_file rejected
+  ln -s "${real_dir}/docker-compose.yml" "${TMP_DIR}/link-compose.yml"
+  cat >"${OPS11X_APPS_DIR}/sym-file.conf" <<EOF
+COMPOSE_FILE=${TMP_DIR}/link-compose.yml
+SERVICE_NAME=hub-api
+EOF
+  OPS11X_DRY_RUN=0 SSH_ORIGINAL_COMMAND="deploy sym-file ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"symlink_compose_path"'* ]]
+
+  # Symlink parent dir rejected
+  ln -s "${real_dir}" "${TMP_DIR}/link-dir"
+  cat >"${OPS11X_APPS_DIR}/sym-dir.conf" <<EOF
+COMPOSE_FILE=${TMP_DIR}/link-dir/docker-compose.yml
+SERVICE_NAME=hub-api
+EOF
+  OPS11X_DRY_RUN=0 SSH_ORIGINAL_COMMAND="deploy sym-dir ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"symlink_compose_path"'* ]]
+
+  # Relative and path-traversal compose paths rejected
+  for bad_path in "relative/docker-compose.yml" "/srv/ops-11x/../etc/docker-compose.yml"; do
+    cat >"${OPS11X_APPS_DIR}/bad-path.conf" <<EOF
+COMPOSE_FILE=${bad_path}
+SERVICE_NAME=hub-api
+EOF
+    SSH_ORIGINAL_COMMAND="deploy bad-path ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+    [ "${status}" -eq 126 ]
+    [[ "${output}" == *'"detail":"invalid_compose_path"'* ]]
+  done
+
+  # Symlink APPS_DIR rejected
+  ln -s "${OPS11X_APPS_DIR}" "${TMP_DIR}/apps-link"
+  OPS11X_APPS_DIR="${TMP_DIR}/apps-link" SSH_ORIGINAL_COMMAND="deploy qa-11x-hub ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"unregistered_app"'* ]]
+}
+
+@test "M-03: OPS11X_FLEET_LOCK_PATH verifies certified digest and optional .sha256 sidecar before live switchover" {
+  local fake_compose="${TMP_DIR}/docker-compose.yml"
+  printf 'services:\n  hub-api: {}\n' >"${fake_compose}"
+  cat >"${OPS11X_APPS_DIR}/fleet-app.conf" <<EOF
+COMPOSE_FILE=${fake_compose}
+SERVICE_NAME=hub-api
+EOF
+  local stub_docker="${TMP_DIR}/stub-docker.sh"
+  cat >"${stub_docker}" <<'EOF'
+#!/usr/bin/env bash
+printf 'CALLED digest=%s args=%s\n' "${OPS11X_IMAGE_DIGEST}" "$*"
+EOF
+  chmod +x "${stub_docker}"
+
+  local lock_file="${TMP_DIR}/fleet.lock.json"
+  cat >"${lock_file}" <<EOF
+{"schema_version":"1.0","images":[{"id":"fleet-app","repo":"registry.internal/fleet-app","digest":"${VALID_DIGEST}","certified":true}]}
+EOF
+
+  # Valid certified lockfile without sidecar
+  OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_FLEET_LOCK_PATH="${lock_file}" \
+    SSH_ORIGINAL_COMMAND="deploy fleet-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"CALLED digest=${VALID_DIGEST}"*"-- hub-api"* ]]
+
+  # Valid certified lockfile with matching .sha256 sidecar
+  local lock_sha
+  lock_sha="$(sha256sum "${lock_file}" | awk '{print $1}')"
+  printf '%s  fleet.lock.json\n' "${lock_sha}" >"${lock_file}.sha256"
+  OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_FLEET_LOCK_PATH="${lock_file}" \
+    SSH_ORIGINAL_COMMAND="deploy fleet-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"CALLED digest=${VALID_DIGEST}"*"-- hub-api"* ]]
+}
+
+@test "M-03: OPS11X_FLEET_LOCK_PATH rejects uncertified, missing, tampered .sha256, duplicate keys, and symlinks with exit 126" {
+  local fake_compose="${TMP_DIR}/docker-compose.yml"
+  printf 'services:\n  hub-api: {}\n' >"${fake_compose}"
+  cat >"${OPS11X_APPS_DIR}/fleet-app.conf" <<EOF
+COMPOSE_FILE=${fake_compose}
+SERVICE_NAME=hub-api
+EOF
+  local stub_docker="${TMP_DIR}/stub-docker.sh"
+  cat >"${stub_docker}" <<'EOF'
+#!/usr/bin/env bash
+printf 'SHOULD_NOT_RUN\n'
+EOF
+  chmod +x "${stub_docker}"
+
+  local other_digest="sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  local lock_file="${TMP_DIR}/fleet.lock.json"
+
+  # 1. Missing lockfile
+  OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_FLEET_LOCK_PATH="${TMP_DIR}/missing.lock.json" \
+    SSH_ORIGINAL_COMMAND="deploy fleet-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"invalid_fleet_lock_path"'* ]]
+  [[ "${output}" != *"SHOULD_NOT_RUN"* ]]
+
+  # 2. Target digest absent
+  cat >"${lock_file}" <<EOF
+{"schema_version":"1.0","images":[{"id":"fleet-app","digest":"${other_digest}","certified":true}]}
+EOF
+  OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_FLEET_LOCK_PATH="${lock_file}" \
+    SSH_ORIGINAL_COMMAND="deploy fleet-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"uncertified_fleet_digest"'* ]]
+
+  # 3. Digest present with certified: false
+  cat >"${lock_file}" <<EOF
+{"schema_version":"1.0","images":[{"id":"fleet-app","digest":"${VALID_DIGEST}","certified":false}]}
+EOF
+  OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_FLEET_LOCK_PATH="${lock_file}" \
+    SSH_ORIGINAL_COMMAND="deploy fleet-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"uncertified_fleet_digest"'* ]]
+
+  # 4. Duplicate JSON key smuggling rejected
+  cat >"${lock_file}" <<EOF
+{"schema_version":"1.0","images":[{"id":"fleet-app","digest":"${VALID_DIGEST}","certified":false,"certified":true}]}
+EOF
+  OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_FLEET_LOCK_PATH="${lock_file}" \
+    SSH_ORIGINAL_COMMAND="deploy fleet-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"invalid_fleet_lock_json"'* ]]
+
+  # 5. Tampered .sha256 sidecar rejected
+  cat >"${lock_file}" <<EOF
+{"schema_version":"1.0","images":[{"id":"fleet-app","digest":"${VALID_DIGEST}","certified":true}]}
+EOF
+  printf '0000000000000000000000000000000000000000000000000000000000000000  fleet.lock.json\n' >"${lock_file}.sha256"
+  OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_FLEET_LOCK_PATH="${lock_file}" \
+    SSH_ORIGINAL_COMMAND="deploy fleet-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"fleet_lock_sha256_mismatch"'* ]]
+
+  # 6. Symlink .sha256 sidecar rejected
+  rm -f "${lock_file}.sha256"
+  printf '0000000000000000000000000000000000000000000000000000000000000000  fleet.lock.json\n' >"${TMP_DIR}/real.sha256"
+  ln -s "${TMP_DIR}/real.sha256" "${lock_file}.sha256"
+  OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_FLEET_LOCK_PATH="${lock_file}" \
+    SSH_ORIGINAL_COMMAND="deploy fleet-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"invalid_fleet_lock_sidecar"'* ]]
+  rm -f "${lock_file}.sha256"
+
+  # 7. Symlink fleet.lock.json rejected
+  ln -s "${lock_file}" "${TMP_DIR}/link.lock.json"
+  OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_FLEET_LOCK_PATH="${TMP_DIR}/link.lock.json" \
+    SSH_ORIGINAL_COMMAND="deploy fleet-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"invalid_fleet_lock_path"'* ]]
 }

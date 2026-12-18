@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,7 @@ from engine._cli_ux import (
     emit_dual_output,
     outcome_for,
 )
-from engine._external_scanners import load_external_findings
+from engine._external_scanners import load_external_findings, sanitize_sarif_uri
 from engine._gitlab_rules import audit_gitlab_ci, is_gitlab_ci_file
 from engine._k8s_rules import audit_k8s_manifest, is_k8s_yaml_candidate
 from engine._obs_rules import (
@@ -163,12 +164,7 @@ def _check_compose_service(
 
 
 def _sanitize_uri(uri: str) -> str:
-    clean = uri.replace("\\", "/").lstrip("/")
-    raw_parts = clean.split("/")
-    if ".." in raw_parts:
-        raise ValueError(f"Path traversal forbidden in SARIF URI: {uri}")
-    parts = [p for p in raw_parts if p not in ("", ".")]
-    return "/".join(parts) or "unknown"
+    return sanitize_sarif_uri(uri)
 
 
 def _build_sarif_result(finding: HardeningFinding) -> dict[str, Any]:
@@ -351,17 +347,56 @@ def _build_audit_payload(
     return summarize_sarif(sarif, SummaryPage(args.limit, args.offset, rpath))
 
 
-def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint for offline SARIF 2.1.0 hardening audit."""
-    args = _build_parser().parse_args(argv)
+def _parse_raw_output_path(raw_output: str) -> Path:
+    cleaned = raw_output.strip()
+    if not cleaned or "\x00" in cleaned:
+        raise ValueError("SEC-PATH-01 empty or NUL output path rejected")
+    raw_path = Path(cleaned)
+    if ".." in raw_path.parts:
+        raise ValueError(f"SEC-PATH-01 path traversal rejected: {raw_output}")
+    return raw_path
+
+
+def _assert_no_symlink_chain(root_real: Path, candidate: Path) -> Path:
+    rel_parts = candidate.relative_to(root_real).parts
+    if not rel_parts:
+        raise ValueError("SEC-PATH-01 output path must be a file inside workspace")
+    probe = root_real
+    for part in rel_parts:
+        probe = probe / part
+        if probe.is_symlink():
+            raise ValueError(f"SEC-PATH-01 symlink output rejected: {part}")
+    return probe
+
+
+def _resolve_contained_output(workspace: Path, raw_output: str) -> Path:
+    raw_path = _parse_raw_output_path(raw_output)
+    root_real = workspace.resolve()
+    candidate = raw_path if raw_path.is_absolute() else root_real / raw_path
+    if not candidate.is_relative_to(root_real):
+        raise ValueError(f"SEC-PATH-01 output path escapes workspace: {raw_output}")
+    return _assert_no_symlink_chain(root_real, candidate)
+
+
+def _write_sarif_output(
+    out_path: Path, sarif: dict[str, Any], has_blocking: bool
+) -> int:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    rendered = json.dumps(sarif, indent=2, sort_keys=True)
+    out_path.write_text(rendered + "\n", encoding="utf-8")
+    return 1 if has_blocking else 0
+
+
+def _run_audit_cli(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace).resolve()
-    ext_paths = [Path(p).resolve() for p in args.external_sarif]
+    ext_paths = [Path(p) for p in args.external_sarif]
+    out_path = (
+        _resolve_contained_output(workspace, args.output) if args.output else None
+    )
     sarif = audit_workspace(workspace, ext_paths)
     has_blocking = _has_blocking_sarif(sarif)
-    if args.output:
-        rendered = json.dumps(sarif, indent=2, sort_keys=True)
-        Path(args.output).write_text(rendered + "\n", encoding="utf-8")
-        return 1 if has_blocking else 0
+    if out_path is not None:
+        return _write_sarif_output(out_path, sarif, has_blocking)
     payload = _build_audit_payload(workspace, sarif, args)
     outcome = outcome_for(
         not has_blocking,
@@ -371,6 +406,21 @@ def main(argv: list[str] | None = None) -> int:
     env = build_envelope("engine.audit_hardening", outcome, payload)
     emit_dual_output(human_mode=args.human, envelope=env, raw_payload=payload)
     return outcome.exit_code
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for offline SARIF 2.1.0 hardening audit."""
+    args = _build_parser().parse_args(argv)
+    try:
+        return _run_audit_cli(args)
+    except ValueError as exc:
+        err = {
+            "status": "ERROR",
+            "diagnostic_code": "OPS-CLI-001",
+            "error": redact_sec06_text(str(exc)),
+        }
+        print(json.dumps(err, sort_keys=True), file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

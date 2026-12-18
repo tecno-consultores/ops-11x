@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
 
-.PHONY: qa-lint qa-unit qa-mutation qa-ci qa-payloads qa-dr qa-tofu qa-lab qa-lab-image qa-spec certify qa-all clean-cache clean qa-clean
+.PHONY: qa-lint qa-unit qa-mutation qa-ci qa-payloads qa-dr qa-tofu qa-lab qa-lab-image qa-spec validate-calm certify qa-all clean-cache clean qa-clean
 
 COMPOSE_FILE ?= docker-compose.qa.yml
 PROJECT_DIR ?= $(CURDIR)
 QA_UID ?= $(shell id -u)
 QA_GID ?= $(shell id -g)
 QA_OFFLINE ?= 1
+QA11X_CERTIFY_ARGS ?= --offline
 COMPOSE_PARALLEL_LIMIT := 1
 QA_MAX_CONCURRENT_CONTAINERS := 1
 export QA_UID QA_GID QA_OFFLINE COMPOSE_PARALLEL_LIMIT QA_MAX_CONCURRENT_CONTAINERS
@@ -15,26 +16,26 @@ export QA_UID QA_GID QA_OFFLINE COMPOSE_PARALLEL_LIMIT QA_MAX_CONCURRENT_CONTAIN
 COMPOSE_RUN = docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)"
 
 qa-lint:
-	@echo "🔍 [ops-11x | 11X] Running serialized Rule Zero linters (Secrets, Python, TypeScript, Bash)..."
+	@echo "🔍 [ops-11x | 11X] Running serialized Rule Zero linters (Secrets, Python, Governance, TypeScript, Bash)..."
 	@[ ! -x ./scripts/verificar-secretos.sh ] || ./scripts/verificar-secretos.sh
 	@$(COMPOSE_RUN) qa-python bash -euo pipefail -c '\
 		if [ -d engine ]; then \
-			ruff check engine/ tests/engine/ && \
-			ruff format --check engine/ tests/engine/ && \
-			mypy --strict --cache-dir=/tmp/mypy-cache engine/ && \
-			cc_out="$$(radon cc --min B engine/)" && test -z "$$cc_out" && \
-			mi_out="$$(radon mi --min B engine/)" && test -z "$$mi_out" && \
-			bandit -c pyproject.toml -q -r engine/; \
+			ruff check engine/ tests/engine/ scripts/check_governance.py && \
+			ruff format --check engine/ tests/engine/ scripts/check_governance.py && \
+			mypy --strict --cache-dir=/tmp/mypy-cache engine/ scripts/check_governance.py && \
+			cc_out="$$(radon cc --min B engine/ scripts/check_governance.py)" && test -z "$$cc_out" && \
+			mi_out="$$(radon mi --min B engine/ scripts/check_governance.py)" && test -z "$$mi_out" && \
+			bandit -c pyproject.toml -q -r engine/ scripts/check_governance.py; \
 		fi && \
-		python3 .agents/scripts/verify_json_no_duplicate_keys.py && \
-		python3 .agents/scripts/lint_workflows.py --workspace /app'
+		python3 scripts/check_governance.py --workspace /app --json'
+	@./scripts/run-qa11x-cli.sh audit --mode security --project-path /app --fail-on high
 	@$(COMPOSE_RUN) qa-node bash -euo pipefail -c '\
 		if [ -f mcp-server/tsconfig.json ]; then \
 			tsc --noEmit -p mcp-server/tsconfig.json; \
 		fi'
 	@$(COMPOSE_RUN) qa-bash bash -euo pipefail -c '\
 		shopt -s nullglob; \
-		scripts_list=(packaging/deb-payloads/ops-11x-target-host/scripts/deploy-gate packaging/deb-payloads/*/scripts/postinst.sh scripts/run-ops-lab.sh scripts/run-dr-restore-drill.sh); \
+		scripts_list=(packaging/deb-payloads/ops-11x-target-host/scripts/deploy-gate packaging/deb-payloads/*/scripts/postinst.sh scripts/run-ops-lab.sh scripts/run-dr-restore-drill.sh scripts/run-qa11x-cli.sh); \
 		if [ "$${#scripts_list[@]}" -gt 0 ]; then \
 			shellcheck -x "$${scripts_list[@]}" && \
 			shfmt -i 2 -ci -d "$${scripts_list[@]}"; \
@@ -84,15 +85,20 @@ qa-mutation:
 		python3 mutmut_gates.py'
 
 qa-spec:
-	@echo "📐 [ops-11x | 11X] Validating EARS spec conformance, ROADMAP consistency, and boundaries..."
+	@echo "📐 [ops-11x | 11X] Validating EARS spec conformance, ROADMAP consistency, boundaries, and CALM..."
 	@$(COMPOSE_RUN) qa-python bash -euo pipefail -c '\
-		python3 .agents/scripts/verify_roadmap_consistency.py && \
-		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md && \
-		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md && \
-		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v030-greenmask-and-observability-lite.spec.md && \
-		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md && \
-		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v101-universal-mandates-dual-ux-lab-docs.spec.md && \
-		python3 .agents/scripts/verify_spec_conformance.py --spec docs/specs/features/v102-ai-token-economy.spec.md'
+		python3 scripts/check_governance.py --workspace /app --json --specs \
+			docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md \
+			docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md \
+			docs/specs/features/v030-greenmask-and-observability-lite.spec.md \
+			docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md \
+			docs/specs/features/v101-universal-mandates-dual-ux-lab-docs.spec.md \
+			docs/specs/features/v102-ai-token-economy.spec.md'
+	@./scripts/run-qa11x-cli.sh audit --mode calm --project-path /app --architecture-path architecture/ops-11x.calm.json --profile generic
+
+validate-calm:
+	@echo "🏛️  [ops-11x | 11X] Validating FINOS CALM architecture via pinned @sinfallas/mcp-qa-11x..."
+	@./scripts/run-qa11x-cli.sh audit --mode calm --project-path /app --architecture-path architecture/ops-11x.calm.json --profile generic
 
 qa-payloads:
 	@echo "📦 [ops-11x | 11X] Verifying manual Launchpad.net .deb payloads, manifests, and BATS/kcov..."
@@ -127,7 +133,7 @@ qa-ci: qa-lint qa-unit qa-spec
 	@echo "✅ [ops-11x | 11X] CI parity (lint + unit + spec) certified."
 
 certify:
-	@./.agents/scripts/certify_task_completion.sh
+	@./scripts/run-qa11x-cli.sh certify --project-path /app $(QA11X_CERTIFY_ARGS)
 
 qa-all: qa-lint qa-unit qa-mutation qa-payloads qa-dr qa-lab qa-spec
 	@echo "✅ [ops-11x | 11X] Full offline pipeline completed."

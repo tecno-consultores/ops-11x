@@ -9,6 +9,10 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
+
+from engine._deploy_crypto import compute_attestation_sha256
+from engine.audit_hardening import audit_workspace
 
 _BASE = Path(__file__).resolve().parents[2]
 REPO_ROOT = _BASE.parent if _BASE.name == "mutants" else _BASE
@@ -64,10 +68,11 @@ def test_req_009_cis_hardening_role_enforces_ssh_firewall_sysctl() -> None:
 
 
 def test_req_010_docker_hardened_and_compose_prod_enforce_zero_exposure() -> None:
-    """REQ-010: docker_hardened role and compose-prod enforce @sha256, read_only, cap_drop ALL, internal: true."""
-    compose = (
-        REPO_ROOT / "blueprints" / "compose-prod" / "docker-compose.prod.template.yml"
-    ).read_text(encoding="utf-8")
+    """REQ-010 & H-04: docker_hardened and compose-prod enforce @sha256, read_only, cap_drop ALL, KeyDB ACL & internal: true."""
+    compose_dir = REPO_ROOT / "blueprints" / "compose-prod"
+    compose = (compose_dir / "docker-compose.prod.template.yml").read_text(
+        encoding="utf-8"
+    )
     assert "read_only: true" in compose
     assert "no-new-privileges:true" in compose
     assert "internal: true" in compose
@@ -75,6 +80,23 @@ def test_req_010_docker_hardened_and_compose_prod_enforce_zero_exposure() -> Non
     assert ":latest" not in compose
     assert "0.0.0.0:5432" not in compose
     assert "0.0.0.0:6379" not in compose
+    for keydb_token in (
+        "--aclfile",
+        "/etc/keydb/users.acl",
+        "--protected-mode",
+        "keydb-users.acl.template",
+        "mem_limit: 512m",
+        "pids_limit: 128",
+        "ops11x_data_internal",
+    ):
+        assert keydb_token in compose
+
+    acl_tpl = (compose_dir / "keydb-users.acl.template").read_text(encoding="utf-8")
+    assert "user default off" in acl_tpl
+    assert "user app_worker on #" in acl_tpl
+    assert "user healthcheck on #" in acl_tpl
+    assert "${KEYDB_" not in acl_tpl
+    assert audit_workspace(compose_dir)["runs"][0]["results"] == []
 
     daemon_tpl = (
         REPO_ROOT
@@ -206,26 +228,45 @@ def test_req_014_req_015_gitlab_cd_profiles_and_manual_gates() -> None:
     assert "ops-11x-templates/gitlab-cd-components" in consumer
 
 
+def _seal_gate_att(payload: dict[str, Any]) -> dict[str, Any]:
+    return {**payload, "attestation_sha256": compute_attestation_sha256(payload)}
+
+
+def _clean_gate_env() -> dict[str, str]:
+    drop_keys = {
+        "QA11X_ATTESTATION_HMAC_KEY",
+        "QA11X_ATTESTATION_KEY",
+        "FLEET_SIGNING_KEY",
+        "OPS11X_TOPOLOGY_PATH",
+        "OPS11X_APP_SLUG",
+        "OPS11X_IMAGE_DIGEST",
+        "OPS11X_ROLLBACK_DIGEST",
+    }
+    return {k: v for k, v in os.environ.items() if k not in drop_keys}
+
+
 def test_req_016_gitlab_qa_gate_embedded_script_behavior(tmp_path: Path) -> None:
-    """REQ-016: GitLab QA gate passes in standalone mode and fails closed on missing/bad attestation."""
+    """REQ-016 & C-01: GitLab QA gate passes standalone/canonical APTO PARA MERGE and fails closed on mutants."""
     gate_yml = (
         REPO_ROOT / "blueprints" / "gitlab-cd-components" / "ops-11x-qa-gate.yml"
     ).read_text(encoding="utf-8")
+    assert "CERTIFIED_CLEAN" not in gate_yml
     marker = "python3 - <<'PY'\n"
     script_body = gate_yml.split(marker, 1)[1].split("      PY", 1)[0]
     dedented = "\n".join(
         line[6:] if line.startswith("      ") else line
         for line in script_body.splitlines()
     )
+    clean_env = _clean_gate_env()
 
-    env_standalone = {**os.environ, "REQUIRE_QA11X_VERDICT": "false"}
+    env_standalone = {**clean_env, "REQUIRE_QA11X_VERDICT": "false"}
     res_standalone = subprocess.run(
         [sys.executable, "-c", dedented], env=env_standalone, check=False
     )
     assert res_standalone.returncode == 0
 
     env_missing = {
-        **os.environ,
+        **clean_env,
         "REQUIRE_QA11X_VERDICT": "true",
         "QA11X_ATTESTATION_PATH": str(tmp_path / "missing.json"),
     }
@@ -234,52 +275,64 @@ def test_req_016_gitlab_qa_gate_embedded_script_behavior(tmp_path: Path) -> None
     )
     assert res_missing.returncode != 0
 
+    base_ok: dict[str, Any] = {
+        "schema_version": 1,
+        "worktree_clean": True,
+        "manifest_sha256": None,
+        "verdict": "APTO PARA MERGE",
+        "blocking_reasons": [],
+        "breaker_health": {"blocked": False},
+        "release_gate": {"decision": "GO"},
+    }
     att_file = tmp_path / "att.json"
-    att_file.write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "manifest_sha256": None,
-                "verdict": "APTO PARA MERGE",
-                "blocking_reasons": [],
-                "breaker_health": {"blocked": False},
-                "release_gate": {"decision": "GO"},
-            }
-        ),
-        encoding="utf-8",
-    )
+    att_file.write_text(json.dumps(_seal_gate_att(base_ok)), encoding="utf-8")
     env_ok = {
-        **os.environ,
+        **clean_env,
         "REQUIRE_QA11X_VERDICT": "true",
         "QA11X_ATTESTATION_PATH": str(att_file),
+        "QA11X_FLEET_LOCK_PATH": str(tmp_path / "absent.lock.json"),
     }
     res_ok = subprocess.run([sys.executable, "-c", dedented], env=env_ok, check=False)
     assert res_ok.returncode == 0
 
-    for bad_payload in (
-        {"schema_version": True, "verdict": "APTO PARA MERGE"},
-        {
-            "schema_version": 1,
-            "verdict": "APTO PARA MERGE",
-            "breaker_health": {"blocked": True},
-        },
-        {
-            "schema_version": 1,
-            "verdict": "APTO PARA MERGE",
-            "release_gate": {"decision": "NO_GO"},
-        },
-        {
-            "schema_version": 1,
-            "verdict": "APTO PARA MERGE",
-            "manifest_sha256": "invalid-hex",
-        },
-    ):
+    # Delegation mode: passes canonical attestation + fleet.lock paths to engine.deploy_gate
+    nominal_dir = REPO_ROOT / "tests" / "lab" / "nominal"
+    env_delegate = {
+        **clean_env,
+        "PYTHONPATH": str(REPO_ROOT),
+        "REQUIRE_QA11X_VERDICT": "true",
+        "OPS11X_TOPOLOGY_PATH": str(nominal_dir / "client-topology.yaml"),
+        "OPS11X_APP_SLUG": "nominal-app",
+        "OPS11X_IMAGE_DIGEST": "sha256:" + "a" * 64,
+        "OPS11X_ROLLBACK_DIGEST": "sha256:" + "c" * 64,
+        "QA11X_ATTESTATION_PATH": str(
+            nominal_dir / ".agents" / "artifacts" / "pr_verdict_attestation.json"
+        ),
+        "QA11X_FLEET_LOCK_PATH": str(nominal_dir / "dist" / "fleet.lock.json"),
+    }
+    res_del = subprocess.run(
+        [sys.executable, "-c", dedented], env=env_delegate, check=False
+    )
+    assert res_del.returncode == 0
+
+    bad_raw_payloads = (
+        json.dumps(_seal_gate_att({**base_ok, "schema_version": True})),
+        json.dumps(_seal_gate_att({**base_ok, "verdict": "CERTIFIED_CLEAN"})),
+        json.dumps(_seal_gate_att({**base_ok, "worktree_clean": False})),
+        json.dumps({**base_ok, "attestation_sha256": "0" * 64}),
+        json.dumps(_seal_gate_att({**base_ok, "breaker_health": {"blocked": True}})),
+        json.dumps(_seal_gate_att({**base_ok, "release_gate": {"decision": "NO_GO"}})),
+        json.dumps(_seal_gate_att({**base_ok, "manifest_sha256": "invalid-hex"})),
+        '{"schema_version": 1, "verdict": "BLOQUEADO", "verdict": "APTO PARA MERGE"}',
+    )
+    for raw_bad in bad_raw_payloads:
         bad_file = tmp_path / "bad_att.json"
-        bad_file.write_text(json.dumps(bad_payload), encoding="utf-8")
+        bad_file.write_text(raw_bad, encoding="utf-8")
         env_bad = {
-            **os.environ,
+            **clean_env,
             "REQUIRE_QA11X_VERDICT": "true",
             "QA11X_ATTESTATION_PATH": str(bad_file),
+            "QA11X_FLEET_LOCK_PATH": str(tmp_path / "absent.lock.json"),
         }
         res_bad = subprocess.run(
             [sys.executable, "-c", dedented], env=env_bad, check=False

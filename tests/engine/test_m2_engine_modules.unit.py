@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from engine._deploy_crypto import compute_attestation_sha256
 from engine._gitlab_rules import audit_gitlab_ci
 from engine.analyze_plan import PlanAnalysisError, analyze_plan
 from engine.analyze_plan import main as analyze_main
@@ -84,20 +85,18 @@ def test_req_026_deploy_gate_accepts_waves4_5_additive_attestation_fields(
     """REQ-026: deploy_gate preserves compatibility with QA-11X Waves 4-5 additive fields."""
     topo = _write_topo(tmp_path)
     att = tmp_path / "pr_verdict_attestation.json"
-    att.write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "verdict": "CERTIFIED_CLEAN",
-                "manifest_sha256": None,
-                "blocking_reasons": [],
-                "mutation_msi_pct": 87.5,
-                "mutation_mode": "incremental",
-                "cosign_signature": {"tlog_upload": False, "verified": True},
-            }
-        ),
-        encoding="utf-8",
-    )
+    payload: dict[str, Any] = {
+        "schema_version": 1,
+        "verdict": "APTO PARA MERGE",
+        "worktree_clean": True,
+        "manifest_sha256": None,
+        "blocking_reasons": [],
+        "mutation_msi_pct": 87.5,
+        "mutation_mode": "incremental",
+        "cosign_signature": {"tlog_upload": False, "verified": True},
+    }
+    payload["attestation_sha256"] = compute_attestation_sha256(payload)
+    att.write_text(json.dumps(payload), encoding="utf-8")
     verdict = evaluate_deploy_gate(
         DeployGateRequest(
             topology_path=topo,

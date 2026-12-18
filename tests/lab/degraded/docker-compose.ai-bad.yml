@@ -8,7 +8,7 @@ services:
     ports:
       - "0.0.0.0:4000:4000"
   ollama:
-    image: "ollama/ollama@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d21"
+    image: "ollama/ollama:0.6.5@sha256:96b7667cb536ab69bfd5cc0c2bd1e29602218e076fe6d34f402b786f17b4fde0"
     read_only: true
     cap_drop: ["ALL"]
     ports:

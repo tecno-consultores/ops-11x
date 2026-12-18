@@ -40,6 +40,45 @@ function resolveCanonicalPath(targetPath: string, depth: number = 0): string {
   return join(resolveCanonicalPath(parent, depth + 1), basename(targetPath));
 }
 
+function parseAllowedRootEntry(entry: string): string | null {
+  const trimmed = entry.trim();
+  if (!trimmed || trimmed.includes("\0") || TRAVERSAL_SEGMENT_RE.test(trimmed)) {
+    return null;
+  }
+  const resolved = resolve(trimmed);
+  if (!existsSync(resolved) || !statSync(resolved).isDirectory()) {
+    return null;
+  }
+  return realpathSync(resolved);
+}
+
+export function getAllowedWorkspaceRoots(
+  envValue: string | undefined = process.env.OPS11X_WORKSPACE_ROOTS,
+): string[] {
+  const rawEntries = envValue === undefined ? [process.cwd()] : envValue.split(":");
+  const roots: string[] = [];
+  for (const entry of rawEntries) {
+    const canonical = parseAllowedRootEntry(entry);
+    if (canonical !== null) {
+      roots.push(canonical);
+    }
+  }
+  if (roots.length === 0) {
+    throw new PathSecurityError(
+      "OPS11X_WORKSPACE_ROOTS contains no valid existing root directories",
+    );
+  }
+  return roots;
+}
+
+function isWithinDirectory(candidate: string, root: string): boolean {
+  if (candidate === root) {
+    return true;
+  }
+  const prefix = root.endsWith(sep) ? root : root + sep;
+  return candidate.startsWith(prefix);
+}
+
 export function resolveSafeWorkspaceRoot(workspacePath: string): string {
   if (!workspacePath || workspacePath.includes("\0")) {
     throw new PathSecurityError("Workspace path must be a non-empty valid path");
@@ -51,7 +90,14 @@ export function resolveSafeWorkspaceRoot(workspacePath: string): string {
   if (!existsSync(resolved) || !statSync(resolved).isDirectory()) {
     throw new PathSecurityError(`Workspace directory does not exist: ${resolved}`);
   }
-  return realpathSync(resolved);
+  const canonical = realpathSync(resolved);
+  const allowedRoots = getAllowedWorkspaceRoots();
+  if (!allowedRoots.some((root) => isWithinDirectory(canonical, root))) {
+    throw new PathSecurityError(
+      `Workspace root is outside OPS11X_WORKSPACE_ROOTS allowlist: ${workspacePath}`,
+    );
+  }
+  return canonical;
 }
 
 export function resolveSafeWorkspaceFile(
@@ -69,7 +115,7 @@ export function resolveSafeWorkspaceFile(
     ? resolve(candidatePath)
     : resolve(realRoot, candidatePath);
   const canonical = resolveCanonicalPath(joined);
-  if (canonical !== realRoot && !canonical.startsWith(realRoot + sep)) {
+  if (!isWithinDirectory(canonical, realRoot)) {
     throw new PathSecurityError(
       `Resolved path escapes workspace boundary: ${candidatePath}`,
     );

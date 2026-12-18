@@ -2,14 +2,14 @@
 # REQ-057: Degraded observability Compose fixture (CrowdSec docker.sock, >1024 MiB RAM, 0.0.0.0:8428).
 services:
   victoriametrics:
-    image: "victoriametrics/victoria-metrics@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d11"
+    image: "victoriametrics/victoria-metrics:v1.114.0@sha256:227ad53fd57a4b4430624898a1be0cac39431e1235fa0dc92f567cce38969344"
     read_only: true
     cap_drop: ["ALL"]
     mem_limit: 2048m
     ports:
       - "0.0.0.0:8428:8428"
   crowdsec:
-    image: "crowdsecurity/crowdsec@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d14"
+    image: "crowdsecurity/crowdsec:v1.6.8@sha256:a018d49f36bffe6fa3b9c404303714004ff2722b160ba9889ae6470be0e2a1f1"
     read_only: true
     cap_drop: ["ALL"]
     mem_limit: 256m

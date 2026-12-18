@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "generated_at_utc": "2026-12-15T20:00:00Z",
+  "git_head_sha": "f0f0d45",
+  "git_tree_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "worktree_clean": false,
+  "manifest_sha256": null,
+  "verdict": "APTO PARA MERGE",
+  "risk_level": "BAJO",
+  "changed_files": ["src/app.py"],
+  "ast_dependents": [],
+  "qa_evidence_stages": ["lint", "unit"],
+  "release_gate": { "decision": "GO", "scope": "full" },
+  "diff_coverage": { "status": "PASSED", "line_coverage_pct": 98.0, "branch_coverage_pct": 96.0 },
+  "breaker_health": { "blocked": false, "max_streak": 0, "total_oscillations": 0 },
+  "blocking_reasons": [],
+  "attestation_sha256": "ea56948107c2ae11c5ae0e9891caed6cfe2f0c4bd2e2c39d87fd0f629fe3605d"
+}

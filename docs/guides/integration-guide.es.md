@@ -14,7 +14,7 @@ Esta guía orienta a ingenieros de plataforma para operar `tecno-consultores/ops
 | Modo | Configuración en `client-topology.yaml` | Entradas Requeridas |
 | :--- | :--- | :--- |
 | **Autónomo (solo `ops-11x`)** | `artifact_delivery.require_qa11x_verdict: false` | Topología válida, digest `@sha256:`, política de respaldo Restic + digest `N-1` de rollback (si es con estado). |
-| **Conectado (`qa-11x` ↔ `ops-11x`)** | `artifact_delivery.require_qa11x_verdict: true` | Lo anterior + `.agents/artifacts/pr_verdict_attestation.json` (`v1`, `APTO PARA MERGE` / `CERTIFIED_CLEAN`) + opcional `dist/fleet.lock.json` (`"1.0"`). |
+| **Conectado (`qa-11x` ↔ `ops-11x`)** | `artifact_delivery.require_qa11x_verdict: true` | Lo anterior + `.agents/artifacts/pr_verdict_attestation.json` canónico (`v1`, `APTO PARA MERGE`, `worktree_clean: true`, `attestation_sha256`) + `dist/fleet.lock.json` certificado opcional (`"1.0"`, `certified: true`). |
 
 1. **Inicializar un workspace `<cliente>-ops` (modo `dry-run` por defecto):**
    ```bash

@@ -22,9 +22,9 @@ Project `ops-11x` enforces **Standard QA-11X** (tier: `enterprise`, stacks: `nod
 Every design, pull request, test, and AI agent action MUST uphold these **5 non-negotiable laws**:
 
 1. **`OPS-RULE-ZERO` (Ephemeral Non-Root Execution & Zero Socket Exposure):**
-   All audits, linters, `.deb` builds, plan analyses, and offline labs run inside serialized non-root ephemeral Linux containers (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--rm --restart=no --cap-drop=ALL --network none`). Network access is only enabled explicitly on human operator commands (`plan`, `drift`, `apply`). NEVER mount `/var/run/docker.sock` inside agent or build containers.
+   All audits, linters, Launchpad.net payload verifications, plan analyses, and offline labs run inside serialized non-root ephemeral Linux containers (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--rm --restart=no --cap-drop=ALL --network none`). Network access is only enabled explicitly on human operator commands (`plan`, `drift`, `apply`). NEVER mount `/var/run/docker.sock` inside agent or build containers.
 2. **`OPS-DEPLOY-GATE-01` (Zero Autonomous Live Infrastructure Mutation):**
-   AI agents and `@sinfallas/mcp-ops-11x` (`<= 8` strictly read-only/plan/gate tools) NEVER execute live `ansible-playbook`, `tofu apply`, remote `docker compose up`, or destructive operations. They analyze, classify blast radius (`LOW`/`MEDIUM`/`HIGH`/`DESTRUCTIVE`), evaluate gates, and emit deterministic runbooks and rollback commands for explicit human execution (or protected GitLab `when: manual` → Semaphore API / SSH forced-command).
+   AI agents and `@sinfallas/mcp-ops-11x` (`<= 8` tools: 7 read-only/plan/gate + 1 opt-in local template scaffold) NEVER execute live `ansible-playbook`, `tofu apply`, remote `docker compose up`, or destructive operations. They analyze, classify blast radius (`LOW`/`MEDIUM`/`HIGH`/`DESTRUCTIVE`), evaluate gates, emit deterministic runbooks and rollback commands for explicit human execution (or protected GitLab `when: manual` → Semaphore API / SSH forced-command), and allow controlled local-only template scaffolding via `bootstrap_or_merge_ops` (`dry_run=true` default + `confirm_local_write=true` + `0` overwrites + `OPS11X_WORKSPACE_ROOTS`).
 3. **`OPS-BACKUP-BEFORE-MUTATE-01` (Encrypted Backup & `< 15s` Deterministic Rollback):**
    No deployment targeting stateful services passes `evaluate_deploy_gate` without verified encrypted `Restic` backup policy + consistent logical dump (`pg_dump`/`mysqldump`) and retained `N-1` `@sha256:` image digest for deterministic rollback (`< 15s`).
 4. **`OPS-ZERO-CLEARTEXT-SECRETS-01` (Zero Cleartext Secrets in Git or Logs):**
@@ -38,7 +38,7 @@ Every design, pull request, test, and AI agent action MUST uphold these **5 non-
 
 | Subsystem | Stack | Mandatory Quality Bar |
 | :--- | :--- | :--- |
-| `mcp-server/` (`@sinfallas/mcp-ops-11x`) | `node-backend` (TypeScript strict) | `<= 8` RO/plan/gate tools (`8/8` frozen in `v1.0.0`), `.npmrc` `ignore-scripts=true`, `QA-CLI-TTY-01`, SDK `InMemoryTransport` tests (`QA-CONTRACT-SDK-01`), `>= 95%` coverage. |
+| `mcp-server/` (`@sinfallas/mcp-ops-11x`) | `node-backend` (TypeScript strict) | `<= 8` tools (`8/8` frozen: 7 RO/plan/gate + 1 opt-in local scaffold `bootstrap_or_merge_ops` requiring `dry_run=true` default, `confirm_local_write=true`, `OPS11X_WORKSPACE_ROOTS`), `.npmrc` `ignore-scripts=true`, `QA-CLI-TTY-01`, SDK `InMemoryTransport` tests (`QA-CONTRACT-SDK-01`), `>= 95%` coverage. |
 | `engine/` | `python` (Python 3.15 pure stdlib) | `dependencies = []`, `CC <= 5`, `mypy --strict`, `>= 95%` branch/diff coverage, deterministic JSON/YAML-1.2 subset parser. |
 | `packaging/deb-payloads/` & `scripts/` | `bash-scripts` (Bash + Launchpad.net payloads) | ShellCheck (`-x`), BATS unit/integration suites + rootless `kcov >= 95%`, verified Launchpad.net `MANIFEST.json` payloads (Ubuntu LTS + Debian Stable), mode `100755` (`QA-GIT-MODE-01`). |
 | `blueprints/` & `schemas/` | Ansible / GitLab CI / Compose / JSON Schema | `ansible-lint`, `trivy config`, OPA/Conftest policies, strict schema validation, zero `:latest` tags. |

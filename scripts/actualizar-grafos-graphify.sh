@@ -176,8 +176,8 @@ done
 UPDATED=()
 SKIPPED=()
 
-# Si existen scripts o validadores en la raíz (.agents/scripts o scripts), mantener también el grafo raíz al día
-if [ -d "${REPO_ROOT}/scripts" ] || [ -d "${REPO_ROOT}/.agents/scripts" ] || [ ${#STACKS[@]} -eq 0 ]; then
+# Si existen scripts o motor en la raíz (engine o scripts), mantener también el grafo raíz al día
+if [ -d "${REPO_ROOT}/scripts" ] || [ -d "${REPO_ROOT}/engine" ] || [ ${#STACKS[@]} -eq 0 ]; then
   if stack_needs_update "${REPO_ROOT}" "."; then
     extract_graph_in_dir "${REPO_ROOT}"
     UPDATED+=("root")

@@ -4,15 +4,49 @@
 
 from __future__ import annotations
 
-import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from engine._deploy_sidecars import strict_json_loads
 from engine._gitlab_rules import convert_gitleaks_entry, is_gitleaks_entry
 from engine._sarif_rules import HardeningFinding, normalize_severity, redact_sec06_text
 
 Sanitizer = Callable[[str], str]
+_DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
+
+
+def _is_absolute_sarif_uri(normalized: str) -> bool:
+    return (
+        normalized.startswith("/")
+        or normalized.lower().startswith("file:")
+        or bool(_DRIVE_PREFIX_RE.match(normalized))
+    )
+
+
+def _clean_rel_parts(raw_parts: list[str]) -> list[str]:
+    return [part for part in raw_parts if part not in ("", ".")]
+
+
+def _normalize_relative_parts(normalized: str, raw_uri: str) -> str:
+    raw_parts = normalized.split("/")
+    if ".." in raw_parts:
+        raise ValueError(
+            f"SEC-PATH-01 path traversal forbidden in SARIF URI: {raw_uri}"
+        )
+    parts = _clean_rel_parts(raw_parts)
+    return "/".join(parts) if parts else "unknown"
+
+
+def sanitize_sarif_uri(uri: str) -> str:
+    """Reject NUL bytes, absolute paths, and '..' traversal in SARIF URIs."""
+    if "\x00" in uri:
+        raise ValueError(f"SEC-PATH-01 NUL byte forbidden in SARIF URI: {uri!r}")
+    normalized = uri.strip().replace("\\", "/")
+    if _is_absolute_sarif_uri(normalized):
+        raise ValueError(f"SEC-PATH-01 absolute path forbidden in SARIF URI: {uri}")
+    return _normalize_relative_parts(normalized, uri)
 
 
 def _dict_or_empty(val: Any) -> dict[str, Any]:
@@ -206,11 +240,14 @@ def _extract_any_payload(
 
 
 def load_external_findings(
-    external_sarif_paths: list[Path] | None, sanitize_uri: Sanitizer
+    external_sarif_paths: list[Path] | None,
+    sanitize_uri: Sanitizer = sanitize_sarif_uri,
 ) -> list[HardeningFinding]:
     """Load and normalize external SARIF, Trivy, Gitleaks, Conftest, or ansible-lint outputs."""
     findings: list[HardeningFinding] = []
     for ext_path in external_sarif_paths or []:
-        payload = json.loads(ext_path.read_text(encoding="utf-8"))
+        if ext_path.is_symlink():
+            raise ValueError(f"SEC-PATH-01 symlink rejected: {ext_path.name}")
+        payload = strict_json_loads(ext_path.read_text(encoding="utf-8"))
         findings.extend(_extract_any_payload(payload, sanitize_uri))
     return findings

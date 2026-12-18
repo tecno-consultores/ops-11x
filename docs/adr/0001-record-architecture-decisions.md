@@ -25,7 +25,7 @@ Historically, ad-hoc per-client scripts and co-located GitLab `shell` runners cr
 
 1. **Modular Monorepo & Internal Stack:** Establish `tecno-consultores/ops-11x` (100% MIT Open Source, QA-11X tier `enterprise`) with strict module boundaries (`.agents/boundaries.json`):
    - `schemas/` — versioned JSON Schemas (`client-topology.schema.json` `"1.0"`, `ops-deploy-verdict.schema.json` `"1.0.0"` per SemVer evolution rules).
-   - `packaging/deb/` — 3 reproducible offline Docker `.deb` packages (`ops-11x-deploy-gate` `Architecture: all`, `ops-11x-target-host` depending on `ops-11x-deploy-gate` with `Conflicts: gitlab-runner`, and `ops-11x-runner-host`) supporting both separated hosts and single-server fallback cleanly without `dpkg` conflicts.
+   - `packaging/deb-payloads/` — verified Launchpad.net `.deb` packaging payloads (`ops-11x-target-host` bundling `ops-11x-deploy-gate` with `Conflicts: gitlab-runner`, and `ops-11x-runner-host`) for manual operator packaging on Launchpad.net, supporting both separated hosts and single-server fallback cleanly without `dpkg` conflicts.
    - `blueprints/` — Ansible/Semaphore roles, hardened production Compose templates, GitLab CD 3-layer components (`Profile A` GitLab Registry + `Profile C` BuildKit/`zstd` in `v0.1.0`; `Profile B` Zot & OpenTofu in `v0.2.0`).
    - `engine/` — pure Python 3.15 stdlib (`dependencies = []`, `CC <= 5`, `mypy --strict`, `>= 95%` coverage) with native JSON and a bounded, fail-closed YAML-1.2 subset parser (`_yaml_lite.py`) so `client-topology.yaml` works with zero external Python packages.
    - `mcp-server/` — `@sinfallas/mcp-ops-11x` (TypeScript strict, ceiling `<= 8` strictly read-only/plan/gate tools; `4` tools in `v0.1.0`).
