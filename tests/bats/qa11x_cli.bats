@@ -53,7 +53,7 @@ teardown() {
   [[ "${output}" == *"OPS-QA11X-NA-001"* ]]
 }
 
-@test "H-01: resolves offline QA11X_UPSTREAM_DIR, QA11X_CLI_CACHE_DIR, --prefetch-dir, online npx, and offline fail-closed" {
+@test "H-01: resolves offline QA11X_UPSTREAM_DIR, QA11X_CLI_CACHE_DIR, --prefetch-dir, online pnpm dlx, and offline fail-closed" {
   local upstream="${TMP_DIR}/upstream"
   mkdir -p "${upstream}/mcp-server/dist"
   printf '// stub\n' >"${upstream}/mcp-server/dist/index.js"
@@ -78,12 +78,16 @@ teardown() {
   local prefetch_dir="${TMP_DIR}/prefetch-out"
   OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${QA_CLI}" --prefetch-dir "${prefetch_dir}"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"npm install --prefix /qa11x-cli --ignore-scripts --no-audit --no-fund --no-save @sinfallas/mcp-qa-11x@3.23.1"* ]]
+  [[ "${output}" != *"npm install"* ]]
+  [[ "${output}" == *"pnpm_config_ignore_scripts=true"* ]]
+  [[ "${output}" == *"pnpm add --dir /qa11x-cli --ignore-scripts --config.lockfile=false --config.package-import-method=copy @sinfallas/mcp-qa-11x@3.23.1"* ]]
 
   QA11X_UPSTREAM_DIR="${TMP_DIR}/absent" QA11X_CLI_CACHE_DIR="" QA_OFFLINE=0 \
     OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${QA_CLI}" audit --mode security
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"npx --yes --ignore-scripts @sinfallas/mcp-qa-11x@3.23.1 audit --mode security"* ]]
+  [[ "${output}" != *"npx "* ]]
+  [[ "${output}" == *"pnpm_config_ignore_scripts=true"* ]]
+  [[ "${output}" == *"pnpm dlx --yes @sinfallas/mcp-qa-11x@3.23.1 audit --mode security"* ]]
 
   QA11X_UPSTREAM_DIR="${TMP_DIR}/absent" QA11X_CLI_CACHE_DIR="" QA_OFFLINE=1 \
     OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${QA_CLI}" certify --project-path /app

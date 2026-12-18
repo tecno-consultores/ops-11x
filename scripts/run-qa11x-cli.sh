@@ -30,7 +30,7 @@ Runs pinned @sinfallas/mcp-qa-11x@3.23.1 inside ephemeral non-root Docker
 Resolution order:
   1. Offline local upstream (${QA11X_UPSTREAM_DIR}/mcp-server/dist/index.js)
   2. Pre-fetched offline cache (${QA11X_CLI_CACHE_DIR})
-  3. Online pinned npx --ignore-scripts (only when QA_OFFLINE=0)
+  3. Online pinned pnpm dlx with ignore-scripts (only when QA_OFFLINE=0)
 
 Examples:
   ./scripts/run-qa11x-cli.sh audit --mode security --project-path /app --fail-on high
@@ -73,12 +73,21 @@ prefetch_cli_cache() {
     --cap-drop=ALL --security-opt=no-new-privileges:true \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \
-    -e npm_config_cache=/tmp/.npm \
-    -e npm_config_ignore_scripts=true \
+    -e NO_COLOR=1 \
+    -e XDG_CACHE_HOME=/tmp/.cache \
+    -e XDG_DATA_HOME=/tmp/.local/share \
+    -e XDG_STATE_HOME=/tmp/.local/state \
+    -e PNPM_HOME=/tmp/.pnpm-home \
+    -e pnpm_config_store_dir=/tmp/.pnpm-store \
+    -e pnpm_config_cache_dir=/tmp/.pnpm-cache \
+    -e pnpm_config_state_dir=/tmp/.pnpm-state \
+    -e pnpm_config_ignore_scripts=true \
+    -e pnpm_config_manage_package_manager_versions=false \
+    -e pnpm_config_update_notifier=false \
     -v "${cache_abs}:/qa11x-cli:rw" \
-    -w /tmp \
+    -w /qa11x-cli \
     "${QA_NODE_IMAGE}" \
-    npm install --prefix /qa11x-cli --ignore-scripts --no-audit --no-fund --no-save "${QA11X_CLI_PKG}"
+    pnpm add --dir /qa11x-cli --ignore-scripts --config.lockfile=false --config.package-import-method=copy "${QA11X_CLI_PKG}"
 }
 
 run_offline_mounted_cli() {
@@ -107,8 +116,17 @@ run_online_pinned_cli() {
     --cap-drop=ALL --security-opt=no-new-privileges:true \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \
-    -e npm_config_cache=/tmp/.npm \
-    -e npm_config_ignore_scripts=true \
+    -e NO_COLOR=1 \
+    -e XDG_CACHE_HOME=/tmp/.cache \
+    -e XDG_DATA_HOME=/tmp/.local/share \
+    -e XDG_STATE_HOME=/tmp/.local/state \
+    -e PNPM_HOME=/tmp/.pnpm-home \
+    -e pnpm_config_store_dir=/tmp/.pnpm-store \
+    -e pnpm_config_cache_dir=/tmp/.pnpm-cache \
+    -e pnpm_config_state_dir=/tmp/.pnpm-state \
+    -e pnpm_config_ignore_scripts=true \
+    -e pnpm_config_manage_package_manager_versions=false \
+    -e pnpm_config_update_notifier=false \
     -e QA_MAX_CONCURRENT_CONTAINERS=1 \
     -e GIT_CONFIG_COUNT=1 \
     -e GIT_CONFIG_KEY_0=safe.directory \
@@ -116,7 +134,7 @@ run_online_pinned_cli() {
     -v "${REPO_ROOT}:/app:ro" \
     -w /app \
     "${QA_NODE_IMAGE}" \
-    npx --yes --ignore-scripts "${QA11X_CLI_PKG}" "$@"
+    pnpm dlx --yes "${QA11X_CLI_PKG}" "$@"
 }
 
 main() {

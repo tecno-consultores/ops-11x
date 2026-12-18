@@ -25,6 +25,7 @@ targets = ["engine"]
 exclude_dirs = ["tests", ".venv"]
 
 [tool.pytest.ini_options]
+cache_dir = "/tmp/pytest-cache"
 python_files = ["*.unit.py", "*.spec.py", "*.int.py", "test_*.py"]
 pythonpath = ["."]
 testpaths = ["tests/engine"]
@@ -54,7 +55,7 @@ select = ["E", "F", "W", "I", "UP", "B", "S", "PT", "C901", "PLR0911", "PLR0913"
 ignore = ["E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["engine"]
+known-first-party = ["engine", "scripts"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 5
@@ -69,6 +70,7 @@ max-returns = 4
 [tool.mypy]
 strict = true
 mypy_path = "."
+explicit_package_bases = true
 python_version = "3.14"
 warn_unreachable = true
 

@@ -20,12 +20,12 @@ qa-lint:
 	@[ ! -x ./scripts/verificar-secretos.sh ] || ./scripts/verificar-secretos.sh
 	@$(COMPOSE_RUN) qa-python bash -euo pipefail -c '\
 		if [ -d engine ]; then \
-			ruff check engine/ tests/engine/ scripts/check_governance.py && \
-			ruff format --check engine/ tests/engine/ scripts/check_governance.py && \
-			mypy --strict --cache-dir=/tmp/mypy-cache engine/ scripts/check_governance.py && \
-			cc_out="$$(radon cc --min B engine/ scripts/check_governance.py)" && test -z "$$cc_out" && \
-			mi_out="$$(radon mi --min B engine/ scripts/check_governance.py)" && test -z "$$mi_out" && \
-			bandit -c pyproject.toml -q -r engine/ scripts/check_governance.py; \
+			ruff check engine/ tests/engine/ scripts/check_governance.py scripts/_governance_specs.py && \
+			ruff format --check engine/ tests/engine/ scripts/check_governance.py scripts/_governance_specs.py && \
+			mypy --strict --cache-dir=/tmp/mypy-cache engine/ scripts/check_governance.py scripts/_governance_specs.py && \
+			cc_out="$$(radon cc --min B engine/ scripts/check_governance.py scripts/_governance_specs.py)" && test -z "$$cc_out" && \
+			mi_out="$$(radon mi --min B engine/ scripts/check_governance.py scripts/_governance_specs.py)" && test -z "$$mi_out" && \
+			bandit -c pyproject.toml -q -r engine/ scripts/check_governance.py scripts/_governance_specs.py; \
 		fi && \
 		python3 scripts/check_governance.py --workspace /app --json'
 	@./scripts/run-qa11x-cli.sh audit --mode security --project-path /app --fail-on high

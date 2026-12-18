@@ -434,6 +434,10 @@ def _is_human_en_doc(path: Path) -> bool:
     skip_prefixes = (
         ".git/",
         ".agents/",
+        ".pytest_cache/",
+        ".mypy_cache/",
+        ".ruff_cache/",
+        "mutants/",
         "mcp-server/node_modules/",
         "graphify-out/",
         "mcp-server/graphify-out/",

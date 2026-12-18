@@ -83,6 +83,12 @@ def test_h01_zero_vendored_references_in_makefile_ci_lefthook_and_graphify() -> 
     assert "--prefetch-dir /tmp/qa11x-cli" in ci_yml
     assert "make validate-calm" in ci_yml
 
+    qa_cli = (REPO_ROOT / "scripts/run-qa11x-cli.sh").read_text(encoding="utf-8")
+    assert "npm install" not in qa_cli
+    assert "npx " not in qa_cli
+    assert "pnpm add --dir /qa11x-cli --ignore-scripts" in qa_cli
+    assert "pnpm dlx --yes" in qa_cli
+
 
 def test_h02_boundaries_json_matches_canonical_schema_and_live_code_dirs() -> None:
     """H-02: boundaries.json removes 0-node schemas layer and legacy from/to rules."""
