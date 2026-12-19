@@ -12,6 +12,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 ## [Unreleased]
 
 ### Agregado
+- Publicado `@sinfallas/mcp-ops-11x@1.0.2` en npmjs (`https://www.npmjs.com/package/@sinfallas/mcp-ops-11x`) y actualizados `README.{md,es.md}` con el enlace en vivo y el comando `npx -y @sinfallas/mcp-ops-11x --stdio`.
 - Añadida plantilla `mcp-server/.env.example` para la publicación no interactiva de `@sinfallas/mcp-ops-11x` en npmjs (`NODE_AUTH_TOKEN`, `NPM_REGISTRY`, `NPM_ACCESS`, `NPM_TAG` y `NPM_OTP` opcional; el archivo real `.env.npm` permanece ignorado por Git bajo `OPS-ZERO-CLEARTEXT-SECRETS-01`).
 
 ## [1.0.2] - 2026-12-19
