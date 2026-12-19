@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Added `mcp-server/.env.example` template for non-interactive npmjs publishing of `@sinfallas/mcp-ops-11x` (`NODE_AUTH_TOKEN`, `NPM_REGISTRY`, `NPM_ACCESS`, `NPM_TAG`, optional `NPM_OTP`; real `.env.npm` remains gitignored under `OPS-ZERO-CLEARTEXT-SECRETS-01`).
+
 ## [1.0.2] - 2026-12-19
 
 ### Added & Hardened (Wave 5.5 — Sister Interoperability, Stabilization & Official Distribution)

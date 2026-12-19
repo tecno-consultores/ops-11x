@@ -11,6 +11,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 
 ## [Unreleased]
 
+### Agregado
+- Añadida plantilla `mcp-server/.env.example` para la publicación no interactiva de `@sinfallas/mcp-ops-11x` en npmjs (`NODE_AUTH_TOKEN`, `NPM_REGISTRY`, `NPM_ACCESS`, `NPM_TAG` y `NPM_OTP` opcional; el archivo real `.env.npm` permanece ignorado por Git bajo `OPS-ZERO-CLEARTEXT-SECRETS-01`).
+
 ## [1.0.2] - 2026-12-19
 
 ### Agregado y Endurecido (Ola 5.5 — Interoperabilidad Hermana, Estabilización y Distribución Oficial)
