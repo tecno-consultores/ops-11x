@@ -7,7 +7,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { createOpsMcpServer, OPS11X_MCP_TOOL_NAMES } from "./server";
 
 export const CLI_USAGE_TEXT = [
-  "@sinfallas/mcp-ops-11x v1.0.3 — Sovereign Infrastructure Read-Only MCP Server (OPS-DEPLOY-GATE-01)",
+  "@sinfallas/mcp-ops-11x v1.0.4 — Sovereign Infrastructure Read-Only MCP Server (OPS-DEPLOY-GATE-01)",
   "",
   "Usage:",
   "  mcp-ops-11x --stdio    Start MCP server over stdio transport (strictly read-only/plan/gate)",
@@ -54,7 +54,7 @@ export async function runCli(runtime: CliRuntime): Promise<number> {
         status: "PASS",
         exit_code: 0,
         diagnostic_code: "OPS-MCP-000",
-        version: "1.0.3",
+        version: "1.0.4",
         tools_count: OPS11X_MCP_TOOL_NAMES.length,
         tools_ceiling: 8,
         tools: [...OPS11X_MCP_TOOL_NAMES],

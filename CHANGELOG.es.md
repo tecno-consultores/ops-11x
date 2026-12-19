@@ -12,6 +12,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 ## [Unreleased]
 
 ### Agregado
+- Documentada la arquitectura integrada que conecta `@sinfallas/mcp-ops-11x` (adaptador Node), `ops-11x` (motor/CLI en PyPI), `sinfallas/base-ops-11x` (caja de herramientas Docker) y los `.deb` de Launchpad en `README.{md,es.md}` y los nuevos `mcp-server/README.{md,es.md}`, incluyendo `README.md` en `@sinfallas/mcp-ops-11x@1.0.4` en npmjs y actualizando `ops-11x@1.0.3` en PyPI.
 - Embebido `ops-11x==1.0.2` dentro de `sinfallas/base-ops-11x:1.0.2` (`docker/base-ops-11x/{pyproject.toml,uv.lock,Dockerfile}`, `15/15` herramientas verificadas incl. `ops-11x version --json`, Trivy `0` HIGH/CRITICAL, digest publicado `sha256:0a3ca53f...`) y sincronizados `fleet-manifest-entry.json`, `contracts/v1.0.0-freeze.json`, `docker-compose.qa.yml`, `config.toml.template` y `scripts/run-image-lab.sh`.
 - Mejorado `mcp-server/src/engineBridge.ts` (`@sinfallas/mcp-ops-11x@1.0.3`, publicado en npmjs) para resolver automáticamente el motor Python `engine` vía `OPS11X_PYTHON_BIN`, checkout local del monorepo, shebang de `uv tool install ops-11x` / `pipx` en `PATH` o `pip install ops-11x` (`python3`) sin sobrescribir `PYTHONPATH`.
 - Publicado `ops-11x@1.0.2` (`requires-python >= 3.12`, stdlib puro, sdist limpio) en PyPI (`https://pypi.org/project/ops-11x/`) y actualizados `README.{md,es.md}` con `uv tool install ops-11x` / `pip install ops-11x`.

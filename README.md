@@ -49,6 +49,40 @@ ops-11x/
 
 ---
 
+## 🧩 How the 4 Pieces Fit Together (`MCP` · `PyPI` · `Docker` · `.deb`)
+
+You only install the pieces your workflow needs — they are complementary layers, not competing tools:
+
+```text
+  AI Agent / IDE                          Human Engineer / CI Pipeline
+        │ (stdio JSON-RPC)                             │ (direct CLI)
+        ▼                                              ▼
+┌──────────────────────────────┐        ┌────────────────────────────────────┐
+│ @sinfallas/mcp-ops-11x (npm) │───────▶│ ops-11x (PyPI · Python >= 3.12)    │
+│ Thin TypeScript MCP adapter  │ invokes│ Core rule engine & unified CLI     │
+│ 8/8 tools · 0 duplicated logic│ python │ 0 external deps · JSON/SARIF SEC-06│
+└──────────────────────────────┘        └─────────────────▲──────────────────┘
+                                                          │ consumes tfplan,
+                                                          │ SARIF, Squawk, DR
+                                        ┌─────────────────┴──────────────────┐
+                                        │ sinfallas/base-ops-11x (Docker Hub)│
+                                        │ 15 verified tools (tofu, trivy,    │
+                                        │ sops, age, gitleaks, restic,       │
+                                        │ greenmask, ansible + ops-11x CLI)  │
+                                        └────────────────────────────────────┘
+  Remote Linux hosts only ──▶ Launchpad PPA `ppa:sinfallas/stuff`
+                              (`ops-11x-target-host` on prod · `ops-11x-runner-host` on CI)
+```
+
+| Artifact / Registry | Role | Relationship |
+| :--- | :--- | :--- |
+| **`ops-11x`** ([PyPI](https://pypi.org/project/ops-11x/)) | Core rule engine & CLI (`0` external deps) | Used directly by humans/CI **and** invoked underneath by the Node MCP server. |
+| **`@sinfallas/mcp-ops-11x`** ([npmjs](https://www.npmjs.com/package/@sinfallas/mcp-ops-11x)) | Thin Node/TS MCP facade (`8/8` tools) | Validates paths/args (`OPS11X_WORKSPACE_ROOTS`) and delegates to `ops-11x` (`OPS11X_PYTHON_BIN` → repo → `uv tool`/`pipx` shebang → `python3`). See [`mcp-server/README.md`](mcp-server/README.md). |
+| **`sinfallas/base-ops-11x:1.0.2`** ([Docker Hub](https://hub.docker.com/r/sinfallas/base-ops-11x)) | Offline Rule Zero toolbox (`UID 10001`) | Bundles all 14 heavy IaC/security binaries **plus** `ops-11x` CLI preinstalled for zero-host-install CI/audits. |
+| **`ops-11x-{target,runner}-host`** ([Launchpad PPA](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff)) | Signed host-role `.deb` packages | Installed only on remote Ubuntu/Debian target and GitLab runner servers (`Conflicts: gitlab-runner`). |
+
+---
+
 ## 🚀 Official Distribution Channels
 
 - **Launchpad PPA (`Ubuntu 24.04 LTS` / `26.04 LTS`):** [`ppa:sinfallas/stuff`](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff) (`sudo add-apt-repository ppa:sinfallas/stuff && sudo apt update && sudo apt install ops-11x-target-host` or `ops-11x-runner-host`).

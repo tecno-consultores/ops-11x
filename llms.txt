@@ -1,4 +1,4 @@
-# ops-11x (v1.0.2) — Sovereign Infrastructure & Secure Delivery (MIT)
+# ops-11x (v1.0.3) — Sovereign Infrastructure & Secure Delivery (MIT)
 
 > Sibling to `qa-11x` (`0` code coupling; frozen JSON/SARIF contracts only).
 > Docs: `README.md`/`README.es.md`, `docs-11x.tecnoconsultores.net/ops-11x/`. PPA: `ppa:sinfallas/stuff`. Governance: `AGENTS.md`, `skills/ops-11x-architect/SKILL.md`.
