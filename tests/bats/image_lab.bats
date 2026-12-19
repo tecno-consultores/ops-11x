@@ -73,15 +73,15 @@ teardown() {
   [[ "${output}" == *"OPS-CLI-001"* ]]
 }
 
-@test "Mandate 2: exits 0 on full offline pass (Trivy 0 + 14/14 probes) in human and --json modes" {
-  OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:1.0.0
+@test "Mandate 2: exits 0 on full offline pass (Trivy 0 + 15/15 probes) in human and --json modes" {
+  OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:1.0.2
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"[PASS] run-image-lab.sh (OPS-IMG-LAB-000)"* ]]
 
-  OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:1.0.0 --json
+  OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:1.0.2 --json
   [ "${status}" -eq 0 ]
   [[ "${output}" == *'"status":"PASS"'* ]]
-  [[ "${output}" == *'"required_binaries":14'* ]]
+  [[ "${output}" == *'"required_binaries":15'* ]]
 
   OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --skip-trivy --json
   [ "${status}" -eq 0 ]

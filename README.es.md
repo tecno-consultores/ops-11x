@@ -52,7 +52,7 @@ ops-11x/
 ## 🚀 Canales Oficiales de Distribución
 
 - **Launchpad PPA (`Ubuntu 24.04 LTS` / `26.04 LTS`):** [`ppa:sinfallas/stuff`](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff) (`sudo add-apt-repository ppa:sinfallas/stuff && sudo apt update && sudo apt install ops-11x-target-host` o `ops-11x-runner-host`).
-- **Docker Hub (14 Binarios Estáticos Verificados por SHA-256):** [`sinfallas/base-ops-11x:1.0.1`](https://hub.docker.com/r/sinfallas/base-ops-11x) (non-root UID `10001`, `--network none`, `0` CVEs OS/Python).
+- **Docker Hub (15 Herramientas Verificadas incl. CLI `ops-11x`):** [`sinfallas/base-ops-11x:1.0.2`](https://hub.docker.com/r/sinfallas/base-ops-11x) (non-root UID `10001`, `--network none`, `0` CVEs OS/Python).
 - **CLI Unificada en Python (`ops-11x`):** Python `>= 3.12` stdlib puro (`dependencies = []`) publicada en [PyPI](https://pypi.org/project/ops-11x/) (`uv tool install ops-11x` o `pip install ops-11x`).
 - **Servidor MCP (`@sinfallas/mcp-ops-11x`):** Techo congelado de `8/8` tools (`7` RO/plan/gate + `1` scaffold local opt-in) publicado en [npmjs](https://www.npmjs.com/package/@sinfallas/mcp-ops-11x) (`npx -y @sinfallas/mcp-ops-11x --stdio`).
 

@@ -453,7 +453,7 @@ export function createOpsMcpServer(
 ): McpServer {
   const server = new McpServer({
     name: "@sinfallas/mcp-ops-11x",
-    version: "1.0.2",
+    version: "1.0.3",
   });
   registerInspectTopologyTool(server, runEngine);
   registerAuditHardeningTool(server, runEngine);

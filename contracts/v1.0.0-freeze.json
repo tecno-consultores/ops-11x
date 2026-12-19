@@ -19,7 +19,7 @@
     "schemas/ops-deploy-verdict.schema.json": "615a9a30933c8f6aebea9dfec30b3648f864d5dfdcf07f1012173cb8aaa997ba",
     "schemas/ops-blast-radius.schema.json": "6c34f6556667c4dfbb3456f6b7857acc035368eab80a84e6bb609cb43d6a1afe",
     "schemas/ops-dr-report.schema.json": "bb113c70a24f4304f62fd70913a309abff106fc2f0a72e169f6ff5a08d5a51ab",
-    "docker/base-ops-11x/fleet-manifest-entry.json": "d908456e5efb1558f44c699582b778919d1542f37b82773b1f1046b48a6d5f92",
+    "docker/base-ops-11x/fleet-manifest-entry.json": "9195e4835a95d60636e4ebb39ddc43e7cb4766159abb4623f8722689370ec7c0",
     "architecture/ops-11x.calm.json": "2f5f25a93500e683bd23c5a15bad7213d7483010a07282b2e34c54afec681a62"
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@sinfallas/mcp-ops-11x",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Read-only, plan, and deploy-gate MCP server for tecno-consultores/ops-11x (OPS-DEPLOY-GATE-01).",
   "license": "MIT",
   "files": [

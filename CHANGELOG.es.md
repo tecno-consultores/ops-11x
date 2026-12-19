@@ -12,6 +12,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 ## [Unreleased]
 
 ### Agregado
+- Embebido `ops-11x==1.0.2` dentro de `sinfallas/base-ops-11x:1.0.2` (`docker/base-ops-11x/{pyproject.toml,uv.lock,Dockerfile}`, `15/15` herramientas verificadas incl. `ops-11x version --json`, Trivy `0` HIGH/CRITICAL, digest publicado `sha256:0a3ca53f...`) y sincronizados `fleet-manifest-entry.json`, `contracts/v1.0.0-freeze.json`, `docker-compose.qa.yml`, `config.toml.template` y `scripts/run-image-lab.sh`.
+- Mejorado `mcp-server/src/engineBridge.ts` (`@sinfallas/mcp-ops-11x@1.0.3`, publicado en npmjs) para resolver automáticamente el motor Python `engine` vía `OPS11X_PYTHON_BIN`, checkout local del monorepo, shebang de `uv tool install ops-11x` / `pipx` en `PATH` o `pip install ops-11x` (`python3`) sin sobrescribir `PYTHONPATH`.
 - Publicado `ops-11x@1.0.2` (`requires-python >= 3.12`, stdlib puro, sdist limpio) en PyPI (`https://pypi.org/project/ops-11x/`) y actualizados `README.{md,es.md}` con `uv tool install ops-11x` / `pip install ops-11x`.
 - Añadida plantilla `.env.pypi.example` (permitida en `.gitignore` manteniendo `.env.pypi` ignorado) para publicar `ops-11x` en PyPI con `uv publish` dentro de Docker efímero, y actualizado `scripts/run-qa11x-cli.sh` a `@sinfallas/mcp-qa-11x@3.23.2`.
 - Publicado `@sinfallas/mcp-ops-11x@1.0.2` en npmjs (`https://www.npmjs.com/package/@sinfallas/mcp-ops-11x`) y actualizados `README.{md,es.md}` con el enlace en vivo y el comando `npx -y @sinfallas/mcp-ops-11x --stdio`.

@@ -4,9 +4,10 @@
 
 [project]
 name = "base-ops-11x-ansible-env"
-version = "1.0.1"
+version = "1.0.2"
 requires-python = ">=3.15,<3.16"
 dependencies = [
     "ansible-core==2.22.1",
     "ansible-lint==26.11.1",
+    "ops-11x==1.0.2",
 ]

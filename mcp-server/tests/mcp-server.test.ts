@@ -10,7 +10,12 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createPythonEngineExecutor } from "../src/engineBridge";
+import {
+  createPythonEngineExecutor,
+  findExecutableInPath,
+  parsePythonShebang,
+  resolvePythonRuntime,
+} from "../src/engineBridge";
 import { CLI_USAGE_TEXT, runCli } from "../src/index";
 import {
   getAllowedWorkspaceRoots,
@@ -1061,6 +1066,58 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       await client.close();
       await server.close();
       fs.rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("resolves standalone Python engine via OPS11X_PYTHON_BIN, ops-11x CLI shebang (uv/pipx), monorepo, or python3 fallback", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-bridge-"));
+    try {
+      const binDir = path.join(tmp, "bin");
+      fs.mkdirSync(binDir, { recursive: true });
+      const fakePython = path.join(binDir, "python3.14");
+      fs.writeFileSync(fakePython, "#!/bin/sh\nexit 0\n");
+      fs.chmodSync(fakePython, 0o755);
+
+      const cliScript = path.join(binDir, "ops-11x");
+      fs.writeFileSync(cliScript, `#!${fakePython}\nimport sys\n`);
+      fs.chmodSync(cliScript, 0o755);
+
+      const envShebangScript = path.join(binDir, "ops-env");
+      fs.writeFileSync(envShebangScript, "#!/usr/bin/env python3\n");
+      const noShebangScript = path.join(binDir, "ops-plain");
+      fs.writeFileSync(noShebangScript, "echo hi\n");
+
+      assert.equal(findExecutableInPath("ops-11x", ""), null);
+      assert.equal(findExecutableInPath("ops-11x", `${path.delimiter}${binDir}`), cliScript);
+      assert.equal(parsePythonShebang(cliScript), fakePython);
+      assert.equal(parsePythonShebang(envShebangScript), null);
+      assert.equal(parsePythonShebang(noShebangScript), null);
+      assert.equal(parsePythonShebang(path.join(tmp, "missing")), null);
+
+      const override = resolvePythonRuntime(tmp, {
+        OPS11X_PYTHON_BIN: ` ${fakePython} `,
+      });
+      assert.deepEqual(override, { pythonBin: fakePython, useRepoPythonPath: false });
+
+      const fromShebang = resolvePythonRuntime(tmp, { PATH: binDir });
+      assert.deepEqual(fromShebang, { pythonBin: fakePython, useRepoPythonPath: false });
+
+      const fallback = resolvePythonRuntime(tmp, { PATH: path.join(tmp, "empty") });
+      assert.deepEqual(fallback, { pythonBin: "python3", useRepoPythonPath: false });
+
+      const fakeRepo = path.join(tmp, "repo");
+      fs.mkdirSync(path.join(fakeRepo, "engine"), { recursive: true });
+      fs.writeFileSync(path.join(fakeRepo, "engine", "__init__.py"), "");
+      const fromRepo = resolvePythonRuntime(fakeRepo, { PATH: "" });
+      assert.deepEqual(fromRepo, { pythonBin: "python3", useRepoPythonPath: true });
+
+      const missingExec = createPythonEngineExecutor(tmp, { PATH: process.env.PATH ?? "" });
+      const missingRes = missingExec("engine.inspect_topology", ["--help"]);
+      if (missingRes.exitCode !== 0) {
+        assert.match(missingRes.stderr, /uv tool install ops-11x/);
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 });

@@ -26,6 +26,7 @@ ARG ANSIBLE_CORE_VERSION=2.22.1
 ARG ANSIBLE_LINT_VERSION=26.11.1
 ARG ANSIBLE_COMMUNITY_GENERAL_VERSION=14.1.0
 ARG ANSIBLE_COMMUNITY_DOCKER_VERSION=5.4.2
+ARG OPS11X_VERSION=1.0.2
 
 ENV TOOL_BIN_DIR=/opt/ops11x/bin \
     VENV_DIR=/opt/ops11x/venv \
@@ -114,7 +115,8 @@ RUN cat <<EOF > /opt/ops11x/tool-versions.json
     "gitleaks": "${GITLEAKS_VERSION}",
     "greenmask": "${GREENMASK_VERSION}",
     "ansible-core": "${ANSIBLE_CORE_VERSION}",
-    "ansible-lint": "${ANSIBLE_LINT_VERSION}"
+    "ansible-lint": "${ANSIBLE_LINT_VERSION}",
+    "ops-11x": "${OPS11X_VERSION}"
   }
 }
 EOF
