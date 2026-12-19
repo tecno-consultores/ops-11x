@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# OPS-RULE-ZERO / H-01: Thin-Repo wrapper for pinned @sinfallas/mcp-qa-11x@3.23.1 CLI.
+# OPS-RULE-ZERO / H-01: Thin-Repo wrapper for pinned @sinfallas/mcp-qa-11x@3.23.2 CLI.
 # Executes inside serialized non-root ephemeral Docker (--rm --restart=no --cap-drop=ALL).
 set -euo pipefail
 
@@ -11,7 +11,7 @@ REPO_ROOT="${OPS11X_REPO_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd -P)}"
 readonly REPO_ROOT
 readonly DOCKER_BIN="${OPS11X_DOCKER_BIN:-docker}"
 readonly QA_NODE_IMAGE="${QA_NODE_IMAGE:-sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9}"
-readonly QA11X_CLI_VERSION="${QA11X_CLI_VERSION:-3.23.1}"
+readonly QA11X_CLI_VERSION="${QA11X_CLI_VERSION:-3.23.2}"
 readonly QA11X_CLI_PKG="@sinfallas/mcp-qa-11x@${QA11X_CLI_VERSION}"
 readonly QA11X_UPSTREAM_DIR="${QA11X_UPSTREAM_DIR:-${REPO_ROOT}/../qa-testing-blueprints}"
 readonly QA11X_CLI_CACHE_DIR="${QA11X_CLI_CACHE_DIR:-}"
@@ -25,7 +25,7 @@ Usage:
   run-qa11x-cli.sh --prefetch-dir <dir>
   run-qa11x-cli.sh --help
 
-Runs pinned @sinfallas/mcp-qa-11x@3.23.1 inside ephemeral non-root Docker
+Runs pinned @sinfallas/mcp-qa-11x@3.23.2 inside ephemeral non-root Docker
 (QA_MAX_CONCURRENT_CONTAINERS=1, --rm --restart=no --cap-drop=ALL).
 Resolution order:
   1. Offline local upstream (${QA11X_UPSTREAM_DIR}/mcp-server/dist/index.js)

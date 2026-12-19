@@ -22,6 +22,7 @@ graphify-out/
 .env
 .env.*
 !.env.example
+!.env.pypi.example
 *.key
 *.pem
 *.p12

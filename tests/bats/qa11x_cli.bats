@@ -26,7 +26,7 @@ teardown() {
 
   run bash "${QA_CLI}" --help
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"@sinfallas/mcp-qa-11x@3.23.1"* ]]
+  [[ "${output}" == *"@sinfallas/mcp-qa-11x@3.23.2"* ]]
 
   run bash "${QA_CLI}"
   [ "${status}" -eq 2 ]
@@ -80,14 +80,14 @@ teardown() {
   [ "${status}" -eq 0 ]
   [[ "${output}" != *"npm install"* ]]
   [[ "${output}" == *"pnpm_config_ignore_scripts=true"* ]]
-  [[ "${output}" == *"pnpm add --dir /qa11x-cli --ignore-scripts --config.lockfile=false --config.package-import-method=copy @sinfallas/mcp-qa-11x@3.23.1"* ]]
+  [[ "${output}" == *"pnpm add --dir /qa11x-cli --ignore-scripts --config.lockfile=false --config.package-import-method=copy @sinfallas/mcp-qa-11x@3.23.2"* ]]
 
   QA11X_UPSTREAM_DIR="${TMP_DIR}/absent" QA11X_CLI_CACHE_DIR="" QA_OFFLINE=0 \
     OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${QA_CLI}" audit --mode security
   [ "${status}" -eq 0 ]
   [[ "${output}" != *"npx "* ]]
   [[ "${output}" == *"pnpm_config_ignore_scripts=true"* ]]
-  [[ "${output}" == *"pnpm dlx --yes @sinfallas/mcp-qa-11x@3.23.1 audit --mode security"* ]]
+  [[ "${output}" == *"pnpm dlx --yes @sinfallas/mcp-qa-11x@3.23.2 audit --mode security"* ]]
 
   QA11X_UPSTREAM_DIR="${TMP_DIR}/absent" QA11X_CLI_CACHE_DIR="" QA_OFFLINE=1 \
     OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${QA_CLI}" certify --project-path /app
