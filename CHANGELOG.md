@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- Published `ops-11x@1.0.2` (`requires-python >= 3.12`, pure stdlib, lean sdist) to PyPI (`https://pypi.org/project/ops-11x/`) and updated `README.{md,es.md}` with `uv tool install ops-11x` / `pip install ops-11x`.
 - Added `.env.pypi.example` template (with `!.env.pypi.example` allowlisted in `.gitignore` while `.env.pypi` stays ignored) for non-interactive PyPI publishing of `ops-11x` via `uv publish` inside ephemeral Docker, and pinned `scripts/run-qa11x-cli.sh` to `@sinfallas/mcp-qa-11x@3.23.2`.
 - Published `@sinfallas/mcp-ops-11x@1.0.2` to npmjs (`https://www.npmjs.com/package/@sinfallas/mcp-ops-11x`) and updated `README.{md,es.md}` with the live package link and `npx -y @sinfallas/mcp-ops-11x --stdio` command.
 - Added `mcp-server/.env.example` template for non-interactive npmjs publishing of `@sinfallas/mcp-ops-11x` (`NODE_AUTH_TOKEN`, `NPM_REGISTRY`, `NPM_ACCESS`, `NPM_TAG`, optional `NPM_OTP`; real `.env.npm` remains gitignored under `OPS-ZERO-CLEARTEXT-SECRETS-01`).
