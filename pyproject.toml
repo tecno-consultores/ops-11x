@@ -3,7 +3,7 @@
 
 [project]
 name = "ops-11x"
-version = "1.0.1"
+version = "1.0.2"
 description = "Sovereign infrastructure and secure delivery engine (pure Python 3.15 stdlib)."
 readme = "README.md"
 license = { text = "MIT" }

@@ -1,7 +1,7 @@
-# ops-11x (v1.0.1) — Sovereign Infrastructure & Secure Delivery (MIT)
+# ops-11x (v1.0.2) — Sovereign Infrastructure & Secure Delivery (MIT)
 
 > Sibling to `qa-11x` (`0` code coupling; frozen JSON/SARIF contracts only).
-> Human docs: `README.md` / `README.es.md`. Agent governance: `AGENTS.md`, `skills/ops-11x-architect/SKILL.md`.
+> Docs: `README.md`/`README.es.md`, `docs-11x.tecnoconsultores.net/ops-11x/`. PPA: `ppa:sinfallas/stuff`. Governance: `AGENTS.md`, `skills/ops-11x-architect/SKILL.md`.
 
 ## 5 Constitutional Laws (Hard Vetoes)
 1. `OPS-RULE-ZERO`: Run checks/labs in serialized non-root ephemeral Docker (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--rm --restart=no --cap-drop=ALL --network none`). NEVER mount `/var/run/docker.sock`.

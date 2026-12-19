@@ -49,9 +49,18 @@ ops-11x/
 
 ---
 
+## 🚀 Canales Oficiales de Distribución
+
+- **Launchpad PPA (`Ubuntu 24.04 LTS` / `26.04 LTS`):** [`ppa:sinfallas/stuff`](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff) (`sudo add-apt-repository ppa:sinfallas/stuff && sudo apt update && sudo apt install ops-11x-target-host` o `ops-11x-runner-host`).
+- **Docker Hub (14 Binarios Estáticos Verificados por SHA-256):** [`sinfallas/base-ops-11x:1.0.1`](https://hub.docker.com/r/sinfallas/base-ops-11x) (non-root UID `10001`, `--network none`, `0` CVEs OS/Python).
+- **CLI Unificada en Python (`ops-11x`):** Python 3.15 stdlib puro (`dependencies = []`) — instala desde Git con `uv tool install git+https://github.com/tecno-consultores/ops-11x.git` (o `pip install git+https://github.com/tecno-consultores/ops-11x.git`).
+- **Servidor MCP (`@sinfallas/mcp-ops-11x`):** Techo congelado de `8/8` tools (`7` RO/plan/gate + `1` scaffold local opt-in) compilable desde [`mcp-server/`](mcp-server/) o vía npm tras su publicación (`npx -y @sinfallas/mcp-ops-11x --stdio`).
+
+---
+
 ## 🗺️ Estado del Proyecto y Documentación
 
-- **Versión Actual:** `v1.0.0` (Congelación Suite Soberana Completa: `k8s-helm/` Pod Security `restricted` + GitOps Manual, `ai-gateway/` Soberano `Ollama`+`Bifrost` prohibiendo `LiteLLM`, `OPS-K8S-*`/`OPS-AI-*`, `fleet-manifest-entry.json`, Guías Bilingües y Contratos MCP RO `8/8` Congelados)
+- **Versión Actual:** `v1.0.2` (Endurecimiento Ola 5.5, Compuerta Criptográfica QA-11X, Gobernanza Thin-Repo Pura, Digests OCI Reales, Guardia Anti-SSRF, Identidad Visual Oficial y PPA Activo `ppa:sinfallas/stuff` para Ubuntu 24.04/26.04 LTS)
 - **Registro de Contratos Congelados:** [CONTRACTS.es.md](CONTRACTS.es.md) ([EN](CONTRACTS.md)) · [contracts/v1.0.0-freeze.json](contracts/v1.0.0-freeze.json)
 - **Guía de Integración:** [docs/guides/integration-guide.es.md](docs/guides/integration-guide.es.md) ([EN](docs/guides/integration-guide.md))
 - **Skill de Agente IA:** [skills/ops-11x-architect/SKILL.md](skills/ops-11x-architect/SKILL.md)

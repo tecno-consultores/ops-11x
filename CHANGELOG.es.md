@@ -11,7 +11,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 
 ## [Unreleased]
 
-### Agregado y Endurecido (Ola 5.5 — `v1.0.1` Interoperabilidad Hermana y Estabilización)
+## [1.0.2] - 2026-12-19
+
+### Agregado y Endurecido (Ola 5.5 — Interoperabilidad Hermana, Estabilización y Distribución Oficial)
+- **PPA Oficial en Launchpad (`ppa:sinfallas/stuff`) y Sincronización de Release:** Documentados los paquetes `.deb` firmados y publicados (`ops-11x-target-host` y `ops-11x-runner-host` para Ubuntu 24.04 LTS `noble` y Ubuntu 26.04 LTS `resolute`) y los canales oficiales de distribución (Launchpad PPA, Docker Hub `sinfallas/base-ops-11x:1.0.1`, CLI instalable desde Git y servidor MCP) en `README.{md,es.md}`, `packaging/deb-payloads/README.{md,es.md}` y `docs/guides/integration-guide.{md,es.md}`, elevando los metadatos del motor y MCP a `1.0.2`.
 - **Identidad Visual Oficial (`docs/brand/`):** Añadidos los activos oficiales `ops-11x-logo.svg`, `ops-11x-logo.jpg` y el banner OpenGraph `og-default.jpg` alineados con la familia visual de `QA-11X`.
 - **Compuerta Criptográfica de Despliegue y Puente QA-11X (`C-01`):** Endurecidos `engine/deploy_gate.py` y `blueprints/gitlab-cd-components/templates/ops-11x-qa-gate.yml` para verificar `"APTO PARA MERGE"` canónico, `attestation_sha256`, `worktree_clean: true`, sidecars `.hmac`/`.cosign.bundle` y `fleet.lock.json` (`certified=true` + `.sha256`), integrados en la Etapa 9 de `qa-11x-lab` (`E2E-01`/`E2E-02`).
 - **Gobernanza Thin-Repo Pura y Fronteras (`H-01`, `H-02`):** Eliminados `.agents/scripts/` y `.agents/schemas/` vendoreados, incorporados `scripts/run-qa11x-cli.sh` y `scripts/check_governance.py --json`, alineado `.agents/boundaries.json` (`source`/`forbidden`, `0` ciclos) y actualizado `architecture/ops-11x.calm.json` (`$schema` + metadatos `QA-11X v3.23`).

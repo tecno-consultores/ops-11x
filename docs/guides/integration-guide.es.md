@@ -44,7 +44,7 @@ Los cuatro proveedores bajo `blueprints/opentofu/modules/` consumen el mismo con
 
 ## 3. Payloads `.deb` Manuales en Launchpad.net y Frontera GitLab de 3 Capas
 
-- Empaqueta `packaging/deb-payloads/ops-11x-target-host/` (`Conflicts: gitlab-runner`, forced-command `ops-11x-deploy-gate`) y `packaging/deb-payloads/ops-11x-runner-host/` (Docker executor aislado + BuildKit + `zstd`) directamente en Launchpad.net siguiendo el `MANIFEST.json` de cada rol.
+- Instala los paquetes `.deb` precompilados en **Ubuntu 24.04 LTS (`noble`)** y **Ubuntu 26.04 LTS (`resolute`)** mediante el PPA oficial de Launchpad (`sudo add-apt-repository ppa:sinfallas/stuff && sudo apt update && sudo apt install ops-11x-target-host` o `ops-11x-runner-host`), o ensambla `packaging/deb-payloads/ops-11x-target-host/` (`Conflicts: gitlab-runner`, forced-command `ops-11x-deploy-gate`) y `packaging/deb-payloads/ops-11x-runner-host/` (Docker executor aislado + BuildKit + `zstd`) manualmente para Debian 12 siguiendo el `MANIFEST.json` de cada rol.
 - Aplica separación GitLab en 3 capas: (1) grupo `ops-11x-templates` solo lectura fijado por ref/SHA (`OPS-GL-002`), (2) repo central `<cliente>-ops` exclusivo de Ops con secretos `SOPS + age`, (3) repos de aplicación usando solo `include:` + `when: manual` protegido (`OPS-GL-003`/`OPS-GL-004`).
 
 ---

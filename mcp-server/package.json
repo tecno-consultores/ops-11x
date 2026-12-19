@@ -1,8 +1,20 @@
 {
   "name": "@sinfallas/mcp-ops-11x",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Read-only, plan, and deploy-gate MCP server for tecno-consultores/ops-11x (OPS-DEPLOY-GATE-01).",
   "license": "MIT",
+  "files": [
+    "dist/src"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tecno-consultores/ops-11x.git",
+    "directory": "mcp-server"
+  },
+  "homepage": "https://ops-11x.tecnoconsultores.net/",
   "main": "./dist/src/index.js",
   "bin": {
     "mcp-ops-11x": "./dist/src/index.js"

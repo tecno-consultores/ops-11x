@@ -11,7 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Added & Hardened (Wave 5.5 — `v1.0.1` Sister Interoperability & Stabilization)
+## [1.0.2] - 2026-12-19
+
+### Added & Hardened (Wave 5.5 — Sister Interoperability, Stabilization & Official Distribution)
+- **Official Launchpad PPA (`ppa:sinfallas/stuff`) & Release Sync:** Documented live signed `.deb` packages (`ops-11x-target-host` and `ops-11x-runner-host` for Ubuntu 24.04 LTS `noble` and Ubuntu 26.04 LTS `resolute`) and official distribution channels (Launchpad PPA, Docker Hub `sinfallas/base-ops-11x:1.0.1`, Git-installable CLI, and MCP server) across `README.{md,es.md}`, `packaging/deb-payloads/README.{md,es.md}`, and `docs/guides/integration-guide.{md,es.md}`, and bumped engine/MCP package metadata to `1.0.2`.
 - **Official Brand Assets (`docs/brand/`):** Added canonical `ops-11x-logo.svg`, `ops-11x-logo.jpg`, and OpenGraph banner `og-default.jpg` aligned with the `QA-11X` shield visual family.
 - **Cryptographic Deploy Gate & QA-11X Contract Bridge (`C-01`):** Hardened `engine/deploy_gate.py` and `blueprints/gitlab-cd-components/templates/ops-11x-qa-gate.yml` to verify canonical `"APTO PARA MERGE"`, `attestation_sha256`, `worktree_clean: true`, detached `.hmac`/`.cosign.bundle` sidecars, and `fleet.lock.json` (`certified=true` + `.sha256`), integrated into `qa-11x-lab` Stage 9 (`E2E-01`/`E2E-02`).
 - **Pure Thin-Repo Governance & Boundaries (`H-01`, `H-02`):** Removed vendored `.agents/scripts/` and `.agents/schemas/`, wired `scripts/run-qa11x-cli.sh` and `scripts/check_governance.py --json`, aligned `.agents/boundaries.json` (`source`/`forbidden`, `0` cycles), and synced `architecture/ops-11x.calm.json` (`$schema` + `QA-11X v3.23` metadata).

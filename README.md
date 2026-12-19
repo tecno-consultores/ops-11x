@@ -49,9 +49,18 @@ ops-11x/
 
 ---
 
+## 🚀 Official Distribution Channels
+
+- **Launchpad PPA (`Ubuntu 24.04 LTS` / `26.04 LTS`):** [`ppa:sinfallas/stuff`](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff) (`sudo add-apt-repository ppa:sinfallas/stuff && sudo apt update && sudo apt install ops-11x-target-host` or `ops-11x-runner-host`).
+- **Docker Hub (14 SHA-256 Verified Static Tools):** [`sinfallas/base-ops-11x:1.0.1`](https://hub.docker.com/r/sinfallas/base-ops-11x) (non-root UID `10001`, `--network none`, `0` OS/Python CVEs).
+- **Unified Python CLI (`ops-11x`):** Pure Python 3.15 stdlib (`dependencies = []`) — install from Git via `uv tool install git+https://github.com/tecno-consultores/ops-11x.git` (or `pip install git+https://github.com/tecno-consultores/ops-11x.git`).
+- **MCP Server (`@sinfallas/mcp-ops-11x`):** Frozen `8/8` tool ceiling (`7` RO/plan/gate + `1` opt-in local scaffold) built from [`mcp-server/`](mcp-server/) or via npm once published (`npx -y @sinfallas/mcp-ops-11x --stdio`).
+
+---
+
 ## 🗺️ Project Status & Documentation
 
-- **Current Release:** `v1.0.0` (Full Sovereign Suite Freeze: `k8s-helm/` Pod Security `restricted` + Manual GitOps, Sovereign `ai-gateway/` `Ollama`+`Bifrost` banning `LiteLLM`, `OPS-K8S-*`/`OPS-AI-*`, `fleet-manifest-entry.json`, Bilingual Integration Guides & Frozen `8/8` RO MCP Contracts)
+- **Current Release:** `v1.0.2` (Wave 5.5 Hardening, Cryptographic QA-11X Deploy Gate, Pure Thin-Repo Governance, Real OCI Digests, Anti-SSRF Guard, Official Brand Assets & Live Launchpad PPA `ppa:sinfallas/stuff` for Ubuntu 24.04/26.04 LTS)
 - **Frozen Contracts Ledger:** [CONTRACTS.md](CONTRACTS.md) ([ES](CONTRACTS.es.md)) · [contracts/v1.0.0-freeze.json](contracts/v1.0.0-freeze.json)
 - **Integration Guide:** [docs/guides/integration-guide.md](docs/guides/integration-guide.md) ([ES](docs/guides/integration-guide.es.md))
 - **AI Agent Skill:** [skills/ops-11x-architect/SKILL.md](skills/ops-11x-architect/SKILL.md)
