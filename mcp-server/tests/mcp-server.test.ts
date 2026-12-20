@@ -1275,7 +1275,18 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       const helpOut = execFileSync(process.execPath, [entryJs, "--help"], {
         encoding: "utf-8",
       });
-      assert.match(helpOut, /v1\.1\.0/);
+      assert.match(helpOut, /v1\.1\.1/);
+      const pkgJson = JSON.parse(
+        fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf-8"),
+      ) as { name: string; version: string; mcpName?: string };
+      const srvJson = JSON.parse(
+        fs.readFileSync(path.resolve(__dirname, "..", "..", "server.json"), "utf-8"),
+      ) as { name: string; version: string; packages: Array<{ identifier: string; version: string }> };
+      assert.equal(pkgJson.mcpName, "io.github.tecno-consultores/mcp-ops-11x");
+      assert.equal(srvJson.name, pkgJson.mcpName);
+      assert.equal(srvJson.version, pkgJson.version);
+      assert.equal(srvJson.packages[0]?.identifier, pkgJson.name);
+      assert.equal(srvJson.packages[0]?.version, pkgJson.version);
       let badExit = 0;
       let badStderr = "";
       let badStdout = "";

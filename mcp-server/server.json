@@ -1,0 +1,84 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.tecno-consultores/mcp-ops-11x",
+  "title": "Ops-11X Sovereign Infrastructure MCP",
+  "description": "Read-only, plan & deploy-gate MCP for ops-11x: 8 frozen tools, SARIF 2.1.0, zero live mutation.",
+  "version": "1.1.1",
+  "websiteUrl": "https://ops-11x.tecnoconsultores.net/",
+  "repository": {
+    "url": "https://github.com/tecno-consultores/ops-11x",
+    "source": "github",
+    "subfolder": "mcp-server"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@sinfallas/mcp-ops-11x",
+      "version": "1.1.1",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "OPS11X_WORKSPACE_ROOTS",
+          "description": "Path-separator allowlist of local workspace roots accessible to read-only audits and opt-in local scaffolding.",
+          "isRequired": false,
+          "isSecret": false,
+          "placeholder": "/path/to/client-ops"
+        },
+        {
+          "name": "OPS11X_PYTHON_BIN",
+          "description": "Optional explicit path to a Python >=3.12 interpreter with ops-11x installed.",
+          "isRequired": false,
+          "isSecret": false,
+          "placeholder": "/usr/bin/python3.12"
+        },
+        {
+          "name": "OPS11X_DRIFT_ALLOW_CIDRS",
+          "description": "Optional comma-separated IPv4/IPv6 CIDR allowlist for opt-in read-only live drift checks (RFC1918 denied by default).",
+          "isRequired": false,
+          "isSecret": false,
+          "placeholder": "203.0.113.0/24"
+        },
+        {
+          "name": "OPS11X_DRIFT_ALLOW_PORTS",
+          "description": "Optional comma-separated HTTPS port allowlist for live drift checks (default 80,443).",
+          "isRequired": false,
+          "isSecret": false,
+          "placeholder": "443,8443"
+        },
+        {
+          "name": "OPS11X_REQUIRE_HMAC",
+          "description": "Set to 1 to enforce fail-closed HMAC verification on QA-11X attestation sidecars.",
+          "isRequired": false,
+          "isSecret": false,
+          "default": "0",
+          "choices": ["0", "1"]
+        },
+        {
+          "name": "OPS11X_COSIGN_PUBLIC_KEY",
+          "description": "Optional path to Cosign public key for hybrid cosign verify-blob verification.",
+          "isRequired": false,
+          "isSecret": false,
+          "placeholder": "/path/to/cosign.pub"
+        },
+        {
+          "name": "OPS11X_COSIGN_CERT_IDENTITY",
+          "description": "Optional keyless Cosign certificate identity (paired with OPS11X_COSIGN_CERT_OIDC_ISSUER).",
+          "isRequired": false,
+          "isSecret": false,
+          "placeholder": "https://github.com/tecno-consultores/ops-11x/.github/workflows/ci.yml@refs/heads/main"
+        },
+        {
+          "name": "OPS11X_COSIGN_CERT_OIDC_ISSUER",
+          "description": "Optional keyless Cosign OIDC issuer URL (paired with OPS11X_COSIGN_CERT_IDENTITY).",
+          "isRequired": false,
+          "isSecret": false,
+          "placeholder": "https://token.actions.githubusercontent.com"
+        }
+      ]
+    }
+  ]
+}

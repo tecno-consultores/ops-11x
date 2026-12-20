@@ -11,7 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Added Official MCP Registry manifest (`mcp-server/server.json`, `io.github.tecno-consultores/mcp-ops-11x`) and `mcpName` in `mcp-server/package.json` for `@sinfallas/mcp-ops-11x@1.1.1`.
+
 ### Changed
+- Bumped `blueprints/gitlab-cd-components/app-repo-consumer.gitlab-ci.yml` pinned template ref from `v1.0.0` to `v1.1.0` and updated Docker Hub `sinfallas/base-ops-11x:latest` to point to `1.1.0` (`sha256:c3e14331...`).
 - Published `ops-11x@1.1.0` (PyPI), `@sinfallas/mcp-ops-11x@1.1.0` (npmjs), and `sinfallas/base-ops-11x:1.1.0` (`linux/amd64`, digest `sha256:c3e143310386beddc7fc923368b740a9dca31f93c7fca9b65788fd432ff9a3e8`, embedding `ops-11x==1.1.0`, `0` Python CVEs, `0` secrets; OS/Go CVE rebase tracked in `ROADMAP.md` `v1.1.1`) and rotated pinned digests across `fleet-manifest-entry.json`, `contracts/v1.{0,1}.0-freeze.json`, `docker-compose.qa.yml`, `ops-11x-qa-gate.yml`, `qa-11x-pr.yml`, and `config.toml.template`.
 
 ## [1.1.0] - 2026-12-19
