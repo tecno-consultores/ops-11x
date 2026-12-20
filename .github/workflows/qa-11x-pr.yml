@@ -41,7 +41,7 @@ jobs:
           docker pull sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9
           docker pull sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d
           docker pull postgres@sha256:d3244e8ce3f165ee3c93d9c4a4b1d0fe48b3a89e2287b717fdcbbde92d405065
-          docker pull sinfallas/base-ops-11x:1.0.2@sha256:0a3ca53f4d3c371195ce002e504e7619558ca041c9c12fc8c712d091f3e43349
+          docker pull sinfallas/base-ops-11x:1.1.0@sha256:c3e143310386beddc7fc923368b740a9dca31f93c7fca9b65788fd432ff9a3e8
 
       - name: Pre-fetch pinned @sinfallas/mcp-qa-11x CLI into ephemeral offline cache
         run: |

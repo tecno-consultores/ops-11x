@@ -78,7 +78,7 @@ You only install the pieces your workflow needs — they are complementary layer
 | :--- | :--- | :--- |
 | **`ops-11x`** ([PyPI](https://pypi.org/project/ops-11x/)) | Core rule engine & CLI (`0` external deps) | Used directly by humans/CI **and** invoked underneath by the Node MCP server. |
 | **`@sinfallas/mcp-ops-11x`** ([npmjs](https://www.npmjs.com/package/@sinfallas/mcp-ops-11x)) | Thin Node/TS MCP facade (`8/8` tools) | Validates paths/args (`OPS11X_WORKSPACE_ROOTS`) and delegates to `ops-11x` (`OPS11X_PYTHON_BIN` → repo → `uv tool`/`pipx` shebang → `python3`). See [`mcp-server/README.md`](mcp-server/README.md). |
-| **`sinfallas/base-ops-11x:1.0.2`** ([Docker Hub](https://hub.docker.com/r/sinfallas/base-ops-11x)) | Offline Rule Zero toolbox (`UID 10001`, Python `3.15`) | Bundles 14 IaC/security binaries **plus** `ops-11x` CLI (`15` binaries / `17` probes; `1.1.0` rebuild follows PyPI publish). |
+| **`sinfallas/base-ops-11x:1.1.0`** ([Docker Hub](https://hub.docker.com/r/sinfallas/base-ops-11x)) | Offline Rule Zero toolbox (`UID 10001`, Python `3.15`) | Bundles 14 IaC/security binaries **plus** `ops-11x==1.1.0` CLI (`15` binaries / `17` probes; `sha256:c3e14331...`). |
 | **`ops-11x-{target,runner}-host`** ([Launchpad PPA](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff)) | Signed host-role `.deb` packages | Installed only on remote Ubuntu/Debian target and GitLab runner servers (`Conflicts: gitlab-runner`). |
 
 ---
@@ -86,7 +86,7 @@ You only install the pieces your workflow needs — they are complementary layer
 ## 🚀 Official Distribution Channels
 
 - **Launchpad PPA (`Ubuntu 24.04` / `26.04 LTS` & `Debian 12` payloads):** [`ppa:sinfallas/stuff`](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff) (`sudo add-apt-repository ppa:sinfallas/stuff && sudo apt update && sudo apt install ops-11x-target-host` or `ops-11x-runner-host`).
-- **Docker Hub (15 Verified Binaries / 17 Probes incl. `ops-11x` CLI):** [`sinfallas/base-ops-11x:1.0.2`](https://hub.docker.com/r/sinfallas/base-ops-11x) (`linux/amd64` published; `arm64` pending QEMU/native builder; non-root UID `10001`, `--network none`, `0` Python CVEs; OS/Go binary CVEs now surfaced honestly by `trivy image --input`).
+- **Docker Hub (15 Verified Binaries / 17 Probes incl. `ops-11x` CLI):** [`sinfallas/base-ops-11x:1.1.0`](https://hub.docker.com/r/sinfallas/base-ops-11x) (`linux/amd64` digest `sha256:c3e14331...`; `arm64` pending QEMU/native builder; non-root UID `10001`, `--network none`, `0` Python CVEs; OS/Go binary CVEs tracked in `v1.1.1`).
 - **Unified Python CLI (`ops-11x`):** Pure Python `>= 3.12` stdlib (`dependencies = []`) published on [PyPI](https://pypi.org/project/ops-11x/) (`uv tool install ops-11x` or `pip install ops-11x`).
 - **MCP Server (`@sinfallas/mcp-ops-11x`):** Frozen `8/8` tool ceiling (`7` RO/plan/gate + `1` opt-in local scaffold) published on [npmjs](https://www.npmjs.com/package/@sinfallas/mcp-ops-11x) (`npx -y @sinfallas/mcp-ops-11x --stdio`).
 

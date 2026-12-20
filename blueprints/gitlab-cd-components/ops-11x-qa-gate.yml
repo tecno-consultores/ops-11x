@@ -3,7 +3,7 @@
 # REQ-016, REQ-085 & C-01: SSOT QA-11X Attestation Gate delegating to ops-11x (zero duplicated crypto logic)
 .ops11x_qa_verdict_gate:
   stage: verify
-  image: "sinfallas/base-ops-11x:1.0.2@sha256:0a3ca53f4d3c371195ce002e504e7619558ca041c9c12fc8c712d091f3e43349"
+  image: "sinfallas/base-ops-11x:1.1.0@sha256:c3e143310386beddc7fc923368b740a9dca31f93c7fca9b65788fd432ff9a3e8"
   variables:
     REQUIRE_QA11X_VERDICT: "false"
     QA11X_ATTESTATION_PATH: ".agents/artifacts/pr_verdict_attestation.json"

@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- Published `ops-11x@1.1.0` (PyPI), `@sinfallas/mcp-ops-11x@1.1.0` (npmjs), and `sinfallas/base-ops-11x:1.1.0` (`linux/amd64`, digest `sha256:c3e143310386beddc7fc923368b740a9dca31f93c7fca9b65788fd432ff9a3e8`, embedding `ops-11x==1.1.0`, `0` Python CVEs, `0` secrets; OS/Go CVE rebase tracked in `ROADMAP.md` `v1.1.1`) and rotated pinned digests across `fleet-manifest-entry.json`, `contracts/v1.{0,1}.0-freeze.json`, `docker-compose.qa.yml`, `ops-11x-qa-gate.yml`, `qa-11x-pr.yml`, and `config.toml.template`.
+
 ## [1.1.0] - 2026-12-19
 
 ### Security & Hardening (`SPEC-V110-AUDIT-HARDENING`, `REQ-080`..`REQ-091`)

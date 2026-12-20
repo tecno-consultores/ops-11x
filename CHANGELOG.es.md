@@ -11,6 +11,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 
 ## [Unreleased]
 
+### Cambiado
+- Publicados `ops-11x@1.1.0` (PyPI), `@sinfallas/mcp-ops-11x@1.1.0` (npmjs) y `sinfallas/base-ops-11x:1.1.0` (`linux/amd64`, digest `sha256:c3e143310386beddc7fc923368b740a9dca31f93c7fca9b65788fd432ff9a3e8`, embebiendo `ops-11x==1.1.0`, `0` CVEs Python, `0` secretos; rebase de CVEs OS/Go rastreado en `ROADMAP.es.md` `v1.1.1`) y rotados los digests fijados en `fleet-manifest-entry.json`, `contracts/v1.{0,1}.0-freeze.json`, `docker-compose.qa.yml`, `ops-11x-qa-gate.yml`, `qa-11x-pr.yml` y `config.toml.template`.
+
 ## [1.1.0] - 2026-12-19
 
 ### Seguridad y Endurecimiento (`SPEC-V110-AUDIT-HARDENING`, `REQ-080`..`REQ-091`)

@@ -110,7 +110,7 @@ services:
   qa-ops-tools:
     profiles:
       - ops-tools
-    image: "${OPS_TOOLS_IMAGE:-sinfallas/base-ops-11x@sha256:0a3ca53f4d3c371195ce002e504e7619558ca041c9c12fc8c712d091f3e43349}"
+    image: "${OPS_TOOLS_IMAGE:-sinfallas/base-ops-11x@sha256:c3e143310386beddc7fc923368b740a9dca31f93c7fca9b65788fd432ff9a3e8}"
     build:
       context: ./docker/base-ops-11x
       dockerfile: Dockerfile

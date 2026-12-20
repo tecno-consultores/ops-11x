@@ -4,9 +4,9 @@
   "group": "ops-11x",
   "source_dir": "docker/base-ops-11x",
   "repo": "sinfallas/base-ops-11x",
-  "tag": "1.0.2",
-  "digest": "sha256:0a3ca53f4d3c371195ce002e504e7619558ca041c9c12fc8c712d091f3e43349",
-  "digest_rotation_note": "Published linux/amd64 OCI index digest for sinfallas/base-ops-11x:1.0.2 on Docker Hub (15 embedded tools incl. ops-11x==1.0.2, 0 OS/Python HIGH/CRITICAL CVEs); rotate via qa-11x-fleet-sync when adding linux/arm64 multi-arch build.",
+  "tag": "1.1.0",
+  "digest": "sha256:c3e143310386beddc7fc923368b740a9dca31f93c7fca9b65788fd432ff9a3e8",
+  "digest_rotation_note": "Published linux/amd64 OCI index digest for sinfallas/base-ops-11x:1.1.0 on Docker Hub (15 embedded tools incl. ops-11x==1.1.0, 0 Python CVEs, 0 secrets; Debian 13.8 & Go binary CVEs tracked in ROADMAP.md v1.1.1); rotate via qa-11x-fleet-sync when adding linux/arm64 multi-arch build.",
   "required_platforms": [
     "linux/amd64",
     "linux/arm64"
