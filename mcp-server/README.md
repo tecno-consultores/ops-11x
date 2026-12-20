@@ -12,7 +12,7 @@ Thin TypeScript MCP adapter (`@modelcontextprotocol/sdk` + `zod`) exposing the f
 `@sinfallas/mcp-ops-11x` does **not** duplicate infrastructure rules in TypeScript. It validates arguments and workspace paths (`OPS11X_WORKSPACE_ROOTS`, `SEC-PATH-01`), then delegates execution via `engineBridge.ts` (zero shell interpolation, strict 8-module allowlist, `QA_OFFLINE=1`) to the pure-stdlib Python engine [`ops-11x`](https://pypi.org/project/ops-11x/).
 
 ```text
-AI Agent / IDE  ──(stdio MCP)──▶  @sinfallas/mcp-ops-11x (Node/TS)  ──(execFileSync)──▶  ops-11x (PyPI Python engine)
+AI Agent / IDE  ──(stdio MCP)──▶  @sinfallas/mcp-ops-11x (Node/TS)  ──(async execFile)──▶  ops-11x (PyPI Python engine)
 ```
 
 ### Prerequisite & Automatic Python Resolution (`v1.0.3+`)
@@ -73,4 +73,4 @@ OPS11X_WORKSPACE_ROOTS="/path/to/client-ops" \
 
 ## License
 
-Licensed under the [MIT License](../LICENSE). Copyright © 2026 Tecno Consultores.
+Licensed under the [MIT License](https://github.com/tecno-consultores/ops-11x/blob/main/LICENSE). Copyright © 2026 Tecno Consultores.

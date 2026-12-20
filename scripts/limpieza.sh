@@ -168,7 +168,7 @@ ${meta}
 EOF
     case "${wdir}" in
       "" | "<no value>") continue ;;
-      "${REPO_ROOT}"* | "${HOME}/.cache/qa_mcp_cleanroom_"* | /tmp/qa_mcp_cleanroom_* | "${TMPDIR:-/tmp}/qa_mcp_cleanroom_"* | /tmp/qa-11x-* | "${TMPDIR:-/tmp}/qa-11x-"* | /tmp/qa11x-* | "${TMPDIR:-/tmp}/qa11x-"*)
+      "${REPO_ROOT}" | "${REPO_ROOT}/"* | "${HOME}/.cache/qa_mcp_cleanroom_"* | /tmp/qa_mcp_cleanroom_* | "${TMPDIR:-/tmp}/qa_mcp_cleanroom_"* | /tmp/qa-11x-* | "${TMPDIR:-/tmp}/qa-11x-"* | /tmp/qa11x-* | "${TMPDIR:-/tmp}/qa11x-"*)
         if [ "${cstatus}" = "restarting" ]; then
           docker update --restart=no "${cid}" >/dev/null 2>&1 || true
         fi

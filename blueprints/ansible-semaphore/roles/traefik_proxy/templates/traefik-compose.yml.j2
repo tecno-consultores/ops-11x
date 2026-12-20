@@ -4,8 +4,12 @@ services:
 {% if (ops11x_traefik_provider_mode | default('socket_proxy_ro')) == 'socket_proxy_ro' %}
   docker-socket-proxy:
     image: "tecnativa/docker-socket-proxy@sha256:0000000000000000000000000000000000000000000000000000000000000001"
+    user: "65534:65534"
     read_only: true
     restart: unless-stopped
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+      - /run:rw,noexec,nosuid,nodev,size=16m
     cap_drop:
       - ALL
     security_opt:
@@ -43,7 +47,7 @@ services:
 {% if (ops11x_tls_mode | default('corporate_ca')) == 'letsencrypt' %}
       - "--certificatesresolvers.le.acme.tlschallenge=true"
       - "--certificatesresolvers.le.acme.email={{ ops11x_acme_email | default('ops@internal.invalid') }}"
-      - "--certificatesresolvers.le.acme.storage=/etc/ops-11x/certs/acme.json"
+      - "--certificatesresolvers.le.acme.storage=/var/lib/traefik/acme.json"
 {% endif %}
 {% if (ops11x_traefik_provider_mode | default('socket_proxy_ro')) == 'socket_proxy_ro' %}
       - "--providers.docker=true"
@@ -56,6 +60,9 @@ services:
     volumes:
       - "/etc/ops-11x/routes.d:/etc/ops-11x/routes.d:ro"
       - "/etc/ops-11x/certs:/etc/ops-11x/certs:ro"
+{% if (ops11x_tls_mode | default('corporate_ca')) == 'letsencrypt' %}
+      - "traefik_acme:/var/lib/traefik:rw"
+{% endif %}
     networks:
       - ops11x_edge
 {% if (ops11x_traefik_provider_mode | default('socket_proxy_ro')) == 'socket_proxy_ro' %}
@@ -69,4 +76,9 @@ networks:
   ops11x_socket_proxy_internal:
     driver: bridge
     internal: true
+{% endif %}
+{% if (ops11x_tls_mode | default('corporate_ca')) == 'letsencrypt' %}
+
+volumes:
+  traefik_acme:
 {% endif %}

@@ -37,7 +37,11 @@ from engine.analyze_plan import PlanAnalysisError, analyze_plan
 from engine.audit_drift import DriftAuditError, DriftOptions, audit_drift
 from engine.audit_hardening import audit_workspace
 from engine.bootstrap_ops import BootstrapError, BootstrapOptions, bootstrap_workspace
-from engine.deploy_gate import DeployGateRequest, evaluate_deploy_gate
+from engine.deploy_gate import (
+    DeployGateRequest,
+    evaluate_deploy_gate,
+    read_secret_key_file,
+)
 from engine.dr_restore import DrVerifyOptions, verify_dr_restore
 from engine.inspect_topology import inspect_workspace_topology
 from engine.runbook_gen import RunbookBlockedError, generate_release_runbook
@@ -115,9 +119,9 @@ def _register_core_subcommands(sub: Any) -> None:
     p_gate.add_argument("--rollback-digest", default=None)
     p_gate.add_argument("--attestation", default=None)
     p_gate.add_argument("--fleet-lock", default=None)
-    p_gate.add_argument("--hmac-key", default=None)
-    p_gate.add_argument("--fleet-hmac-key", default=None)
-    p_gate.add_argument("--backup-unverified", action="store_true")
+    p_gate.add_argument("--hmac-key-file", default=None)
+    p_gate.add_argument("--fleet-hmac-key-file", default=None)
+    p_gate.add_argument("--backup-verified", action="store_true")
     _add_global_json_flag(p_gate)
 
     p_rb = sub.add_parser("runbook", help="Generate operator deploy/rollback runbook.")
@@ -220,7 +224,7 @@ def _sarif_result_payload(
 def _run_audit(args: argparse.Namespace) -> dict[str, Any]:
     workspace = Path(args.workspace).resolve()
     exts = [Path(p) for p in args.external_sarif]
-    sarif = audit_workspace(workspace, exts)
+    sarif = audit_workspace(workspace, exts, confine_external=True)
     fail_rule = _first_blocking_rule(sarif)
     outcome = outcome_for(
         not fail_rule,
@@ -247,9 +251,9 @@ def _run_gate(args: argparse.Namespace) -> dict[str, Any]:
         rollback_digest=args.rollback_digest,
         attestation_path=_opt_resolved(args.attestation),
         fleet_lock_path=_opt_resolved(args.fleet_lock),
-        backup_verified=not args.backup_unverified,
-        hmac_key=args.hmac_key,
-        fleet_hmac_key=args.fleet_hmac_key,
+        backup_verified=bool(args.backup_verified),
+        hmac_key=read_secret_key_file(args.hmac_key_file),
+        fleet_hmac_key=read_secret_key_file(args.fleet_hmac_key_file),
     )
     verdict = evaluate_deploy_gate(req)
     outcome = outcome_for(

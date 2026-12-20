@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-"""REQ-064, REQ-065: Pure Python 3.15 stdlib Kubernetes/Helm/GitOps auditor (OPS-K8S-001..003)."""
+"""REQ-064, REQ-065: Pure Python >=3.12 stdlib Kubernetes/Helm/GitOps auditor (OPS-K8S-001..003)."""
 
 from __future__ import annotations
 
@@ -130,8 +130,8 @@ def _check_container_supply_and_limits(
 
 _NS_PSA_LABELS = (
     ("pod-security.kubernetes.io/enforce", ""),
-    ("pod-security.kubernetes.io/audit", "restricted"),
-    ("pod-security.kubernetes.io/warn", "restricted"),
+    ("pod-security.kubernetes.io/audit", ""),
+    ("pod-security.kubernetes.io/warn", ""),
 )
 
 
@@ -178,21 +178,27 @@ def _extract_env_label(labels: dict[str, Any]) -> str:
     return str(raw or "").strip().lower()
 
 
+def _matches_prod_identity(name: str, namespace: str) -> bool:
+    return bool(_PROD_NAME_RE.search(name) or _PROD_NAME_RE.search(namespace))
+
+
 def _is_non_prod_gitops(doc: dict[str, Any]) -> bool:
     meta = as_dict(doc.get("metadata"))
-    env_label = _extract_env_label(as_dict(meta.get("labels")))
-    if env_label:
-        return env_label in _NON_PROD_ENVS
     name = str(meta.get("name") or "").strip().lower()
-    if _PROD_NAME_RE.search(name):
+    namespace = str(meta.get("namespace") or "").strip().lower()
+    if _matches_prod_identity(name, namespace):
         return False
-    return bool(_NON_PROD_NAME_RE.search(name))
+    env_label = _extract_env_label(as_dict(meta.get("labels")))
+    return (
+        env_label in _NON_PROD_ENVS
+        if env_label
+        else bool(_NON_PROD_NAME_RE.search(name))
+    )
 
 
-def _check_argocd_source(
-    uri: str, lineno: int, spec: dict[str, Any]
+def _check_single_argocd_source(
+    uri: str, lineno: int, src: dict[str, Any]
 ) -> list[HardeningFinding]:
-    src = as_dict(spec.get("source"))
     rev = str(src.get("targetRevision") or "").strip().lower()
     if src and rev in _UNPINNED_REFS:
         return [
@@ -205,6 +211,18 @@ def _check_argocd_source(
             )
         ]
     return []
+
+
+def _check_argocd_source(
+    uri: str, lineno: int, spec: dict[str, Any]
+) -> list[HardeningFinding]:
+    hits = _check_single_argocd_source(uri, lineno, as_dict(spec.get("source")))
+    sources = spec.get("sources")
+    if isinstance(sources, list):
+        for entry in sources:
+            if isinstance(entry, dict):
+                hits.extend(_check_single_argocd_source(uri, lineno, entry))
+    return hits
 
 
 def _check_argocd_spec(

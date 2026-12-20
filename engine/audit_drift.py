@@ -23,6 +23,7 @@ from engine._cli_ux import (
     emit_dual_output,
     outcome_for,
 )
+from engine._deploy_sidecars import strict_json_loads
 from engine._drift_ssrf import (
     ALLOW_CIDRS_ENV,
     DriftAuditError,
@@ -49,6 +50,7 @@ from engine._topology_schema import TopologyValidationError
 from engine.inspect_topology import load_topology
 
 _SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
+_MAX_SNAPSHOT_BYTES = 10 * 1024 * 1024
 _REQUIRED_OSHP_HEADERS: tuple[tuple[str, str], ...] = (
     ("strict-transport-security", "OPS-DRIFT-HSTS"),
     ("x-content-type-options", "OPS-DRIFT-XCTO"),
@@ -293,17 +295,31 @@ def _sanitize_drift_uri(raw_uri: str) -> str:
     return http_uri if http_uri else (clean.lstrip("/") or "drift")
 
 
-def _load_offline_snapshot(snapshot_path: Path | None) -> tuple[str, dict[str, Any]]:
+def _validate_snapshot_file(snapshot_path: Path | None) -> Path:
     if snapshot_path is None:
         raise DriftAuditError(
             "observed_state_path is required in offline mode (allow_live_ro=false)"
         )
-    if not snapshot_path.is_file():
-        raise DriftAuditError(f"Observed state file not found: {snapshot_path}")
-    parsed = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    if snapshot_path.is_symlink() or not snapshot_path.is_file():
+        raise DriftAuditError(
+            f"Observed state file missing or symlink rejected: {snapshot_path}"
+        )
+    if snapshot_path.stat().st_size > _MAX_SNAPSHOT_BYTES:
+        raise DriftAuditError(
+            f"Observed state snapshot exceeds {_MAX_SNAPSHOT_BYTES} byte limit"
+        )
+    return snapshot_path
+
+
+def _load_offline_snapshot(snapshot_path: Path | None) -> tuple[str, dict[str, Any]]:
+    valid_path = _validate_snapshot_file(snapshot_path)
+    try:
+        parsed = strict_json_loads(valid_path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise DriftAuditError(f"Invalid observed state JSON: {exc}") from exc
     if not isinstance(parsed, dict):
         raise DriftAuditError("Observed state snapshot must be a JSON object")
-    raw_target = str(parsed.get("target") or snapshot_path.name)
+    raw_target = str(parsed.get("target") or valid_path.name)
     return _sanitize_drift_uri(raw_target), parsed
 
 
@@ -365,7 +381,7 @@ def _build_drift_sarif(findings: list[HardeningFinding]) -> dict[str, Any]:
                 "tool": {
                     "driver": {
                         "name": "ops-11x-audit-drift",
-                        "version": "1.0.3",
+                        "version": "1.1.0",
                         "rules": rules,
                     }
                 },

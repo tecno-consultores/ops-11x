@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import os
+import socket
 from ipaddress import (
     IPv4Address,
     IPv4Network,
@@ -17,6 +18,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 ALLOW_CIDRS_ENV = "OPS11X_DRIFT_ALLOW_CIDRS"
+ALLOW_PORTS_ENV = "OPS11X_DRIFT_ALLOW_PORTS"
+_DEFAULT_ALLOWED_PORTS = frozenset({80, 443})
+_NAT64_WELL_KNOWN = ip_network("64:ff9b::/96")
+_NAT64_LOCAL = ip_network("64:ff9b:1::/48")
+_V4_COMPAT = ip_network("::/96")
 
 _FORBIDDEN_HOSTNAMES = frozenset(
     {"localhost", "ip6-localhost", "metadata.google.internal", "metadata.goog"}
@@ -42,15 +48,19 @@ class DriftAuditError(ValueError):
     """Raised fail-closed on invalid drift inputs or OWASP anti-SSRF violations."""
 
 
+def _unwrap_nat64_v4(ip_obj: IPv6Address) -> list[IPv4Address]:
+    if any(ip_obj in net for net in (_NAT64_WELL_KNOWN, _NAT64_LOCAL, _V4_COMPAT)):
+        return [IPv4Address(int(ip_obj) & 0xFFFFFFFF)]
+    return []
+
+
 def _unwrap_embedded_v4(ip_obj: IPv4Address | IPv6Address) -> list[IPv4Address]:
     if not isinstance(ip_obj, IPv6Address):
         return []
-    out: list[IPv4Address] = []
-    for candidate in (ip_obj.ipv4_mapped, ip_obj.sixtofour):
-        if candidate is not None:
-            out.append(candidate)
-    if ip_obj.teredo is not None:
-        out.extend(ip_obj.teredo)
+    base = [ip_obj.ipv4_mapped, ip_obj.sixtofour]
+    out = [addr for addr in base if addr is not None]
+    out.extend(ip_obj.teredo or ())
+    out.extend(_unwrap_nat64_v4(ip_obj))
     return out
 
 
@@ -148,14 +158,25 @@ def _check_single_ip_policy(
         )
 
 
+def _parse_literal_or_shorthand_ip(host: str) -> IPv4Address | IPv6Address | None:
+    stripped = host.strip("[]")
+    try:
+        return ip_address(stripped)
+    except ValueError:
+        pass
+    try:
+        return IPv4Address(socket.inet_aton(stripped))
+    except OSError:
+        return None
+
+
 def check_literal_ip(
     host: str,
     allow_nets: tuple[IPv4Network | IPv6Network, ...] = (),
 ) -> None:
-    """Validate literal IP host against always-forbidden and default-deny private policies."""
-    try:
-        ip_obj = ip_address(host.strip("[]"))
-    except ValueError:
+    """Validate literal IP host (incl. IPv4 shorthand & NAT64) against SSRF policies."""
+    ip_obj = _parse_literal_or_shorthand_ip(host)
+    if ip_obj is None:
         return
     _check_single_ip_policy(ip_obj, host, allow_nets)
     for embedded_v4 in _unwrap_embedded_v4(ip_obj):
@@ -176,12 +197,43 @@ def _has_embedded_creds(parsed: Any) -> bool:
     return parsed.username is not None or parsed.password is not None
 
 
+def _parse_single_allowed_port(token: str) -> int:
+    try:
+        port_num = int(token)
+    except ValueError as exc:
+        raise DriftAuditError(
+            f"SSRF_BLOCKED: Invalid port in {ALLOW_PORTS_ENV}: {token}"
+        ) from exc
+    if port_num < 1 or port_num > 65535:
+        raise DriftAuditError(
+            f"SSRF_BLOCKED: Port out of range in {ALLOW_PORTS_ENV}: {port_num}"
+        )
+    return port_num
+
+
+def _parse_allowed_ports() -> frozenset[int]:
+    raw_env = os.environ.get(ALLOW_PORTS_ENV, "").strip()
+    if not raw_env:
+        return _DEFAULT_ALLOWED_PORTS
+    extra = {
+        _parse_single_allowed_port(tok.strip())
+        for tok in raw_env.split(",")
+        if tok.strip()
+    }
+    return frozenset(_DEFAULT_ALLOWED_PORTS | extra)
+
+
 def _extract_safe_port_path(parsed: Any) -> tuple[int, str]:
     try:
         raw_port = parsed.port
     except ValueError as exc:
         raise DriftAuditError(f"SSRF_BLOCKED: Invalid URL port: {exc}") from exc
-    return (raw_port if raw_port else 443), (parsed.path if parsed.path else "/")
+    eff_port = raw_port if raw_port else 443
+    if eff_port not in _parse_allowed_ports():
+        raise DriftAuditError(
+            f"SSRF_BLOCKED: Port {eff_port} denied ({ALLOW_PORTS_ENV})"
+        )
+    return eff_port, (parsed.path if parsed.path else "/")
 
 
 def validate_safe_ro_url(

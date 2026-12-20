@@ -63,6 +63,7 @@ def test_req_023_trimodal_virgin_nominal_degraded_fixtures(tmp_path: Path) -> No
             / "artifacts"
             / "pr_verdict_attestation.json",
             fleet_lock_path=nominal_dir / "dist" / "fleet.lock.json",
+            backup_verified=True,
         )
     )
     assert n_gate["verdict"] == "GO"
@@ -70,7 +71,8 @@ def test_req_023_trimodal_virgin_nominal_degraded_fixtures(tmp_path: Path) -> No
     deg = tmp_path / "degraded"
     shutil.copytree(LAB_ROOT / "degraded", deg)
     (deg / ".env").write_text(
-        "API_KEY=fake-lab-degraded-secret-0001\n", encoding="utf-8"
+        "API_KEY=fake-lab-degraded-secret-0001\n",  # qa-secret-fixture-ok
+        encoding="utf-8",
     )
     d_sarif = audit_workspace(deg)
     rules = {r["ruleId"] for r in d_sarif["runs"][0]["results"]}

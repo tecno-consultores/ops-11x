@@ -182,7 +182,7 @@ def _check_matrix_entry(
     workspace: Path, req_id: str, row: tuple[str, str, str, str]
 ) -> list[str]:
     priority, status, impl_ref, test_ref = row
-    if priority == "MUST" and status in {"PENDING", "PARTIAL", "MISSING"}:
+    if priority == "MUST" and status != "PASS":
         return [f"{req_id}: MUST requirement incomplete (Status={status})"]
     if status != "PASS":
         return []

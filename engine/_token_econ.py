@@ -147,20 +147,29 @@ def summarize_sarif(
     return summary
 
 
+def _write_private_file(target: Path, rendered: str) -> None:
+    if target.is_symlink():
+        raise OSError(f"SEC-PATH-01 symlink rejected: {target.name}")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+    fd = os.open(target, flags, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(rendered)
+    os.chmod(target, 0o600)
+
+
 def write_sarif_cache(workspace: Path, filename: str, sarif: dict[str, Any]) -> str:
-    """Persist full SARIF 2.1.0 to .agents/.cache/sarif/ (fallback /tmp if read-only)."""
+    """Persist full SARIF 2.1.0 to .agents/.cache/sarif/ (private 0700 mkdtemp fallback)."""
     rendered = json.dumps(sarif, separators=(",", ":"), sort_keys=True) + "\n"
-    rel_target = Path(".agents") / ".cache" / "sarif" / filename
+    safe_name = Path(filename).name
+    rel_target = Path(".agents") / ".cache" / "sarif" / safe_name
     preferred = workspace / rel_target
     try:
         preferred.parent.mkdir(parents=True, exist_ok=True)
-        preferred.write_text(rendered, encoding="utf-8")
-        os.chmod(preferred, 0o600)
+        _write_private_file(preferred, rendered)
         return rel_target.as_posix()
     except OSError:
-        fallback_dir = Path(tempfile.gettempdir()) / "ops-11x-sarif"
-        fallback_dir.mkdir(parents=True, exist_ok=True)
-        fallback = fallback_dir / filename
-        fallback.write_text(rendered, encoding="utf-8")
-        os.chmod(fallback, 0o600)
+        fallback_dir = Path(tempfile.mkdtemp(prefix="ops11x-sarif-"))
+        os.chmod(fallback_dir, 0o700)
+        fallback = fallback_dir / safe_name
+        _write_private_file(fallback, rendered)
         return str(fallback)

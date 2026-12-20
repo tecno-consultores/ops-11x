@@ -30,7 +30,10 @@ function resolveCanonicalPath(targetPath: string, depth: number = 0): string {
         : resolve(dirname(targetPath), linkDest);
       return resolveCanonicalPath(nextTarget, depth + 1);
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof PathSecurityError) {
+      throw err;
+    }
     // Path does not exist even as a dangling symlink; resolve via canonical parent.
   }
   const parent = dirname(targetPath);

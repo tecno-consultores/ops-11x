@@ -755,7 +755,7 @@ def test_req064_req066_ops_ai_auditor_and_sec06(tmp_path: Path) -> None:
         "budget_usd_monthly: 0\n"
         "providers:\n"
         "  cloud:\n"
-        '    api_key: "fake-yaml-secret-999"\n'
+        '    api_key: "fake-yaml-secret-999"\n'  # qa-secret-fixture-ok
     )
     (tmp_path / "bifrost-config.yaml").write_text(yaml_cfg, encoding="utf-8")
     (tmp_path / "bifrost-config.json").write_text(dirty_cfg, encoding="utf-8")
@@ -796,11 +796,12 @@ def test_req067_req068_req069_req070_fleet_freeze_guides_calm_and_lab() -> None:
         "greenmask",
         "ansible-playbook",
         "ansible-lint",
+        "ops-11x",
     ):
         assert binary in probes_blob
 
-    # REQ-068: Frozen v1.0.0 contract SHA-256 checksums + engine.__version__ & truncated sha256 guard
-    assert engine.__version__ == "1.0.3"
+    # REQ-068 / REQ-091: Frozen v1.0.0 contract SHA-256 checksums + engine.__version__ & truncated sha256 guard
+    assert engine.__version__ == "1.1.0"
     trunc_hits = scan_file_lines("c.yml", 'image: "nginx@sha256:short"\n')
     assert any(h.rule_id == "OPS-IMG-001" for h in trunc_hits)
     bad_roles_topo = _base_m4_topology()
@@ -863,7 +864,11 @@ def test_req067_req068_req069_req070_fleet_freeze_guides_calm_and_lab() -> None:
     assert "OPS-AI-" in skill
 
     makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
-    assert "v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md" in makefile
+    assert "docs/specs/features/*.spec.md" in makefile
+    assert (
+        REPO_ROOT
+        / "docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md"
+    ).is_file()
 
 
 def test_calm_controls_use_offline_bundled_requirement_schema_and_ci_digest_parity() -> (
@@ -1120,7 +1125,7 @@ def test_req065_isolated_helm_values_and_gitops_guards() -> None:
         "apiVersion: helm.toolkit.fluxcd.io/v2\n"
         "kind: HelmRelease\n"
         "metadata:\n"
-        "  name: app-prod\n"
+        "  name: app-staging\n"
         "  labels:\n"
         "    ops-11x.tecno-consultores.com/environment: staging\n"
         "spec:\n"
@@ -1128,6 +1133,13 @@ def test_req065_isolated_helm_values_and_gitops_guards() -> None:
     )
     assert (
         audit_k8s_manifest(Path("gitops/flux.yaml"), "gitops/flux.yaml", flux_ok) == []
+    )
+    flux_prod_name_spoof = flux_ok.replace("name: app-staging", "name: app-prod")
+    assert any(
+        f.rule_id == "OPS-K8S-003"
+        for f in audit_k8s_manifest(
+            Path("gitops/flux.yaml"), "gitops/flux.yaml", flux_prod_name_spoof
+        )
     )
 
     flux_prod_label = (
@@ -1218,7 +1230,7 @@ def test_req066_isolated_ai_rules_guards() -> None:
     assert vk_hits[0].severity == "HIGH"
     assert "virtual_keys" in vk_hits[0].message
 
-    sec_cfg = '{\n  "budget_usd_monthly": 100,\n  "api_key": "fake-secret-line-3"\n}\n'
+    sec_cfg = '{\n  "budget_usd_monthly": 100,\n  "api_key": "fake-secret-line-3"\n}\n'  # qa-secret-fixture-ok
     s_hits = audit_ai_config(Path("bifrost.json"), "bifrost.json", sec_cfg)
     assert len(s_hits) == 1
     assert s_hits[0].rule_id == "OPS-AI-003"

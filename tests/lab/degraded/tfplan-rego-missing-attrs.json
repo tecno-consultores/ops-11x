@@ -1,0 +1,39 @@
+{
+  "format_version": "1.2",
+  "resource_changes": [
+    {
+      "address": "aws_ebs_volume.unencrypted_omitted",
+      "type": "aws_ebs_volume",
+      "change": {
+        "after": {
+          "size": 50
+        }
+      }
+    },
+    {
+      "address": "aws_security_group_rule.allow_all",
+      "type": "aws_security_group_rule",
+      "change": {
+        "after": {
+          "type": "ingress",
+          "protocol": "-1",
+          "from_port": 0,
+          "to_port": 0,
+          "cidr_blocks": ["0.0.0.0/0"]
+        }
+      }
+    },
+    {
+      "address": "azurerm_network_security_rule.pg_range",
+      "type": "azurerm_network_security_rule",
+      "change": {
+        "after": {
+          "direction": "Inbound",
+          "access": "Allow",
+          "source_address_prefixes": ["Internet"],
+          "destination_port_ranges": ["5400-5500"]
+        }
+      }
+    }
+  ]
+}

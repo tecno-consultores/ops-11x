@@ -156,8 +156,32 @@ def _check_includes(uri: str, doc: dict[str, Any]) -> list[HardeningFinding]:
     ]
 
 
+def _is_rule_protected(rule: Any) -> bool:
+    if not isinstance(rule, dict):
+        return False
+    if str(rule.get("when", "")).strip().lower() == "never":
+        return True
+    if_expr = rule.get("if")
+    return isinstance(if_expr, str) and bool(_PROTECTED_GUARD_RE.search(if_expr))
+
+
+def _is_active_protected_rule(rule: Any) -> bool:
+    if not isinstance(rule, dict):
+        return False
+    return str(rule.get("when", "")).strip().lower() != "never" and _is_rule_protected(
+        rule
+    )
+
+
+def _is_protected_rule_list(rules: list[Any]) -> bool:
+    return any(_is_active_protected_rule(r) for r in rules) and all(
+        _is_rule_protected(r) for r in rules
+    )
+
+
 def _has_protected_branch_guard(job: dict[str, Any]) -> bool:
-    return bool(_PROTECTED_GUARD_RE.search(f"{job.get('rules', '')!r}"))
+    rules = job.get("rules")
+    return isinstance(rules, list) and bool(rules) and _is_protected_rule_list(rules)
 
 
 def _is_rule_blocking_or_manual(rule: Any) -> bool:
@@ -180,10 +204,10 @@ def _rules_enforce_manual(rules: list[Any]) -> bool:
 
 
 def _has_manual_gate(job: dict[str, Any]) -> bool:
-    if str(job.get("when", "")).strip().lower() == "manual":
-        return True
     rules = job.get("rules")
-    return isinstance(rules, list) and bool(rules) and _rules_enforce_manual(rules)
+    if isinstance(rules, list) and rules:
+        return _rules_enforce_manual(rules)
+    return str(job.get("when", "")).strip().lower() == "manual"
 
 
 def _uses_deploy_token(job: dict[str, Any]) -> bool:

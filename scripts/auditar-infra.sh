@@ -223,8 +223,8 @@ fi
 compute_iac_fingerprint() {
   local hasher="$1"
   local -a find_args=(
-    "${REPO_ROOT}" -maxdepth 4
-    \( -name node_modules -o -name .git -o -name dist -o -name .venv -o -name vendor \) -prune
+    "${REPO_ROOT}"
+    \( -name node_modules -o -name .git -o -name dist -o -name .venv -o -name vendor -o -name graphify-out \) -prune
     -o -type f \(
     -name 'docker-compose*.yml' -o -name 'docker-compose*.yaml'
     -o -name 'compose*.yml' -o -name 'compose*.yaml'
@@ -282,7 +282,7 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 1
 fi
 
-TRIVY_DOCKER_FLAGS=(run --rm --restart=no --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e TRIVY_CACHE_DIR=/tmp/trivy-cache -v "${REPO_ROOT}:/app:ro" -v "${TRIVY_CACHE_HOST_DIR}:/tmp/trivy-cache" -w /app "${TRIVY_IMAGE}")
+TRIVY_DOCKER_FLAGS=(run --rm --restart=no --cap-drop=ALL --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e TRIVY_CACHE_DIR=/tmp/trivy-cache -v "${REPO_ROOT}:/app:ro" -v "${TRIVY_CACHE_HOST_DIR}:/tmp/trivy-cache" -w /app "${TRIVY_IMAGE}")
 
 # 1. Escaneo de misconfiguraciones IaC (Pass-Quiet / Fail-Verbose)
 if ! IAC_OUT=$(docker "${TRIVY_DOCKER_FLAGS[@]}" config . --quiet "${TRIVY_CONFIG_ARGS[@]}" --severity HIGH,CRITICAL --exit-code 1 2>&1); then

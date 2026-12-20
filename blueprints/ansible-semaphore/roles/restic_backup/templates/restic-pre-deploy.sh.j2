@@ -10,21 +10,21 @@ readonly LOGICAL_DUMP_ENGINE="{{ ops11x_logical_dump | default('pg_dump') }}"
 readonly DB_CONTAINER="{{ ops11x_db_container | default('ops11x-postgres') }}"
 readonly DB_NAME="{{ ops11x_db_name | default('appdb') }}"
 readonly DB_USER="{{ ops11x_db_user | default('appuser') }}"
-readonly DUMP_DIR="/tmp/ops11x-dump-$$"
+DUMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ops11x-dump.XXXXXX")"
+readonly DUMP_DIR
 
 export RESTIC_REPOSITORY RESTIC_PASSWORD_FILE
 
 cleanup() {
   rm -rf "${DUMP_DIR}"
 }
-trap cleanup EXIT
+trap cleanup EXIT INT TERM
 
 if [ ! -f "${RESTIC_PASSWORD_FILE}" ]; then
   printf 'ERROR: missing runtime SOPS/Vault Restic password file\n' >&2
   exit 1
 fi
 
-mkdir -p "${DUMP_DIR}"
 chmod 0700 "${DUMP_DIR}"
 
 case "${LOGICAL_DUMP_ENGINE}" in

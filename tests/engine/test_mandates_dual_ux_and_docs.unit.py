@@ -138,6 +138,7 @@ def test_mandate1_unified_cli_human_and_json_all_subcommands(
                 DIGEST_1,
                 "--rollback-digest",
                 DIGEST_2,
+                "--backup-verified",
                 "--json",
             ]
         )
@@ -173,7 +174,6 @@ def test_mandate1_unified_cli_human_and_json_all_subcommands(
                 "hub",
                 "--image-digest",
                 DIGEST_1,
-                "--backup-unverified",
             ]
         )
         == EXIT_FAIL
@@ -357,6 +357,7 @@ def test_mandate1_individual_engine_validators_dual_ux_flags(
                 DIGEST_1,
                 "--rollback-digest",
                 DIGEST_2,
+                "--backup-verified",
                 "--human",
             ]
         )
@@ -376,6 +377,7 @@ def test_mandate1_individual_engine_validators_dual_ux_flags(
                 DIGEST_1,
                 "--rollback-digest",
                 DIGEST_2,
+                "--backup-verified",
                 "--output",
                 str(verdict_path),
             ]

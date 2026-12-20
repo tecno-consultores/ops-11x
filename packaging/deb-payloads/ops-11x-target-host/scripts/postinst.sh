@@ -21,8 +21,11 @@ configure_target_host() {
   install -d -m 0700 "${ROOT_PREFIX}/home/ops-deploy/.ssh"
 
   if [ "${SKIP_USERADD}" != "1" ]; then
-    chown root:ops-deploy "${ROOT_PREFIX}/etc/ops-11x" "${ROOT_PREFIX}/etc/ops-11x/apps.d"
-    chown ops-deploy:ops-deploy "${ROOT_PREFIX}/var/log/ops-11x" "${ROOT_PREFIX}/home/ops-deploy/.ssh"
+    chown root:ops-deploy "${ROOT_PREFIX}/etc/ops-11x" "${ROOT_PREFIX}/etc/ops-11x/apps.d" "${ROOT_PREFIX}/var/log/ops-11x"
+    touch "${ROOT_PREFIX}/var/log/ops-11x/deploy-gate.jsonl"
+    chown root:ops-deploy "${ROOT_PREFIX}/var/log/ops-11x/deploy-gate.jsonl"
+    chmod 0660 "${ROOT_PREFIX}/var/log/ops-11x/deploy-gate.jsonl"
+    chown ops-deploy:ops-deploy "${ROOT_PREFIX}/home/ops-deploy/.ssh"
   fi
 
   if [ -f "${ROOT_PREFIX}/usr/local/lib/ops-11x/deploy-gate" ]; then

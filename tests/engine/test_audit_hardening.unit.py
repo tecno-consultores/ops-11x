@@ -54,7 +54,8 @@ def test_req_018_degraded_workspace_flags_all_violations_and_enforces_sec06(
 ) -> None:
     """REQ-018: Detects secrets, :latest, 0.0.0.0:5432, privileged, docker.sock, shell executor, missing hardening."""
     (tmp_path / ".env").write_text(
-        "API_KEY=fake-secret-value-9999999999\n", encoding="utf-8"
+        "API_KEY=fake-secret-value-9999999999\n",  # qa-secret-fixture-ok
+        encoding="utf-8",
     )
     (tmp_path / "docker-compose.yml").write_text(
         """
@@ -109,7 +110,7 @@ def test_req_018_external_sarif_r6_suppressions_and_sec06_stripping(
                                 "ruleId": "AVD-DS-0001",
                                 "level": "note",
                                 "message": {
-                                    "text": "Found token=fake-leaked-token-123456789"
+                                    "text": "Found token=fake-leaked-token-123456789"  # qa-secret-fixture-ok
                                 },
                                 "snippet": {"text": "SECRET_LINE"},
                                 "locations": [
@@ -177,7 +178,8 @@ def test_req_018_cli_output_and_path_traversal_guard(tmp_path: Path) -> None:
     bad_dir = tmp_path / "bad"
     bad_dir.mkdir()
     (bad_dir / ".env").write_text(
-        "SECRET=placeholder-bad-secret-value\n", encoding="utf-8"
+        "SECRET=placeholder-bad-secret-value\n",  # qa-secret-fixture-ok
+        encoding="utf-8",
     )
     assert main(["--workspace", str(bad_dir)]) == 1
 
@@ -322,7 +324,7 @@ def test_req_018_sarif_rules_direct_security_invariants() -> None:
         is False
     )
 
-    assert _is_disallowed_docker_sock("unix:///var/run/docker.sock", False) is False
+    assert _is_disallowed_docker_sock("unix:///var/run/docker.sock", False) is True
     assert (
         _is_disallowed_docker_sock("/var/run/docker.sock:/var/run/docker.sock:ro", True)
         is False
@@ -340,7 +342,7 @@ def test_req_018_sarif_rules_direct_security_invariants() -> None:
 
     env_hits = scan_file_lines(
         "nested/.env.production",
-        "\n# comment token=fake-ignored-12345678\nENC[AES256_GCM,data:abc]\n",
+        "\n# comment token=fake-ignored-12345678\nENC[AES256_GCM,data:abc]\n",  # qa-secret-fixture-ok
     )
     assert len(env_hits) == 1
     assert env_hits[0].rule_id == "OPS-SEC-001"
@@ -350,7 +352,8 @@ def test_req_018_sarif_rules_direct_security_invariants() -> None:
     assert "OPS-ZERO-CLEARTEXT-SECRETS-01" in env_hits[0].message
 
     assert (
-        redact_sec06_text("api_key=fake-redacted-secret-123456") == "[REDACTED_SEC06]"
+        redact_sec06_text("api_key=fake-redacted-secret-123456")  # qa-secret-fixture-ok
+        == "[REDACTED_SEC06]"
     )
     assert len(primary_location_line_hash("OPS-SEC-001", "a.yml", 3)) == 64
     assert primary_location_line_hash(

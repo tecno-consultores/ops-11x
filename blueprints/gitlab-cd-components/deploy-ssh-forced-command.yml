@@ -15,10 +15,23 @@
         printf 'BLOCKED: invalid image digest format\n' >&2
         exit 1
       fi
+      if [[ ! "${OPS11X_APP_SLUG}" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]]; then
+        printf 'BLOCKED: invalid app slug format\n' >&2
+        exit 1
+      fi
+      if [[ ! "${OPS11X_TARGET_HOST}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+        printf 'BLOCKED: invalid target host format\n' >&2
+        exit 1
+      fi
+      ssh_port="${OPS11X_SSH_PORT:-22}"
+      if [[ ! "${ssh_port}" =~ ^[0-9]{1,5}$ ]] || [ "${ssh_port}" -lt 1 ] || [ "${ssh_port}" -gt 65535 ]; then
+        printf 'BLOCKED: invalid SSH port\n' >&2
+        exit 1
+      fi
       ssh -i "${OPS11X_DEPLOY_SSH_KEY_FILE}" \
         -o IdentitiesOnly=yes \
         -o StrictHostKeyChecking=yes \
         -o UserKnownHostsFile="${OPS11X_KNOWN_HOSTS_FILE}" \
-        -p "${OPS11X_SSH_PORT:-22}" \
+        -p "${ssh_port}" \
         "ops-deploy@${OPS11X_TARGET_HOST}" \
         "deploy ${OPS11X_APP_SLUG} ${OPS11X_IMAGE_DIGEST}"

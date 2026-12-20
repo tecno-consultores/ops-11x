@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# BATS suite for REQ-006 & REQ-007 (ops-11x-deploy-gate SSH forced-command)
+# BATS suite for REQ-006, REQ-007 & REQ-087 (ops-11x-deploy-gate SSH forced-command)
 
 setup() {
   REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
@@ -9,8 +9,10 @@ setup() {
   TMP_DIR="$(mktemp -d /tmp/ops11x-bats-gate-XXXXXX)"
   export OPS11X_APPS_DIR="${TMP_DIR}/apps.d"
   export OPS11X_LOG_FILE="${TMP_DIR}/deploy-gate.jsonl"
+  export OPS11X_COMPOSE_ROOTS="${TMP_DIR}:/srv:/opt:/etc/ops-11x"
+  export OPS11X_LOCK_DIR="${TMP_DIR}/locks"
   export OPS11X_DRY_RUN="1"
-  mkdir -p "${OPS11X_APPS_DIR}"
+  mkdir -p "${OPS11X_APPS_DIR}" "${OPS11X_LOCK_DIR}"
   cat >"${OPS11X_APPS_DIR}/qa-11x-hub.conf" <<'EOF'
 COMPOSE_FILE=/srv/ops-11x/qa-11x-hub/docker-compose.yml
 SERVICE_NAME=hub-api
@@ -114,7 +116,25 @@ EOF
   OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
     SSH_ORIGINAL_COMMAND="deploy live-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"CALLED digest=${VALID_DIGEST} args=compose -f ${fake_compose} up -d --no-build --remove-orphans -- hub-api"* ]]
+  [[ "${output}" == *"CALLED digest=${VALID_DIGEST} args=compose -f ${fake_compose} up -d --no-build -- hub-api"* ]]
+  [[ "${output}" != *"--remove-orphans"* ]]
+
+  OPS11X_DRY_RUN=0 OPS11X_REMOVE_ORPHANS=1 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    SSH_ORIGINAL_COMMAND="deploy live-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"--remove-orphans -- hub-api"* ]]
+
+  OPS11X_DRY_RUN="invalid" SSH_ORIGINAL_COMMAND="deploy live-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"invalid_dry_run_value"'* ]]
+
+  OPS11X_COMPOSE_ROOTS="/srv" SSH_ORIGINAL_COMMAND="deploy live-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"compose_path_outside_allowed_roots"'* ]]
+
+  SSH_ORIGINAL_COMMAND="" run bash "${GATE_SCRIPT}" '--bad"flag'
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *'Unknown option: --bad\"flag'* ]]
 }
 
 @test "REQ-071 (QA-CLI-DUAL-UX-01): supports --help, --status --json, and exit 2 on invalid flag when SSH_ORIGINAL_COMMAND is empty" {

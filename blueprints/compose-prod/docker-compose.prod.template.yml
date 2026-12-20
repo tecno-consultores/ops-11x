@@ -7,7 +7,7 @@ services:
     image: "${OPS11X_APP_IMAGE_REPO}@${OPS11X_IMAGE_DIGEST}"
     user: "1001:1001"
     read_only: true
-    restart: "no"
+    restart: unless-stopped
     cap_drop:
       - ALL
     security_opt:
@@ -35,7 +35,7 @@ services:
     image: "postgres@sha256:d3244e8ce3f165ee3c93d9c4a4b1d0fe48b3a89e2287b717fdcbbde92d405065"
     user: "999:999"
     read_only: true
-    restart: "no"
+    restart: unless-stopped
     cap_drop:
       - ALL
     security_opt:
@@ -59,7 +59,7 @@ services:
     image: "eqalpha/keydb@sha256:6537505c42355ca1f571276bddf83f5b750f760f07b2a185a676481791e388ac"
     user: "999:999"
     read_only: true
-    restart: "no"
+    restart: unless-stopped
     cap_drop:
       - ALL
     security_opt:
@@ -71,7 +71,7 @@ services:
     environment:
       REDISCLI_AUTH: "${KEYDB_HEALTHCHECK_PASSWORD}"
     volumes:
-      - "${OPS11X_KEYDB_ACL_FILE:-./keydb-users.acl.template}:/etc/keydb/users.acl:ro"
+      - "${OPS11X_KEYDB_ACL_FILE:?required}:/etc/keydb/users.acl:ro"
     command:
       - "keydb-server"
       - "--aclfile"

@@ -17,6 +17,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev
     environment:
       HOME: /tmp
       TZ: "${TZ:-UTC}"
@@ -44,6 +46,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev
     environment:
       HOME: /tmp
       TZ: "${TZ:-UTC}"
@@ -69,6 +73,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,exec,nosuid,nodev
     environment:
       HOME: /tmp
       TZ: "${TZ:-UTC}"

@@ -79,7 +79,10 @@ hosts_share_resolved_ip() {
   local prod_ips="" stg_ips="" ip=""
   prod_ips="$(resolve_host_ips "$1")"
   stg_ips="$(resolve_host_ips "$2")"
-  [ -n "${prod_ips}" ] && [ -n "${stg_ips}" ] || return 1
+  if [ -z "${prod_ips}" ] || [ -z "${stg_ips}" ]; then
+    echo "BLOCKED: Unable to resolve database host IPs for isolation check (fail-closed)" >&2
+    exit 2
+  fi
   while IFS= read -r ip; do
     [ -n "${ip}" ] || continue
     if printf '%s\n' "${stg_ips}" | grep -Fxq "${ip}"; then
@@ -89,24 +92,67 @@ hosts_share_resolved_ip() {
   return 1
 }
 
-if [ ! -r "${ENV_FILE}" ]; then
-  echo "BLOCKED: Missing SOPS-decrypted Greenmask credentials file" >&2
+require_tls_sslmode() {
+  local label="$1" dsn="$2"
+  local ssl_re='([[:space:]?&]|^)sslmode=(require|verify-ca|verify-full)([[:space:]&]|$)'
+  if [[ ! "${dsn}" =~ ${ssl_re} ]]; then
+    echo "BLOCKED: ${label} must enforce sslmode=require|verify-ca|verify-full" >&2
+    exit 2
+  fi
+}
+
+load_strict_env_file() {
+  local env_path="$1"
+  local line="" key="" val=""
+  while IFS= read -r line || [ -n "${line}" ]; do
+    line="${line%$'\r'}"
+    case "${line}" in
+      "" | \#*) continue ;;
+    esac
+    if [[ ! "${line}" =~ ^(PROD_READONLY_DSN|STAGING_TARGET_DSN|GREENMASK_SOPS_HASH_SEED)=(.*)$ ]]; then
+      echo "BLOCKED: Disallowed key or syntax in ${env_path}" >&2
+      exit 2
+    fi
+    key="${BASH_REMATCH[1]}"
+    val="${BASH_REMATCH[2]}"
+    # shellcheck disable=SC2016
+    if [[ "${val}" == *'$('* ]] || [[ "${val}" == *'`'* ]] || [[ "${val}" == *';'* ]]; then
+      echo "BLOCKED: Forbidden shell metacharacter in ${key}" >&2
+      exit 2
+    fi
+    if [[ "${val}" == \"*\" ]] && [ "${#val}" -ge 2 ]; then
+      val="${val#\"}"
+      val="${val%\"}"
+    elif [[ "${val}" == \'*\' ]] && [ "${#val}" -ge 2 ]; then
+      val="${val#\'}"
+      val="${val%\'}"
+    fi
+    printf -v "${key}" '%s' "${val}"
+  done <"${env_path}"
+}
+
+if [ ! -r "${ENV_FILE}" ] || [ -L "${ENV_FILE}" ]; then
+  echo "BLOCKED: Missing or symlink SOPS-decrypted Greenmask credentials file" >&2
   exit 1
 fi
 
-# Prevent inherited libpq environment overrides from redirecting targets to production.
+PROD_READONLY_DSN=""
+STAGING_TARGET_DSN=""
+GREENMASK_SOPS_HASH_SEED=""
+load_strict_env_file "${ENV_FILE}"
+
+# Prevent inherited or env-file libpq overrides from redirecting targets to production.
 unset PGHOST PGHOSTADDR PGDATABASE PGUSER PGPASSWORD PGPORT PGSSLMODE
 
-# shellcheck disable=SC1090
-source "${ENV_FILE}"
-
-if [ -z "${PROD_READONLY_DSN:-}" ] || [ -z "${STAGING_TARGET_DSN:-}" ] || [ -z "${GREENMASK_SOPS_HASH_SEED:-}" ]; then
+if [ -z "${PROD_READONLY_DSN}" ] || [ -z "${STAGING_TARGET_DSN}" ] || [ -z "${GREENMASK_SOPS_HASH_SEED}" ]; then
   echo "BLOCKED: Required runtime DSNs or SOPS hash seed missing" >&2
   exit 1
 fi
 
 reject_ambiguous_dsn "PROD_READONLY_DSN" "${PROD_READONLY_DSN}"
 reject_ambiguous_dsn "STAGING_TARGET_DSN" "${STAGING_TARGET_DSN}"
+require_tls_sslmode "PROD_READONLY_DSN" "${PROD_READONLY_DSN}"
+require_tls_sslmode "STAGING_TARGET_DSN" "${STAGING_TARGET_DSN}"
 
 PROD_HOST="$(extract_dsn_host "${PROD_READONLY_DSN}")"
 STAGING_HOST="$(extract_dsn_host "${STAGING_TARGET_DSN}")"

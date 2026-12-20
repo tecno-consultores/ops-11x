@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import stat
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -23,6 +25,7 @@ from engine._cli_ux import (
 from engine._deploy_crypto import (
     DIGEST_RE,
     HEX64_RE,
+    is_hmac_required,
     read_strict_json_file,
     resolve_attestation_hmac_key,
     resolve_fleet_hmac_key,
@@ -50,7 +53,7 @@ class DeployGateRequest:
     rollback_digest: str | None = None
     attestation_path: Path | None = None
     fleet_lock_path: Path | None = None
-    backup_verified: bool = True
+    backup_verified: bool = False
     hmac_key: str | None = None
     fleet_hmac_key: str | None = None
 
@@ -133,6 +136,8 @@ def _check_attestation_payload_and_sidecars(
     if field_err is not None:
         return field_err
     hmac_key = resolve_attestation_hmac_key(explicit_hmac_key)
+    if hmac_key is None and is_hmac_required():
+        return "OPS11X_REQUIRE_HMAC=1 requires an attestation HMAC key"
     return verify_attestation_sidecars(att_path, raw_bytes, data, hmac_key)
 
 
@@ -188,6 +193,10 @@ def _check_fleet_payload_and_sidecars(
     if data_err is not None:
         return data_err
     fleet_key, require_hmac = resolve_fleet_hmac_key(req.fleet_hmac_key, req.hmac_key)
+    if is_hmac_required():
+        if fleet_key is None:
+            return "OPS11X_REQUIRE_HMAC=1 requires a fleet HMAC signing key"
+        require_hmac = True
     return verify_fleet_lock_sidecars(lock_path, raw_bytes, fleet_key, require_hmac)
 
 
@@ -338,6 +347,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         description="Evaluate ops-11x deployment gate (read-only).",
         epilog=EXIT_CODES_HELP,
         formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
     )
     parser.add_argument("--topology", required=True)
     parser.add_argument("--target-app", required=True)
@@ -345,12 +355,51 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--rollback-digest", default=None)
     parser.add_argument("--attestation", default=None)
     parser.add_argument("--fleet-lock", default=None)
-    parser.add_argument("--hmac-key", default=None)
-    parser.add_argument("--fleet-hmac-key", default=None)
-    parser.add_argument("--backup-unverified", action="store_true")
+    parser.add_argument("--hmac-key-file", default=None)
+    parser.add_argument("--fleet-hmac-key-file", default=None)
+    parser.add_argument("--backup-verified", action="store_true")
     parser.add_argument("--output", default=None)
     add_dual_ux_flags(parser)
     return parser.parse_args(argv)
+
+
+def _is_unsafe_key_raw_path(raw_path: str) -> bool:
+    return "\x00" in raw_path or ".." in Path(raw_path).parts
+
+
+def _validate_secret_key_path(raw_path: str) -> Path:
+    if _is_unsafe_key_raw_path(raw_path):
+        raise ValueError(f"SEC-PATH-01 unsafe key file path: {raw_path}")
+    key_path = Path(raw_path)
+    if key_path.is_symlink() or not key_path.is_file():
+        raise ValueError(
+            f"SEC-PATH-01 key file must be a regular non-symlink file: {raw_path}"
+        )
+    if stat.S_IMODE(key_path.stat().st_mode) & 0o077:
+        raise ValueError(f"Key file permissions must be 0600 or stricter: {raw_path}")
+    return key_path
+
+
+def read_secret_key_file(raw_path: str | None) -> str | None:
+    if not raw_path:
+        return None
+    key_path = _validate_secret_key_path(raw_path)
+    secret = key_path.read_text(encoding="utf-8").strip()
+    if not secret:
+        raise ValueError(f"Key file is empty: {raw_path}")
+    return secret
+
+
+def _validate_safe_output_path(raw_output: str) -> Path:
+    cleaned = raw_output.strip()
+    if not cleaned or "\x00" in cleaned:
+        raise ValueError("SEC-PATH-01 empty or NUL output path rejected")
+    out_path = Path(cleaned)
+    if ".." in out_path.parts:
+        raise ValueError(f"SEC-PATH-01 path traversal rejected: {raw_output}")
+    if out_path.is_symlink():
+        raise ValueError(f"SEC-PATH-01 symlink output rejected: {out_path.name}")
+    return out_path
 
 
 def _opt_path(raw: str | None) -> Path | None:
@@ -361,8 +410,13 @@ def _emit_json_output(
     result: dict[str, Any], out_path: str | None, human_mode: bool = False
 ) -> None:
     if out_path:
-        rendered = json.dumps(result, indent=2, sort_keys=True)
-        Path(out_path).write_text(rendered + "\n", encoding="utf-8")
+        target = _validate_safe_output_path(out_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        rendered = json.dumps(result, indent=2, sort_keys=True) + "\n"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+        fd = os.open(target, flags, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(rendered)
         return
     outcome = outcome_for(
         result["verdict"] == "GO",
@@ -373,36 +427,40 @@ def _emit_json_output(
     emit_dual_output(human_mode=human_mode, envelope=env, raw_payload=result)
 
 
+def _emit_cli_error(exc: Exception) -> int:
+    print(
+        json.dumps(
+            {
+                "verdict": "NO_GO",
+                "diagnostic_code": "OPS-DEPLOY-GATE-01",
+                "error": str(exc),
+                "remediation": "Validate inputs, key file permissions (0600), and output path.",
+            }
+        ),
+        file=sys.stderr,
+    )
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for offline deploy gate evaluation."""
     args = _parse_args(argv)
-    req = DeployGateRequest(
-        topology_path=Path(args.topology).resolve(),
-        target_app=args.target_app,
-        image_digest=args.image_digest,
-        rollback_digest=args.rollback_digest,
-        attestation_path=_opt_path(args.attestation),
-        fleet_lock_path=_opt_path(args.fleet_lock),
-        backup_verified=not args.backup_unverified,
-        hmac_key=args.hmac_key,
-        fleet_hmac_key=args.fleet_hmac_key,
-    )
     try:
-        result = evaluate_deploy_gate(req)
-    except TopologyValidationError as exc:
-        print(
-            json.dumps(
-                {
-                    "verdict": "NO_GO",
-                    "diagnostic_code": "OPS-DEPLOY-GATE-01",
-                    "error": str(exc),
-                    "remediation": "Validate client-topology against schemas/client-topology.schema.json.",
-                }
-            ),
-            file=sys.stderr,
+        req = DeployGateRequest(
+            topology_path=Path(args.topology).resolve(),
+            target_app=args.target_app,
+            image_digest=args.image_digest,
+            rollback_digest=args.rollback_digest,
+            attestation_path=_opt_path(args.attestation),
+            fleet_lock_path=_opt_path(args.fleet_lock),
+            backup_verified=bool(args.backup_verified),
+            hmac_key=read_secret_key_file(args.hmac_key_file),
+            fleet_hmac_key=read_secret_key_file(args.fleet_hmac_key_file),
         )
-        return 1
-    _emit_json_output(result, args.output, human_mode=args.human)
+        result = evaluate_deploy_gate(req)
+        _emit_json_output(result, args.output, human_mode=args.human)
+    except (TopologyValidationError, ValueError, OSError) as exc:
+        return _emit_cli_error(exc)
     return 0 if result["verdict"] == "GO" else 1
 
 

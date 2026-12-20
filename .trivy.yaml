@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
-# Configuración oficial de Trivy para qa-11x (Estándar QA 11X)
+# Configuración oficial de Trivy para ops-11x (Estándar QA 11X)
 # Audita todos los archivos IaC (incluidos docker-compose.qa.yml); las exclusiones
 # exclusivas de herramientas efímeras se acotan por regla/recurso en .trivyignore.yaml si aplica.
 scan:
@@ -23,3 +23,5 @@ scan:
     - "**/TestResults"
     - "**/StrykerOutput"
     - "**/obj"
+    # Fixtures negativos intencionales para pruebas fail-closed (no desplegables)
+    - "tests/lab/degraded"

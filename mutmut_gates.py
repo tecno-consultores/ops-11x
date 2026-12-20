@@ -8,7 +8,7 @@ import argparse
 import importlib
 import os
 import re
-import subprocess
+import subprocess  # nosec B404
 import sys
 import tomllib
 from dataclasses import dataclass
@@ -34,7 +34,13 @@ class MutationSummary:
 
     @property
     def evaluable(self) -> int:
-        return self.killed + self.survived + self.suspicious
+        return (
+            self.killed
+            + self.survived
+            + self.suspicious
+            + self.timeout
+            + self.not_checked
+        )
 
 
 def verify_tests_importable(package_name: str = "tests") -> None:
@@ -62,15 +68,20 @@ def _extract_mutmut_targets(mutmut_cfg: dict[str, object]) -> list[object]:
     )
 
 
+def _is_relative_safe_target(target: Path) -> bool:
+    return not target.is_absolute() and bool(target.parts) and ".." not in target.parts
+
+
 def _is_valid_mutation_target(raw_target: object, project_root: Path) -> bool:
     target = Path(str(raw_target).strip())
-    if target.is_absolute() or not target.parts or ".." in target.parts:
+    if not _is_relative_safe_target(target):
         return False
     first = target.parts[0]
     if first in ("src", "engine"):
         return True
-    is_django = (project_root / "manage.py").is_file()
-    return is_django and first not in _NON_SOURCE_DJANGO_DIRS
+    return (
+        project_root / "manage.py"
+    ).is_file() and first not in _NON_SOURCE_DJANGO_DIRS
 
 
 def _verify_pyproject_targets(pyproject_path: Path) -> None:
@@ -142,7 +153,7 @@ def _extract_anchored_summary_count(raw_text: str, label: str) -> int:
 def _tally_line_status(counts: dict[str, int], stripped: str) -> bool:
     lower = stripped.lower()
     for key in MUTANT_STATUS_KEYS:
-        if lower.endswith(f": {key}") or lower.endswith(f" {key}"):
+        if lower.endswith((f": {key}", f" {key}")):
             norm_key = _STATUS_ALIAS_MAP.get(key, key)
             counts[norm_key] += 1
             return True
@@ -167,37 +178,42 @@ def parse_mutmut_results(raw_text: str) -> MutationSummary:
         "skipped": 0,
         "not_checked": 0,
     }
+    summary_counts = dict(counts)
+    _parse_summary_fallback(raw_text, summary_counts)
     for line in raw_text.splitlines():
-        _tally_line_status(counts, line.strip())
-    if sum(counts.values()) == 0:
-        _parse_summary_fallback(raw_text, counts)
+        stripped = line.strip()
+        if re.match(r"^[A-Za-z_ ]+:\s*\d+$", stripped):
+            continue
+        _tally_line_status(counts, stripped)
+    eff = summary_counts if sum(summary_counts.values()) > 0 else counts
     return MutationSummary(
-        killed=counts["killed"],
-        survived=counts["survived"],
-        timeout=counts["timeout"],
-        suspicious=counts["suspicious"],
-        skipped=counts["skipped"],
-        not_checked=counts["not_checked"],
+        killed=eff["killed"],
+        survived=eff["survived"],
+        timeout=eff["timeout"],
+        suspicious=eff["suspicious"],
+        skipped=eff["skipped"],
+        not_checked=eff["not_checked"],
     )
 
 
 def evaluate_mutation_score(
     summary: MutationSummary, min_msi: float = MIN_MSI_PCT
 ) -> tuple[bool, float, str]:
-    """Calcula MSI excluyendo timeouts/SIGKILL y falla cerrado ante 0 mutantes."""
+    """Calcula MSI incluyendo timeout/not_checked y falla cerrado ante 0 mutantes."""
     if summary.evaluable <= 0:
         return (
             False,
             0.0,
-            "❌ [QA-MUT-GATE] 0 mutantes evaluables (killed+survived+suspicious=0).",
+            "❌ [QA-MUT-GATE] 0 mutantes evaluables (killed+survived+suspicious+timeout+not_checked=0).",
         )
     msi = (summary.killed / summary.evaluable) * 100.0
-    passed = msi >= min_msi
+    passed = msi >= min_msi and summary.timeout == 0 and summary.not_checked == 0
     icon = "✅" if passed else "❌"
     msg = (
         f"{icon} [QA-MUT-GATE] MSI={msi:.2f}% (mínimo={min_msi:.1f}% | "
         f"killed={summary.killed}, survived={summary.survived}, "
-        f"suspicious={summary.suspicious}, timeout={summary.timeout})."
+        f"suspicious={summary.suspicious}, timeout={summary.timeout}, "
+        f"not_checked={summary.not_checked})."
     )
     return passed, msi, msg
 
@@ -205,12 +221,19 @@ def evaluate_mutation_score(
 def _run_mutmut_results(
     cmd: list[str], timeout_s: int
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    return subprocess.run(  # noqa: S603  # nosec B603
         cmd,
         capture_output=True,
         text=True,
         timeout=timeout_s,
         check=False,
+    )
+
+
+def _is_unsupported_all_option(proc: subprocess.CompletedProcess[str]) -> bool:
+    return (
+        proc.returncode != 0
+        and "no such option" in f"{proc.stdout}\n{proc.stderr}".lower()
     )
 
 
@@ -220,10 +243,7 @@ def _load_mutmut_output(
     if report_file is not None:
         return report_file.read_text(encoding="utf-8")
     proc = _run_mutmut_results(["mutmut", "results", "--all", "true"], timeout_s)
-    if (
-        proc.returncode != 0
-        and "no such option" in f"{proc.stdout}\n{proc.stderr}".lower()
-    ):
+    if _is_unsupported_all_option(proc):
         proc = _run_mutmut_results(["mutmut", "results"], timeout_s)
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip()

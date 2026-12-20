@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# BATS suite for Mandate 2 (scripts/run-image-lab.sh — sinfallas/base-ops-11x offline Docker image lab)
+# BATS suite for Mandate 2 & REQ-080 (scripts/run-image-lab.sh — sinfallas/base-ops-11x offline Docker image lab)
 
 setup() {
   REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
@@ -18,7 +18,7 @@ case "${sub}" in
     if [ "${OPS11X_FAKE_NO_TRIVY:-0}" = "1" ]; then
       exit 0
     fi
-    echo "trivy-stub-id"
+    echo "aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb"
     exit 0
     ;;
   image)
@@ -28,9 +28,35 @@ case "${sub}" in
     echo "{}"
     exit 0
     ;;
+  save)
+    if [ "${OPS11X_FAKE_SAVE_FAIL:-0}" = "1" ]; then
+      exit 1
+    fi
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then
+        printf 'fake-tar' >"$2"
+        exit 0
+      fi
+      shift
+    done
+    exit 0
+    ;;
   run)
-    if [[ "$*" == *"trivy-stub-id"* ]]; then
+    for req_flag in "--network none" "--cap-drop=ALL" "--security-opt=no-new-privileges:true" "--read-only"; do
+      if [[ "$*" != *"${req_flag}"* ]]; then
+        echo "MISSING_HARDENING_FLAG:${req_flag}" >&2
+        exit 99
+      fi
+    done
+    if [[ "$*" == *"-v"*"docker.sock"* ]]; then
+      echo "FORBIDDEN_DOCKER_SOCK" >&2
+      exit 98
+    fi
+    if [[ "$*" == *"aquasec/trivy"* ]]; then
       if [ "${OPS11X_FAKE_TRIVY_FAIL:-0}" = "1" ]; then
+        exit 1
+      fi
+      if [ "${OPS11X_FAKE_IMG_TRIVY_FAIL:-0}" = "1" ] && [[ "$*" == *"/scan/image.tar"* ]]; then
         exit 1
       fi
       exit 0
@@ -63,6 +89,8 @@ teardown() {
   run bash "${IMG_LAB}" --dry-run --json
   [ "${status}" -eq 0 ]
   [[ "${output}" == *'"diagnostic_code":"OPS-IMG-LAB-DRY"'* ]]
+  [[ "${output}" == *'"trivy_ok":false'* ]]
+  [[ "${output}" == *'"trivy_status":"SKIPPED"'* ]]
 
   run bash "${IMG_LAB}" --image
   [ "${status}" -eq 2 ]
@@ -78,17 +106,30 @@ teardown() {
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"[PASS] run-image-lab.sh (OPS-IMG-LAB-000)"* ]]
 
-  OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:1.0.2 --json
+  local fake_cache="${TMP_DIR}/trivy-cache"
+  mkdir -p "${fake_cache}/db" "${fake_cache}/java-db"
+  QA11X_TRIVY_CACHE_DIR="${fake_cache}" OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:1.1.0 --json
   [ "${status}" -eq 0 ]
   [[ "${output}" == *'"status":"PASS"'* ]]
+  [[ "${output}" == *'"trivy_ok":true'* ]]
+  [[ "${output}" == *'"trivy_status":"PASSED"'* ]]
   [[ "${output}" == *'"required_binaries":15'* ]]
+
+  local flat_cache="${TMP_DIR}/trivy-flat"
+  mkdir -p "${flat_cache}"
+  QA11X_TRIVY_CACHE_DIR="${flat_cache}" OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:1.1.0 --json
+  [ "${status}" -eq 0 ]
 
   OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --skip-trivy --json
   [ "${status}" -eq 0 ]
   [[ "${output}" == *'"diagnostic_code":"OPS-IMG-LAB-000"'* ]]
+  [[ "${output}" == *'"trivy_ok":false'* ]]
+  [[ "${output}" == *'"trivy_status":"SKIPPED"'* ]]
 
   OPS11X_FAKE_NO_TRIVY=1 OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --json
   [ "${status}" -eq 0 ]
+  [[ "${output}" == *'"trivy_ok":false'* ]]
+  [[ "${output}" == *'"trivy_status":"SKIPPED_UNAVAILABLE"'* ]]
 }
 
 @test "Mandate 2: exits 20 NOT_APPLICABLE when image is absent from offline cache, and exits 1 on Trivy or probe failure" {
@@ -101,6 +142,14 @@ teardown() {
   [[ "${output}" == *"Remediation:"* ]]
 
   OPS11X_FAKE_TRIVY_FAIL=1 OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --json
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *'"diagnostic_code":"OPS-IMG-TRIVY-001"'* ]]
+
+  OPS11X_FAKE_SAVE_FAIL=1 OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --json
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *'"diagnostic_code":"OPS-IMG-TRIVY-001"'* ]]
+
+  OPS11X_FAKE_IMG_TRIVY_FAIL=1 OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --json
   [ "${status}" -eq 1 ]
   [[ "${output}" == *'"diagnostic_code":"OPS-IMG-TRIVY-001"'* ]]
 

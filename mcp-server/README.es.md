@@ -12,7 +12,7 @@ Adaptador MCP ligero en TypeScript (`@modelcontextprotocol/sdk` + `zod`) que exp
 `@sinfallas/mcp-ops-11x` **no duplica** las reglas de infraestructura en TypeScript. Valida los parámetros y rutas del workspace (`OPS11X_WORKSPACE_ROOTS`, `SEC-PATH-01`) y delega la ejecución mediante `engineBridge.ts` (cero shell, lista blanca estricta de 8 módulos, `QA_OFFLINE=1`) al motor Python stdlib puro [`ops-11x`](https://pypi.org/project/ops-11x/).
 
 ```text
-Agente IA / IDE  ──(stdio MCP)──▶  @sinfallas/mcp-ops-11x (Node/TS)  ──(execFileSync)──▶  ops-11x (motor Python PyPI)
+Agente IA / IDE  ──(stdio MCP)──▶  @sinfallas/mcp-ops-11x (Node/TS)  ──(async execFile)──▶  ops-11x (motor Python PyPI)
 ```
 
 ### Prerrequisito y Resolución Automática de Python (`v1.0.3+`)
@@ -73,4 +73,4 @@ OPS11X_WORKSPACE_ROOTS="/ruta/a/cliente-ops" \
 
 ## Licencia
 
-Distribuido bajo la [Licencia MIT](../LICENSE). Copyright © 2026 Tecno Consultores.
+Distribuido bajo la [Licencia MIT](https://github.com/tecno-consultores/ops-11x/blob/main/LICENSE). Copyright © 2026 Tecno Consultores.

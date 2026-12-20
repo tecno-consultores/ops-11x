@@ -66,10 +66,10 @@ def _is_effectively_suppressed(raw_result: dict[str, Any]) -> bool:
     suppressions = raw_result.get("suppressions")
     if not isinstance(suppressions, list):
         return False
-    for sup in suppressions:
-        if isinstance(sup, dict) and sup.get("status") in ("accepted", "underReview"):
-            return True
-    return False
+    return any(
+        isinstance(sup, dict) and sup.get("status") == "accepted"
+        for sup in suppressions
+    )
 
 
 def _iter_active_results(run: Any) -> list[dict[str, Any]]:
@@ -239,15 +239,39 @@ def _extract_any_payload(
     return []
 
 
+def _assert_no_symlink_ancestors(root_real: Path, candidate: Path) -> Path:
+    if not candidate.is_relative_to(root_real):
+        raise ValueError(f"SEC-PATH-01 external SARIF escapes workspace: {candidate}")
+    probe = root_real
+    for part in candidate.relative_to(root_real).parts:
+        probe = probe / part
+        if probe.is_symlink():
+            raise ValueError(f"SEC-PATH-01 symlink rejected: {part}")
+    return probe
+
+
+def _resolve_external_path(ext_path: Path, workspace_root: Path | None) -> Path:
+    if ext_path.is_symlink():
+        raise ValueError(f"SEC-PATH-01 symlink rejected: {ext_path.name}")
+    if ".." in ext_path.parts:
+        raise ValueError(f"SEC-PATH-01 path traversal rejected: {ext_path}")
+    if workspace_root is None:
+        return ext_path
+    root_real = workspace_root.resolve()
+    candidate = ext_path if ext_path.is_absolute() else root_real / ext_path
+    return _assert_no_symlink_ancestors(root_real, candidate)
+
+
 def load_external_findings(
     external_sarif_paths: list[Path] | None,
     sanitize_uri: Sanitizer = sanitize_sarif_uri,
+    *,
+    workspace_root: Path | None = None,
 ) -> list[HardeningFinding]:
     """Load and normalize external SARIF, Trivy, Gitleaks, Conftest, or ansible-lint outputs."""
     findings: list[HardeningFinding] = []
     for ext_path in external_sarif_paths or []:
-        if ext_path.is_symlink():
-            raise ValueError(f"SEC-PATH-01 symlink rejected: {ext_path.name}")
-        payload = strict_json_loads(ext_path.read_text(encoding="utf-8"))
+        safe_path = _resolve_external_path(ext_path, workspace_root)
+        payload = strict_json_loads(safe_path.read_text(encoding="utf-8"))
         findings.extend(_extract_any_payload(payload, sanitize_uri))
     return findings

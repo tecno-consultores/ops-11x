@@ -58,7 +58,9 @@ from engine._token_econ import (
 )
 from engine._yaml_lite import YamlParseError, parse_structured_text
 
-_SCANNABLE_EXTS = frozenset({".yml", ".yaml", ".toml", ".conf", ".json", ".j2", ".sql"})
+_SCANNABLE_EXTS = frozenset(
+    {".yml", ".yaml", ".toml", ".conf", ".json", ".j2", ".sql", ".sh", ".tf", ".tfvars"}
+)
 _SKIP_DIRS = frozenset(
     {".git", "node_modules", "__pycache__", ".venv", ".agents", "dist"}
 )
@@ -91,7 +93,9 @@ _RULE_CATALOG: dict[str, str] = {
 
 
 def _is_special_infra_name(name: str) -> bool:
-    return name in (".env", ".gitlab-ci.yml") or name.startswith(".env.")
+    return name in (".env", ".gitlab-ci.yml", "Dockerfile") or name.startswith(
+        (".env.", "Dockerfile.")
+    )
 
 
 def _should_scan(path: Path, workspace: Path) -> bool:
@@ -276,11 +280,15 @@ def _scan_workspace_files(workspace: Path) -> list[HardeningFinding]:
 
 
 def audit_workspace(
-    workspace: Path, external_sarif_paths: list[Path] | None = None
+    workspace: Path,
+    external_sarif_paths: list[Path] | None = None,
+    *,
+    confine_external: bool = False,
 ) -> dict[str, Any]:
     """Audit an infrastructure workspace and return SEC-06 redacted SARIF 2.1.0."""
+    root_guard = workspace if confine_external else None
     findings = _scan_workspace_files(workspace) + load_external_findings(
-        external_sarif_paths, _sanitize_uri
+        external_sarif_paths, _sanitize_uri, workspace_root=root_guard
     )
 
     sarif: dict[str, Any] = {
@@ -291,7 +299,7 @@ def audit_workspace(
                 "tool": {
                     "driver": {
                         "name": "ops-11x-hardening-auditor",
-                        "version": "1.0.3",
+                        "version": "1.1.0",
                         "informationUri": "https://github.com/tecno-consultores/ops-11x",
                         "rules": _build_sarif_rules(findings),
                     }
@@ -393,7 +401,7 @@ def _run_audit_cli(args: argparse.Namespace) -> int:
     out_path = (
         _resolve_contained_output(workspace, args.output) if args.output else None
     )
-    sarif = audit_workspace(workspace, ext_paths)
+    sarif = audit_workspace(workspace, ext_paths, confine_external=True)
     has_blocking = _has_blocking_sarif(sarif)
     if out_path is not None:
         return _write_sarif_output(out_path, sarif, has_blocking)

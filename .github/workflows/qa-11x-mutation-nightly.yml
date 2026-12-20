@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-089: Nightly & manual full 27/27 Python mutation testing (serialized Rule Zero).
+
+name: QA-11X Mutation Nightly
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops-11x-mutation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mutation-full:
+    name: Full Engine Mutation Suite (MSI >= 80%)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      QA_OFFLINE: "1"
+      QA_MAX_CONCURRENT_CONTAINERS: "1"
+      COMPOSE_PARALLEL_LIMIT: "1"
+    steps:
+      - name: Checkout repository (zero persisted credentials)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Pull pinned Python QA image
+        run: |
+          set -euo pipefail
+          docker pull sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7
+
+      - name: Run full 27/27 engine mutation testing
+        run: |
+          set -euo pipefail
+          docker run --rm --restart=no --network none \
+            --cap-drop=ALL --security-opt=no-new-privileges:true \
+            -u "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$(pwd):/app:rw" \
+            -w /app \
+            sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7 \
+            bash -euo pipefail -c '
+              trap "rm -rf mutants .mutmut-cache /tmp/pyproject.full.toml" EXIT
+              python3 - <<PY
+          import pathlib, re
+          text = pathlib.Path("pyproject.toml").read_text(encoding="utf-8")
+          text = re.sub(r"only_mutate\s*=\s*\[.*?\]\n", "", text, flags=re.S)
+          pathlib.Path("/tmp/pyproject.full.toml").write_text(text, encoding="utf-8")
+          PY
+              cp /tmp/pyproject.full.toml pyproject.toml
+              mutmut run --max-children 4
+              python3 mutmut_gates.py
+              git checkout -- pyproject.toml 2>/dev/null || true
+            '

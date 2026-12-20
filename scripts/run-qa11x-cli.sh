@@ -39,13 +39,23 @@ Examples:
 EOF
 }
 
+json_escape() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\n'/\\n}"
+  s="${s//$'\r'/\\r}"
+  s="${s//$'\t'/\\t}"
+  printf '%s' "${s}"
+}
+
 emit_error() {
   local code="$1"
   local diag="$2"
   local msg="$3"
   local rem="$4"
   printf '{"schema_version":"1.0.0","command":"run-qa11x-cli.sh","status":"ERROR","exit_code":%s,"diagnostic_code":"%s","error":"%s","remediation":"%s"}\n' \
-    "${code}" "${diag}" "${msg}" "${rem}" >&2
+    "${code}" "$(json_escape "${diag}")" "$(json_escape "${msg}")" "$(json_escape "${rem}")" >&2
   exit "${code}"
 }
 

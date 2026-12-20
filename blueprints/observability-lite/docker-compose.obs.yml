@@ -26,9 +26,13 @@ services:
     volumes:
       - "./prometheus-scrape.yml:/etc/prometheus/prometheus.yml:ro"
       - "vm_data:/victoria-metrics-data:rw"
+    healthcheck:
+      test: ["CMD", "/victoria-metrics-prod", "-version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     networks:
       - obs_internal
-      - obs_egress
 
   victorialogs:
     image: "victoriametrics/victoria-logs:v1.19.0-victorialogs@sha256:f8953691b4607c69fc54a1e3b3da2416fc1abba9b0bd18ac3a08da4d7a908dd4"
@@ -51,9 +55,13 @@ services:
       - "127.0.0.1:9428:9428"
     volumes:
       - "vl_data:/victoria-logs-data:rw"
+    healthcheck:
+      test: ["CMD", "/victoria-logs-prod", "-version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     networks:
       - obs_internal
-      - obs_egress
 
   glitchtip:
     image: "glitchtip/glitchtip:v4.2.5@sha256:088939298aa5ccbe5de8b2a31fe92449884308912672ceacfc340c212f347bc1"
@@ -78,6 +86,11 @@ services:
       - /tmp:rw,noexec,nosuid,nodev,size=32m
     ports:
       - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8000/_health/\")' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     networks:
       - obs_internal
       - obs_egress
@@ -106,9 +119,13 @@ services:
       - "/var/log/auth.log:/var/log/auth.log:ro"
       - "crowdsec_db:/var/lib/crowdsec/data:rw"
       - "crowdsec_cfg:/etc/crowdsec:rw"
+    healthcheck:
+      test: ["CMD", "cscli", "lapi", "status"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     networks:
       - obs_internal
-      - obs_egress
 
   beszel-hub:
     image: "henrygd/beszel:0.10.2@sha256:ea909d20f1526ae2ae27f616a9dcfbb3378f68e65873213dc74f5bbe38f4e863"
@@ -127,9 +144,13 @@ services:
       - "127.0.0.1:8090:8090"
     volumes:
       - "beszel_data:/beszel_data:rw"
+    healthcheck:
+      test: ["CMD", "/beszel", "--version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     networks:
       - obs_internal
-      - obs_egress
 
 networks:
   obs_internal:

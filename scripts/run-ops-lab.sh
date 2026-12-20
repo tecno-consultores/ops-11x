@@ -19,11 +19,11 @@ JSON_MODE=0
 usage() {
   cat <<'EOF'
 Usage: run-ops-lab.sh [--json] [--help]
-Runs the host-orchestrated offline trimodal lab (7 scenarios + qa-11x-hub dogfooding)
+Runs the host-orchestrated offline trimodal lab (8 scenarios + qa-11x-hub dogfooding)
 on a Docker --internal network (non-root, --cap-drop=ALL, 0 docker.sock, 0 live mutations).
 
 Exit codes (QA-CLI-DUAL-UX-01):
-  0  PASS (all 7 trimodal lab scenarios verified)
+  0  PASS (all 8 trimodal lab scenarios verified)
   1  FAIL (lab assertion failed)
   2  CLI usage error (OPS-CLI-001; run with --help)
 EOF
@@ -136,7 +136,7 @@ assert DIGEST_PREV in n_rb["markdown"]
 with tempfile.TemporaryDirectory(prefix="ops11x-degraded-") as tmp:
     deg = Path(tmp) / "degraded"
     shutil.copytree(LAB / "degraded", deg)
-    (deg / ".env").write_text("API_KEY=fake-lab-degraded-secret-0001\n", encoding="utf-8")
+    (deg / ".env").write_text("API_KEY=fake-lab-degraded-secret-0001\n", encoding="utf-8")  # secret-scan-ignore
     d_sarif = audit_workspace(
         deg, external_sarif_paths=[deg / "gitleaks-redacted.json"]
     )

@@ -27,7 +27,9 @@ _SECRET_PATTERNS = (
     re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"),
     re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
     re.compile(r"\b(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{12,}\b"),
-    re.compile(r"\b(?:glpat|xox[baprs])-[A-Za-z0-9_-]{12,}\b"),
+    re.compile(r"\b(?:glpat|glft|xox[baprs])-[A-Za-z0-9_-]{12,}\b"),
+    re.compile(r"\bpypi-[A-Za-z0-9_-]{16,}\b"),
+    re.compile(r"\bAGE-SECRET-KEY-1[0-9A-Z]{20,}\b"),
     re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{12,}\b"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
     re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"),
@@ -36,12 +38,21 @@ _SECRET_PATTERNS = (
         r"://[^/\s:@\"'${}]+:[^/\s@\"'${}]+@"
     ),
     re.compile(
-        r"(?i)\b(password|passwd|secret|api_key|token)\s*[:=]\s*['\"]?[^\s'\"$]{8,}"
+        r"(?i)\b(password|passwd|db_pass|secret|api_key|private_key|access_key|"
+        r"client_secret|passphrase|salt|token)\s*[:=]\s*"
+        r"(?:'[^'$]{8,}'|\"[^\"$]{8,}\"|[^\s'\"$]{8,})"
     ),
+)
+_SOPS_ENC_VALUE_RE = re.compile(r"ENC\[AES256_GCM,[^\]]*\]")
+_PURE_VAR_IMG_RE = re.compile(
+    r"^\$\{[A-Za-z_][A-Za-z0-9_:-]*\}(?:@\$\{[A-Za-z_][A-Za-z0-9_:-]*\})?$"
 )
 _LATEST_IMG_RE = re.compile(r"^\s*image\s*:\s*['\"]?([^'\"#\s]+)['\"]?")
 _SHA256_PIN_RE = re.compile(r"@sha256:(?:[a-fA-F0-9]{64}|\{\{[^}]+\}\})$")
-_DB_EXPOSURE_RE = re.compile(r"['\"]?0\.0\.0\.0:(5432|6379|3306)\b")
+_DB_EXPOSURE_RE = re.compile(
+    r"(?:['\"]?(?:0\.0\.0\.0|\[::\]):(5432|6379|3306|27017|9200|2375|2376)\b"
+    r"|^\s*-\s*['\"]?(5432|6379|3306|27017|9200|2375|2376):\d+)"
+)
 _PRIVILEGED_RE = re.compile(r"^\s*privileged\s*:\s*true\b", re.IGNORECASE)
 _DOCKER_SOCK_RE = re.compile(r"(?:/var)?/run/+docker\.sock")
 _SHELL_EXEC_RE = re.compile(r'(?i)(executor\s*=\s*"shell"|executor\s*:\s*shell\b)')
@@ -139,9 +150,10 @@ def _scan_single_line(
     uri: str, lineno: int, line: str, in_socket_proxy: bool = False
 ) -> list[HardeningFinding]:
     stripped = line.strip()
-    if not stripped or stripped.startswith("#") or "ENC[AES256_GCM," in stripped:
+    if not stripped or stripped.startswith("#"):
         return []
-    hits = _check_secret_and_image(uri, lineno, line)
+    secret_scrubbed = _SOPS_ENC_VALUE_RE.sub("", line)
+    hits = _check_secret_and_image(uri, lineno, secret_scrubbed)
     hits.extend(_check_runtime_and_ci(uri, lineno, line, in_socket_proxy))
     return hits
 
@@ -149,7 +161,7 @@ def _scan_single_line(
 def _is_unpinned_image(img: str) -> bool:
     if ":latest" in img.lower():
         return True
-    if "${" in img:
+    if _PURE_VAR_IMG_RE.fullmatch(img):
         return False
     return not bool(_SHA256_PIN_RE.search(img))
 
@@ -203,7 +215,7 @@ _LINE_RULES: tuple[tuple[re.Pattern[str], str, str, str], ...] = (
 
 
 def _is_disallowed_docker_sock(line: str, in_socket_proxy: bool) -> bool:
-    if not _DOCKER_SOCK_RE.search(line) or "unix://" in line:
+    if not _DOCKER_SOCK_RE.search(line):
         return False
     return not (in_socket_proxy and ":ro" in line)
 

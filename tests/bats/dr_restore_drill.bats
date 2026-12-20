@@ -18,6 +18,12 @@ case "${sub}" in
     exit 0
     ;;
   run)
+    for req_flag in "--cap-drop=ALL" "--security-opt=no-new-privileges:true" "--user 999:999" "internal"; do
+      if [[ "$*" != *"${req_flag}"* ]]; then
+        echo "MISSING_DR_FLAG:${req_flag}" >&2
+        exit 99
+      fi
+    done
     echo "fake-container-id"
     exit 0
     ;;
@@ -78,6 +84,16 @@ teardown() {
 @test "REQ-040 REQ-042: rejects invalid flags, missing arguments, path traversal, and missing dump file" {
   run bash "${DRILL_SCRIPT}" --unknown-flag
   [ "${status}" -eq 2 ]
+
+  run bash "${DRILL_SCRIPT}" --unknown-flag --json
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *'"status":"ERROR"'* ]]
+  [[ "${output}" == *'"diagnostic_code":"OPS-DR-001"'* ]]
+
+  ln -s "${TMP_DIR}/missing-target.json" "${TMP_DIR}/sym-out.json"
+  run bash "${DRILL_SCRIPT}" --dry-run --output "${TMP_DIR}/sym-out.json" --json
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"Symlink"* ]]
 
   run bash "${DRILL_SCRIPT}" --output
   [ "${status}" -eq 2 ]

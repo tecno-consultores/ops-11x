@@ -11,8 +11,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-19
+
+### Security & Hardening (`SPEC-V110-AUDIT-HARDENING`, `REQ-080`..`REQ-091`)
+- **Fail-Closed Deploy Gate & Hybrid Cosign (`engine/deploy_gate.py`, `engine/_deploy_sidecars.py`, `blueprints/gitlab-cd-components/ops-11x-qa-gate.yml`):** Flipped `backup_verified` default to `False`, removed `--hmac-key`/`--fleet-hmac-key`/`--backup-unverified` CLI argv flags in favor of `0600` `--hmac-key-file`/`--fleet-hmac-key-file` and `--backup-verified`, enforced `OPS11X_REQUIRE_HMAC=1`, confined `--output` (`O_NOFOLLOW`, `0o600`), added `cosign verify-blob` delegation when verifier key/identity env is set (documenting offline stdlib structural+SHA-256 scope), and removed ~220 lines of duplicated inline Python crypto from `ops-11x-qa-gate.yml`.
+- **SARIF `SEC-06`, External Suppression & Residual Engine Hardening:** Tightened per-value SOPS exemptions, removed `unix://` bypass, flagged `nginx:${TAG}`, expanded `[::]:`/shorthand DB port & secret regexes (`pypi-`, `AGE-SECRET-KEY-1`, `glft-`), scanned `.sh`/`.tf`/`.tfvars`/`Dockerfile*`, treated `status: "underReview"` as active, confined `--external-sarif` symlink chains, hardened `_token_econ.py` (`mkdtemp` `0700`, `O_NOFOLLOW` `0o600`), `_drift_ssrf.py` (NAT64/`::/96` + port allowlist), `audit_drift.py`/`dr_restore.py` size/symlink/strict-JSON guards, `_gitlab_rules.py` semantic `rules[]` precedence, `_k8s_rules.py` fail-closed PSA & ArgoCD `spec.sources[]`, and deleted dead `_is_positive_int()`.
+- **Async Hardened MCP Bridge (`mcp-server/`):** Migrated `engineBridge.ts` to async `execFile` with minimal env allowlist (never leaking `PYTHONPATH`), `isAbsolute`+`X_OK` PATH guard, safe `1024 B` shebang parsing, `stderr` redaction, `index.ts` error JSON on `stderr` + child-process test, and `--test-coverage-branches=95`.
+- **Docker Supply Chain, Scripts & Infra Policies:** Pinned official SHA-256 digests for `age`/`squawk`/`greenmask` + read-only `/opt/ops11x` in `docker/base-ops-11x/Dockerfile`, fixed truthful `trivy_status` + `trivy image --input` + `sha256sum -c` + `--read-only --tmpfs /tmp` in `run-image-lab.sh`, deleted orphan `scripts/audit-edge.sh`, fixed `limpieza.sh` sibling-prefix bug, enforced `--cap-drop=ALL` across scripts, hardened `deploy-gate`/`postinst.sh` (`flock`, opt-in `--remove-orphans`, compose-root allowlist, root-owned `/var/log/ops-11x`), replaced Greenmask `source` with strict env allowlist, minimized `*_egress` + added 7 healthchecks, and made OpenTofu Rego v1 policies fail-closed across all `5/5` modules.
+- **CI Parity, Tiered Mutation & `v1.1.0` Freeze:** Fixed `mutmut_gates.py` (`timeout`/`not_checked` accounting + summary parser), expanded PR `only_mutate` to `10/27` + nightly `27/27` workflow, unified Python `>=3.12` (Ruff `py312`, Mypy `3.12`, CI `3.12`+`3.15`), pinned `hatchling==1.33.0`, added `qa-tofu` (`5/5`) + Trivy + `certify` to PR CI, tightened `scripts/_governance_specs.py` for `MUST`, preserved `contracts/v1.0.0-freeze.json` untouched, and added `contracts/v1.1.0-freeze.json`.
+
+### Removed
+- Deleted orphaned `scripts/audit-edge.sh` template (`0` references in repository).
+
+## [1.0.4] - 2026-12-19
+
 ### Added
 - Documented the end-to-end architecture connecting `@sinfallas/mcp-ops-11x` (Node adapter), `ops-11x` (PyPI core engine/CLI), `sinfallas/base-ops-11x` (Docker toolbox), and Launchpad `.deb` host roles in `README.{md,es.md}` and new `mcp-server/README.{md,es.md}`, shipping `README.md` inside `@sinfallas/mcp-ops-11x@1.0.4` on npmjs and refreshing `ops-11x@1.0.3` on PyPI.
+
+## [1.0.3] - 2026-12-19
+
+### Added
 - Embedded `ops-11x==1.0.2` inside `sinfallas/base-ops-11x:1.0.2` (`docker/base-ops-11x/{pyproject.toml,uv.lock,Dockerfile}`, `15/15` verified tools incl. `ops-11x version --json`, Trivy `0` HIGH/CRITICAL, published digest `sha256:0a3ca53f...`) and synced `fleet-manifest-entry.json`, `contracts/v1.0.0-freeze.json`, `docker-compose.qa.yml`, `config.toml.template`, and `scripts/run-image-lab.sh`.
 - Upgraded `mcp-server/src/engineBridge.ts` (`@sinfallas/mcp-ops-11x@1.0.3`, published on npmjs) to auto-resolve the Python `engine` across `OPS11X_PYTHON_BIN`, local monorepo checkouts, isolated `uv tool install ops-11x` / `pipx` shebangs on `PATH`, and `pip install ops-11x` (`python3`) without clobbering `PYTHONPATH`.
 - Published `ops-11x@1.0.2` (`requires-python >= 3.12`, pure stdlib, lean sdist) to PyPI (`https://pypi.org/project/ops-11x/`) and updated `README.{md,es.md}` with `uv tool install ops-11x` / `pip install ops-11x`.

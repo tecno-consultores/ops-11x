@@ -66,12 +66,13 @@ function registerInspectTopologyTool(
   server.registerTool(
     "inspect_infra_topology",
     {
-      description:
-        "RO offline inspect of client-topology, roles, SOPS & QA-11X contracts.",
-      inputSchema: {
-        workspace_path: z.string().min(1),
-        topology_path: z.string().min(1).optional(),
-      },
+      description: "RO topology, roles, SOPS & QA-11X contract inspect.",
+      inputSchema: z
+        .object({
+          workspace_path: z.string().min(1),
+          topology_path: z.string().min(1).optional(),
+        })
+        .strict(),
       annotations: RO_TOOL_ANNOTATIONS,
     },
     async ({ workspace_path, topology_path }) => {
@@ -81,7 +82,7 @@ function registerInspectTopologyTool(
         if (topology_path !== undefined) {
           args.push("--topology", resolveSafeWorkspaceFile(ws, topology_path));
         }
-        const res = runEngine("engine.inspect_topology", args);
+        const res = await runEngine("engine.inspect_topology", args);
         return formatToolText(
           res.stdout.trim() || res.stderr.trim(),
           res.exitCode !== 0,
@@ -100,14 +101,16 @@ function registerAuditHardeningTool(
   server.registerTool(
     "audit_infra_hardening",
     {
-      description: "Offline hardening audit (summary-first; SEC-06 SARIF cached).",
-      inputSchema: {
-        workspace_path: z.string().min(1),
-        external_sarif_paths: z.array(z.string().min(1)).optional(),
-        detail: z.enum(["summary", "full"]).optional(),
-        limit: z.number().int().min(1).max(50).optional(),
-        offset: z.number().int().min(0).optional(),
-      },
+      description: "Offline hardening audit (summary; SARIF cached).",
+      inputSchema: z
+        .object({
+          workspace_path: z.string().min(1),
+          external_sarif_paths: z.array(z.string().min(1)).optional(),
+          detail: z.enum(["summary", "full"]).optional(),
+          limit: z.number().int().min(1).max(50).optional(),
+          offset: z.number().int().min(0).optional(),
+        })
+        .strict(),
       annotations: RO_TOOL_ANNOTATIONS,
     },
     async ({ workspace_path, external_sarif_paths, detail, limit, offset }) => {
@@ -126,7 +129,7 @@ function registerAuditHardeningTool(
             args.push("--offset", String(offset));
           }
         }
-        const res = runEngine("engine.audit_hardening", args);
+        const res = await runEngine("engine.audit_hardening", args);
         return formatToolText(
           res.stdout.trim() || res.stderr.trim(),
           res.exitCode !== 0 && !res.stdout.trim(),
@@ -145,18 +148,19 @@ function registerEvaluateDeployGateTool(
   server.registerTool(
     "evaluate_deploy_gate",
     {
-      description:
-        "Offline deploy gate check (topology, attestation, fleet.lock, Restic, N-1).",
-      inputSchema: {
-        workspace_path: z.string().min(1),
-        topology_path: z.string().min(1),
-        target_app: z.string().min(1),
-        image_digest: z.string().min(1),
-        rollback_digest: z.string().min(1).optional(),
-        attestation_path: z.string().min(1).optional(),
-        fleet_lock_path: z.string().min(1).optional(),
-        backup_verified: z.boolean().optional(),
-      },
+      description: "Deploy gate (attestation, fleet.lock, Restic, N-1).",
+      inputSchema: z
+        .object({
+          workspace_path: z.string().min(1),
+          topology_path: z.string().min(1),
+          target_app: z.string().min(1),
+          image_digest: z.string().min(1),
+          rollback_digest: z.string().min(1).optional(),
+          attestation_path: z.string().min(1).optional(),
+          fleet_lock_path: z.string().min(1).optional(),
+          backup_verified: z.boolean().optional(),
+        })
+        .strict(),
       annotations: RO_TOOL_ANNOTATIONS,
     },
     async (input) => {
@@ -186,10 +190,10 @@ function registerEvaluateDeployGateTool(
             resolveSafeWorkspaceFile(ws, input.fleet_lock_path),
           );
         }
-        if (input.backup_verified === false) {
-          args.push("--backup-unverified");
+        if (input.backup_verified === true) {
+          args.push("--backup-verified");
         }
-        const res = runEngine("engine.deploy_gate", args);
+        const res = await runEngine("engine.deploy_gate", args);
         return formatToolText(
           res.stdout.trim() || res.stderr.trim(),
           res.exitCode !== 0 && !res.stdout.trim(),
@@ -208,14 +212,15 @@ function registerGenerateRunbookTool(
   server.registerTool(
     "generate_release_runbook",
     {
-      description:
-        "Emit deterministic release & <15s N-1 rollback runbook (0 live mutations).",
-      inputSchema: {
-        workspace_path: z.string().min(1),
-        topology_path: z.string().min(1),
-        verdict_path: z.string().min(1),
-        format: z.enum(["json", "markdown"]).optional(),
-      },
+      description: "Emit release & <15s rollback runbook (0 mutations).",
+      inputSchema: z
+        .object({
+          workspace_path: z.string().min(1),
+          topology_path: z.string().min(1),
+          verdict_path: z.string().min(1),
+          format: z.enum(["json", "markdown"]).optional(),
+        })
+        .strict(),
       annotations: RO_TOOL_ANNOTATIONS,
     },
     async ({ workspace_path, topology_path, verdict_path, format }) => {
@@ -231,7 +236,7 @@ function registerGenerateRunbookTool(
           "--format",
           format ?? "json",
         ];
-        const res = runEngine("engine.runbook_gen", args);
+        const res = await runEngine("engine.runbook_gen", args);
         return formatToolText(
           res.stdout.trim() || res.stderr.trim(),
           res.exitCode !== 0,
@@ -250,18 +255,22 @@ function registerBootstrapOpsTool(
   server.registerTool(
     "bootstrap_or_merge_ops",
     {
-      description: "Hydrate local ops-11x configs (dry_run default, confirm_local_write).",
-      inputSchema: {
-        workspace_path: z.string().min(1),
-        client: z.string().min(2),
-        provider: z.enum(["ssh_existing", "proxmox", "aws", "azure"]).optional(),
-        profile: z
-          .enum(["gitlab_registry", "zot", "zero_registry_zstd"])
-          .optional(),
-        dry_run: z.boolean().optional(),
-        confirm_local_write: z.boolean().optional(),
-        write_examples_on_conflict: z.boolean().optional(),
-      },
+      description: "Local ops-11x scaffold (dry_run, confirm_write).",
+      inputSchema: z
+        .object({
+          workspace_path: z.string().min(1),
+          client: z.string().min(2),
+          provider: z
+            .enum(["ssh_existing", "proxmox", "aws", "azure"])
+            .optional(),
+          profile: z
+            .enum(["gitlab_registry", "zot", "zero_registry_zstd"])
+            .optional(),
+          dry_run: z.boolean().optional(),
+          confirm_local_write: z.boolean().optional(),
+          write_examples_on_conflict: z.boolean().optional(),
+        })
+        .strict(),
       annotations: LOCAL_SCAFFOLD_ANNOTATIONS,
     },
     async (input) => {
@@ -294,7 +303,7 @@ function registerBootstrapOpsTool(
         if (input.write_examples_on_conflict === true) {
           args.push("--write-examples");
         }
-        const res = runEngine("engine.bootstrap_ops", args);
+        const res = await runEngine("engine.bootstrap_ops", args);
         return formatToolText(
           res.stdout.trim() || res.stderr.trim(),
           res.exitCode !== 0,
@@ -313,13 +322,14 @@ function registerAnalyzeBlastRadiusTool(
   server.registerTool(
     "analyze_plan_blast_radius",
     {
-      description:
-        "Offline blast-radius check for OpenTofu, Ansible, Compose & Squawk plans.",
-      inputSchema: {
-        workspace_path: z.string().min(1),
-        plan_path: z.string().min(1),
-        backup_override_verified: z.boolean().optional(),
-      },
+      description: "Blast-radius check for Tofu/Ansible/Compose/Squawk.",
+      inputSchema: z
+        .object({
+          workspace_path: z.string().min(1),
+          plan_path: z.string().min(1),
+          backup_override_verified: z.boolean().optional(),
+        })
+        .strict(),
       annotations: RO_TOOL_ANNOTATIONS,
     },
     async ({ workspace_path, plan_path, backup_override_verified }) => {
@@ -330,7 +340,7 @@ function registerAnalyzeBlastRadiusTool(
         if (backup_override_verified === true) {
           args.push("--backup-override-verified");
         }
-        const res = runEngine("engine.analyze_plan", args);
+        const res = await runEngine("engine.analyze_plan", args);
         const payload = res.stdout.trim() || res.stderr.trim();
         const isHardError = res.exitCode !== 0 && !res.stdout.trim();
         return formatToolText(payload, isHardError);
@@ -348,15 +358,16 @@ function registerVerifyDrRestoreTool(
   server.registerTool(
     "verify_dr_backup_restore",
     {
-      description:
-        "Offline backup & disposable PG17 DR restore check (0 docker.sock).",
-      inputSchema: {
-        workspace_path: z.string().min(1),
-        topology_path: z.string().min(1),
-        report_path: z.string().min(1).optional(),
-        max_age_hours: z.number().int().positive().optional(),
-        max_rto_seconds: z.number().positive().optional(),
-      },
+      description: "PG17 DR backup/restore verify (0 docker.sock).",
+      inputSchema: z
+        .object({
+          workspace_path: z.string().min(1),
+          topology_path: z.string().min(1),
+          report_path: z.string().min(1).optional(),
+          max_age_hours: z.number().int().positive().optional(),
+          max_rto_seconds: z.number().positive().optional(),
+        })
+        .strict(),
       annotations: RO_TOOL_ANNOTATIONS,
     },
     async (input) => {
@@ -373,7 +384,7 @@ function registerVerifyDrRestoreTool(
         if (input.max_rto_seconds !== undefined) {
           args.push("--max-rto-seconds", String(input.max_rto_seconds));
         }
-        const res = runEngine("engine.dr_restore", args);
+        const res = await runEngine("engine.dr_restore", args);
         return formatToolText(
           res.stdout.trim() || res.stderr.trim(),
           res.exitCode !== 0 && !res.stdout.trim(),
@@ -392,19 +403,20 @@ function registerAuditLiveDriftTool(
   server.registerTool(
     "audit_live_drift",
     {
-      description:
-        "Audit topology vs observed state or RO HTTPS probe (summary-first).",
-      inputSchema: {
-        workspace_path: z.string().min(1),
-        topology_path: z.string().min(1),
-        observed_state_path: z.string().min(1).optional(),
-        target_url: z.string().min(1).optional(),
-        allow_live_ro: z.boolean().optional(),
-        timeout_seconds: z.number().positive().max(5).optional(),
-        detail: z.enum(["summary", "full"]).optional(),
-        limit: z.number().int().min(1).max(50).optional(),
-        offset: z.number().int().min(0).optional(),
-      },
+      description: "Topology vs observed state or RO HTTPS drift.",
+      inputSchema: z
+        .object({
+          workspace_path: z.string().min(1),
+          topology_path: z.string().min(1),
+          observed_state_path: z.string().min(1).optional(),
+          target_url: z.string().min(1).optional(),
+          allow_live_ro: z.boolean().optional(),
+          timeout_seconds: z.number().positive().max(5).optional(),
+          detail: z.enum(["summary", "full"]).optional(),
+          limit: z.number().int().min(1).max(50).optional(),
+          offset: z.number().int().min(0).optional(),
+        })
+        .strict(),
       annotations: RO_TOOL_ANNOTATIONS,
     },
     async (input) => {
@@ -436,7 +448,7 @@ function registerAuditLiveDriftTool(
             args.push("--offset", String(input.offset));
           }
         }
-        const res = runEngine("engine.audit_drift", args);
+        const res = await runEngine("engine.audit_drift", args);
         return formatToolText(
           res.stdout.trim() || res.stderr.trim(),
           res.exitCode !== 0,
@@ -453,7 +465,7 @@ export function createOpsMcpServer(
 ): McpServer {
   const server = new McpServer({
     name: "@sinfallas/mcp-ops-11x",
-    version: "1.0.4",
+    version: "1.1.0",
   });
   registerInspectTopologyTool(server, runEngine);
   registerAuditHardeningTool(server, runEngine);

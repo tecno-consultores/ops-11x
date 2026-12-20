@@ -279,10 +279,6 @@ def _validate_backup(data: dict[str, Any]) -> None:
     _validate_backup_options(backup)
 
 
-def _is_positive_int(val: Any, min_val: int) -> bool:
-    return type(val) is int and val >= min_val
-
-
 def _check_spec_bounds(spec: dict[str, Any], idx: int) -> None:
     bounds = {
         "cpu": (1, 1024),

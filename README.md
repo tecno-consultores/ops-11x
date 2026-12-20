@@ -40,8 +40,8 @@ ops-11x/
 ├── packaging/deb-payloads/                 # Clean verified scripts, perms & MANIFEST.json for manual Launchpad.net .deb builds
 ├── docker/base-ops-11x/                    # Hardened non-root Dockerfile for sinfallas/base-ops-11x (2026 static toolset)
 ├── blueprints/                             # Ansible/Semaphore (+Zot, Greenmask, CrowdSec, Beszel, AI), observability-lite (<1GB), k8s-helm (restricted), ai-gateway (Ollama+Bifrost), GitLab CD, OpenTofu
-├── contracts/v1.0.0-freeze.json            # Frozen v1.0.0 SHA-256 ledger (4 schemas, fleet-sync entry & 8/8 MCP catalog)
-├── engine/                                 # Pure Python 3.15 stdlib engine (dependencies = [], CC <= 5, mypy --strict, OPS-GL/PII/OBS/K8S/AI-*, Squawk, DR, Drift)
+├── contracts/v1.1.0-freeze.json            # Frozen v1.1.0 SHA-256 ledger (v1.0.0 baseline untouched + engine & MCP pins)
+├── engine/                                 # Pure Python >= 3.12 stdlib engine (Docker 3.15; dependencies = [], CC <= 5, mypy --strict)
 ├── mcp-server/                             # TypeScript @sinfallas/mcp-ops-11x (frozen 8/8 RO/plan/gate tools ceiling)
 ├── skills/ops-11x-architect/SKILL.md       # Progressive AI agent skill for ops-11x (8/8 tools)
 └── tests/lab/                              # Offline trimodal lab + Proxmox/Zot/DR/Drift + Greenmask/Obs-Lite + K8s/AI-Gateway + qa-11x-hub dogfooding
@@ -78,15 +78,15 @@ You only install the pieces your workflow needs — they are complementary layer
 | :--- | :--- | :--- |
 | **`ops-11x`** ([PyPI](https://pypi.org/project/ops-11x/)) | Core rule engine & CLI (`0` external deps) | Used directly by humans/CI **and** invoked underneath by the Node MCP server. |
 | **`@sinfallas/mcp-ops-11x`** ([npmjs](https://www.npmjs.com/package/@sinfallas/mcp-ops-11x)) | Thin Node/TS MCP facade (`8/8` tools) | Validates paths/args (`OPS11X_WORKSPACE_ROOTS`) and delegates to `ops-11x` (`OPS11X_PYTHON_BIN` → repo → `uv tool`/`pipx` shebang → `python3`). See [`mcp-server/README.md`](mcp-server/README.md). |
-| **`sinfallas/base-ops-11x:1.0.2`** ([Docker Hub](https://hub.docker.com/r/sinfallas/base-ops-11x)) | Offline Rule Zero toolbox (`UID 10001`) | Bundles all 14 heavy IaC/security binaries **plus** `ops-11x` CLI preinstalled for zero-host-install CI/audits. |
+| **`sinfallas/base-ops-11x:1.0.2`** ([Docker Hub](https://hub.docker.com/r/sinfallas/base-ops-11x)) | Offline Rule Zero toolbox (`UID 10001`, Python `3.15`) | Bundles 14 IaC/security binaries **plus** `ops-11x` CLI (`15` binaries / `17` probes; `1.1.0` rebuild follows PyPI publish). |
 | **`ops-11x-{target,runner}-host`** ([Launchpad PPA](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff)) | Signed host-role `.deb` packages | Installed only on remote Ubuntu/Debian target and GitLab runner servers (`Conflicts: gitlab-runner`). |
 
 ---
 
 ## 🚀 Official Distribution Channels
 
-- **Launchpad PPA (`Ubuntu 24.04 LTS` / `26.04 LTS`):** [`ppa:sinfallas/stuff`](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff) (`sudo add-apt-repository ppa:sinfallas/stuff && sudo apt update && sudo apt install ops-11x-target-host` or `ops-11x-runner-host`).
-- **Docker Hub (15 Verified Tools incl. `ops-11x` CLI):** [`sinfallas/base-ops-11x:1.0.2`](https://hub.docker.com/r/sinfallas/base-ops-11x) (non-root UID `10001`, `--network none`, `0` OS/Python CVEs).
+- **Launchpad PPA (`Ubuntu 24.04` / `26.04 LTS` & `Debian 12` payloads):** [`ppa:sinfallas/stuff`](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff) (`sudo add-apt-repository ppa:sinfallas/stuff && sudo apt update && sudo apt install ops-11x-target-host` or `ops-11x-runner-host`).
+- **Docker Hub (15 Verified Binaries / 17 Probes incl. `ops-11x` CLI):** [`sinfallas/base-ops-11x:1.0.2`](https://hub.docker.com/r/sinfallas/base-ops-11x) (`linux/amd64` published; `arm64` pending QEMU/native builder; non-root UID `10001`, `--network none`, `0` Python CVEs; OS/Go binary CVEs now surfaced honestly by `trivy image --input`).
 - **Unified Python CLI (`ops-11x`):** Pure Python `>= 3.12` stdlib (`dependencies = []`) published on [PyPI](https://pypi.org/project/ops-11x/) (`uv tool install ops-11x` or `pip install ops-11x`).
 - **MCP Server (`@sinfallas/mcp-ops-11x`):** Frozen `8/8` tool ceiling (`7` RO/plan/gate + `1` opt-in local scaffold) published on [npmjs](https://www.npmjs.com/package/@sinfallas/mcp-ops-11x) (`npx -y @sinfallas/mcp-ops-11x --stdio`).
 
@@ -94,8 +94,8 @@ You only install the pieces your workflow needs — they are complementary layer
 
 ## 🗺️ Project Status & Documentation
 
-- **Current Release:** `v1.0.2` (Wave 5.5 Hardening, Cryptographic QA-11X Deploy Gate, Pure Thin-Repo Governance, Real OCI Digests, Anti-SSRF Guard, Official Brand Assets & Live Launchpad PPA `ppa:sinfallas/stuff` for Ubuntu 24.04/26.04 LTS)
-- **Frozen Contracts Ledger:** [CONTRACTS.md](CONTRACTS.md) ([ES](CONTRACTS.es.md)) · [contracts/v1.0.0-freeze.json](contracts/v1.0.0-freeze.json)
+- **Current Release:** `v1.1.0` (Adversarial Audit Hardening, Fail-Closed Deploy Gate, Hybrid Cosign Verification, Async Hardened MCP Bridge, Tiered Mutation Gate, Python `>=3.12` Matrix & `v1.1.0` Freeze)
+- **Frozen Contracts Ledger:** [CONTRACTS.md](CONTRACTS.md) ([ES](CONTRACTS.es.md)) · [contracts/v1.0.0-freeze.json](contracts/v1.0.0-freeze.json) · [contracts/v1.1.0-freeze.json](contracts/v1.1.0-freeze.json)
 - **Integration Guide:** [docs/guides/integration-guide.md](docs/guides/integration-guide.md) ([ES](docs/guides/integration-guide.es.md))
 - **AI Agent Skill:** [skills/ops-11x-architect/SKILL.md](skills/ops-11x-architect/SKILL.md)
 - **CI Workflow:** [.github/workflows/qa-11x-pr.yml](.github/workflows/qa-11x-pr.yml)
@@ -103,7 +103,7 @@ You only install the pieces your workflow needs — they are complementary layer
 - **AI-Agent Quick Index:** [llms.txt](llms.txt) (`<= 4 KB`) · [AGENTS.md](AGENTS.md) · [skills/ops-11x-architect/SKILL.md](skills/ops-11x-architect/SKILL.md)
 - **Tool Image & Offline Image Lab:** [docker/base-ops-11x/README.md](docker/base-ops-11x/README.md) ([ES](docker/base-ops-11x/README.es.md)) · `make qa-lab-image`
 - **Architecture Blueprint:** [docs/architecture/ops-11x-blueprint.md](docs/architecture/ops-11x-blueprint.md) ([ES](docs/architecture/ops-11x-blueprint.es.md))
-- **Feature Specs (`v0.1.0`–`v1.0.0`):** [v010](docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md) · [v020](docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md) · [v030](docs/specs/features/v030-greenmask-and-observability-lite.spec.md) · [v040/v1.0.0](docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md)
+- **Feature Specs (`v0.1.0`–`v1.1.0`):** [v010](docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md) · [v020](docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md) · [v030](docs/specs/features/v030-greenmask-and-observability-lite.spec.md) · [v040/v1.0.0](docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md) · [v110](docs/specs/features/v110-audit-hardening-and-release-freeze.spec.md)
 - **Living Roadmap:** [ROADMAP.md](ROADMAP.md) ([ES](ROADMAP.es.md))
 - **Changelog:** [CHANGELOG.md](CHANGELOG.md) ([ES](CHANGELOG.es.md))
 - **Testing & Rule Zero:** [TESTING.md](TESTING.md) ([ES](TESTING.es.md))

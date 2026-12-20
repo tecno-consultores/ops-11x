@@ -271,6 +271,28 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       const noGo = JSON.parse(getTextPayload(noGoRes));
       assert.equal(noGo.verdict, "NO_GO");
 
+      const omittedBackupRes = await client.callTool({
+        name: "evaluate_deploy_gate",
+        arguments: {
+          workspace_path: ws,
+          topology_path: "client-topology.json",
+          target_app: "qa-11x-hub",
+          image_digest: DIGEST_NEW,
+          rollback_digest: DIGEST_OLD,
+          attestation_path: ".agents/artifacts/pr_verdict_attestation.json",
+          fleet_lock_path: "fleet.lock.json",
+        },
+      });
+      const omittedBackup = JSON.parse(getTextPayload(omittedBackupRes));
+      assert.equal(omittedBackup.verdict, "NO_GO");
+
+      // Verify strict Zod schema rejects unexpected properties (REQ-081)
+      const strictErrRes = await client.callTool({
+        name: "inspect_infra_topology",
+        arguments: { workspace_path: ws, unexpected_flag: true },
+      });
+      assert.equal(strictErrRes.isError, true);
+
       // Tool #5: bootstrap_or_merge_ops (dry_run default, confirm_local_write fail-closed, 0 overwrites)
       const bootDry = await client.callTool({
         name: "bootstrap_or_merge_ops",
@@ -576,6 +598,14 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
         assert.equal(
           resolveSafeWorkspaceFile(ws, "nested/new-file.json"),
           path.join(fs.realpathSync(ws), "nested", "new-file.json"),
+        );
+        const loopA = path.join(ws, "loop-a");
+        const loopB = path.join(ws, "loop-b");
+        fs.symlinkSync(loopB, loopA);
+        fs.symlinkSync(loopA, loopB);
+        assert.throws(
+          () => resolveSafeWorkspaceFile(ws, "loop-a"),
+          PathSecurityError,
         );
 
         for (const toolCall of [
@@ -970,7 +1000,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
         JSON.stringify({
           gateway: "bifrost",
           budget_usd_monthly: 0,
-          providers: { cloud: { api_key: "fake-leaked-provider-secret-999" } },
+          providers: { cloud: { api_key: "fake-leaked-provider-secret-999" } }, // qa-secret-fixture-ok
         }),
       );
 
@@ -1054,6 +1084,12 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       assert.equal(failJson.findings.length, 15);
       assert.equal(fs.existsSync(path.join(ws, failJson.report_path)), true);
 
+      const auditFail = await client.callTool({
+        name: "inspect_infra_topology",
+        arguments: { workspace_path: ws, topology_path: "missing.json" },
+      });
+      assert.equal(auditFail.isError, true);
+
       const pageRes = await client.callTool({
         name: "audit_infra_hardening",
         arguments: { workspace_path: ws, limit: 5, offset: 5 },
@@ -1069,14 +1105,39 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
     }
   });
 
-  it("resolves standalone Python engine via OPS11X_PYTHON_BIN, ops-11x CLI shebang (uv/pipx), monorepo, or python3 fallback", () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-bridge-"));
+  it("REQ-081: resolves Python engine asynchronously with minimal env allowlist, X_OK, safe shebangs, and real index.js CLI check", async () => {
+    const tmp = fs.mkdtempSync(
+      path.join(path.resolve(__dirname, "..", ".."), ".bridge-tmp-"),
+    );
     try {
       const binDir = path.join(tmp, "bin");
       fs.mkdirSync(binDir, { recursive: true });
       const fakePython = path.join(binDir, "python3.14");
       fs.writeFileSync(fakePython, "#!/bin/sh\nexit 0\n");
       fs.chmodSync(fakePython, 0o755);
+
+      const nonExec = path.join(binDir, "ops-noexec");
+      fs.writeFileSync(nonExec, "#!/bin/sh\n");
+      fs.chmodSync(nonExec, 0o644);
+
+      const spacedDir = path.join(tmp, "venv with spaces");
+      fs.mkdirSync(spacedDir, { recursive: true });
+      const spacedPython = path.join(spacedDir, "python3.12");
+      fs.writeFileSync(spacedPython, "#!/bin/sh\nexit 0\n");
+      fs.chmodSync(spacedPython, 0o755);
+      const spacedCli = path.join(binDir, "ops-spaced");
+      fs.writeFileSync(spacedCli, `#!${spacedPython} -sE\n`);
+      fs.chmodSync(spacedCli, 0o755);
+      const quotedCli = path.join(binDir, "ops-quoted");
+      fs.writeFileSync(quotedCli, `#!"${spacedPython}"\n`);
+      fs.chmodSync(quotedCli, 0o755);
+
+      const nonPyExe = path.join(binDir, "sh-stub");
+      fs.writeFileSync(nonPyExe, "#!/bin/sh\n");
+      fs.chmodSync(nonPyExe, 0o755);
+      const nonPyCli = path.join(binDir, "ops-sh");
+      fs.writeFileSync(nonPyCli, `#!${nonPyExe}\n`);
+      fs.chmodSync(nonPyCli, 0o755);
 
       const cliScript = path.join(binDir, "ops-11x");
       fs.writeFileSync(cliScript, `#!${fakePython}\nimport sys\n`);
@@ -1086,38 +1147,246 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       fs.writeFileSync(envShebangScript, "#!/usr/bin/env python3\n");
       const noShebangScript = path.join(binDir, "ops-plain");
       fs.writeFileSync(noShebangScript, "echo hi\n");
+      const emptyShebang = path.join(binDir, "ops-empty-sb");
+      fs.writeFileSync(emptyShebang, "#!   \n");
+      const badQuoteShebang = path.join(binDir, "ops-bad-quote");
+      fs.writeFileSync(badQuoteShebang, '#!"/unclosed/path\n');
 
       assert.equal(findExecutableInPath("ops-11x", ""), null);
-      assert.equal(findExecutableInPath("ops-11x", `${path.delimiter}${binDir}`), cliScript);
+      assert.equal(findExecutableInPath("ops-noexec", binDir), null);
+      assert.equal(findExecutableInPath("ops-11x", "relative/bin"), null);
+      assert.equal(
+        findExecutableInPath("ops-11x", `${path.delimiter}${binDir}`),
+        cliScript,
+      );
       assert.equal(parsePythonShebang(cliScript), fakePython);
+      assert.equal(parsePythonShebang(spacedCli), spacedPython);
+      assert.equal(parsePythonShebang(quotedCli), spacedPython);
+      assert.equal(parsePythonShebang(nonPyCli), null);
       assert.equal(parsePythonShebang(envShebangScript), null);
       assert.equal(parsePythonShebang(noShebangScript), null);
+      assert.equal(parsePythonShebang(emptyShebang), null);
+      assert.equal(parsePythonShebang(badQuoteShebang), null);
       assert.equal(parsePythonShebang(path.join(tmp, "missing")), null);
 
       const override = resolvePythonRuntime(tmp, {
         OPS11X_PYTHON_BIN: ` ${fakePython} `,
       });
-      assert.deepEqual(override, { pythonBin: fakePython, useRepoPythonPath: false });
+      assert.deepEqual(override, {
+        pythonBin: fakePython,
+        useRepoPythonPath: false,
+      });
 
       const fromShebang = resolvePythonRuntime(tmp, { PATH: binDir });
-      assert.deepEqual(fromShebang, { pythonBin: fakePython, useRepoPythonPath: false });
+      assert.deepEqual(fromShebang, {
+        pythonBin: fakePython,
+        useRepoPythonPath: false,
+      });
 
-      const fallback = resolvePythonRuntime(tmp, { PATH: path.join(tmp, "empty") });
-      assert.deepEqual(fallback, { pythonBin: "python3", useRepoPythonPath: false });
+      const fallback = resolvePythonRuntime(tmp, {
+        PATH: path.join(tmp, "empty"),
+      });
+      assert.deepEqual(fallback, {
+        pythonBin: "python3",
+        useRepoPythonPath: false,
+      });
 
       const fakeRepo = path.join(tmp, "repo");
       fs.mkdirSync(path.join(fakeRepo, "engine"), { recursive: true });
       fs.writeFileSync(path.join(fakeRepo, "engine", "__init__.py"), "");
-      const fromRepo = resolvePythonRuntime(fakeRepo, { PATH: "" });
-      assert.deepEqual(fromRepo, { pythonBin: "python3", useRepoPythonPath: true });
+      const fromRepo = resolvePythonRuntime(fakeRepo, { PATH: binDir });
+      assert.deepEqual(fromRepo, {
+        pythonBin: fakePython,
+        useRepoPythonPath: true,
+      });
+      const fromRepoEmpty = resolvePythonRuntime(fakeRepo, { PATH: "" });
+      assert.deepEqual(fromRepoEmpty, {
+        pythonBin: "python3",
+        useRepoPythonPath: true,
+      });
 
-      const missingExec = createPythonEngineExecutor(tmp, { PATH: process.env.PATH ?? "" });
-      const missingRes = missingExec("engine.inspect_topology", ["--help"]);
-      if (missingRes.exitCode !== 0) {
-        assert.match(missingRes.stderr, /uv tool install ops-11x/);
+      // Deterministic missing-engine test using empty PATH + OPS11X_PYTHON_BIN pointing to stub failing with No module named engine
+      const failStub = path.join(binDir, "python3-missing");
+      fs.writeFileSync(
+        failStub,
+        "#!/bin/sh\necho \"No module named 'engine' secret_token=abc123456\" >&2\nexit 1\n",
+      );
+      fs.chmodSync(failStub, 0o755);
+      const missingExec = createPythonEngineExecutor(tmp, {
+        PATH: binDir,
+        OPS11X_PYTHON_BIN: failStub,
+        SECRET_HOST_TOKEN: "must-not-leak",
+        PYTHONPATH: "/evil",
+      });
+      const missingRes = await missingExec("engine.inspect_topology", ["--help"]);
+      assert.equal(missingRes.exitCode, 1);
+      assert.match(missingRes.stderr, /uv tool install ops-11x/);
+      assert.ok(missingRes.stderr.includes("[REDACTED_SEC06]"));
+      assert.equal(missingRes.stderr.includes("abc123456"), false);
+
+      // Verify childEnv strips SECRET_HOST_TOKEN and PYTHONPATH when useRepoPythonPath=false
+      const envProbe = path.join(binDir, "python3-env");
+      fs.writeFileSync(
+        envProbe,
+        '#!/bin/sh\nprintf "SEC=%s|PY=%s" "${SECRET_HOST_TOKEN:-unset}" "${PYTHONPATH:-unset}"\n',
+      );
+      fs.chmodSync(envProbe, 0o755);
+      const envExec = createPythonEngineExecutor(tmp, {
+        PATH: binDir,
+        OPS11X_PYTHON_BIN: envProbe,
+        SECRET_HOST_TOKEN: "must-not-leak",
+        PYTHONPATH: "/evil",
+      });
+      const envRes = await envExec("engine.inspect_topology", []);
+      assert.equal(envRes.exitCode, 0);
+      assert.equal(envRes.stdout, "SEC=unset|PY=unset");
+
+      // Non-numeric exec error code defaults to 1 and truncates > 2048 chars stderr
+      const badBinExec = createPythonEngineExecutor(tmp, {
+        PATH: binDir,
+        OPS11X_PYTHON_BIN: path.join(binDir, "does-not-exist-py"),
+      });
+      const badBinRes = await badBinExec("engine.inspect_topology", []);
+      assert.equal(badBinRes.exitCode, 1);
+
+      const longErrStub = path.join(binDir, "python3-longerr");
+      fs.writeFileSync(
+        longErrStub,
+        `#!/bin/sh\necho "${"X".repeat(2200)}" >&2\nexit 2\n`,
+      );
+      fs.chmodSync(longErrStub, 0o755);
+      const longErrExec = createPythonEngineExecutor(tmp, {
+        PATH: binDir,
+        OPS11X_PYTHON_BIN: longErrStub,
+      });
+      const longErrRes = await longErrExec("engine.inspect_topology", []);
+      assert.equal(longErrRes.exitCode, 2);
+      assert.ok(longErrRes.stderr.endsWith("…"));
+
+      // Disallowed module rejected synchronously
+      assert.throws(
+        () => envExec("os.system", []),
+        /OPS-DEPLOY-GATE-01: disallowed engine module/,
+      );
+
+      // Real child_process test of dist/src/index.js (QA-CLI-TTY-01 & stderr JSON)
+      const { execFileSync } = await import("node:child_process");
+      const entryJs = path.resolve(__dirname, "..", "src", "index.js");
+      const helpOut = execFileSync(process.execPath, [entryJs, "--help"], {
+        encoding: "utf-8",
+      });
+      assert.match(helpOut, /v1\.1\.0/);
+      let badExit = 0;
+      let badStderr = "";
+      let badStdout = "";
+      try {
+        execFileSync(process.execPath, [entryJs, "--bogus-flag"], {
+          encoding: "utf-8",
+        });
+      } catch (err: unknown) {
+        const e = err as { status?: number; stderr?: string; stdout?: string };
+        badExit = e.status ?? -1;
+        badStderr = String(e.stderr ?? "");
+        badStdout = String(e.stdout ?? "");
       }
+      assert.equal(badExit, 2);
+      assert.equal(badStdout, "");
+      assert.match(badStderr, /OPS-CLI-001/);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("REQ-081: handles non-JSON engine payloads, stderr fallback, and thrown errors across all 8 tools", async () => {
+    const ws = makeTempWorkspace();
+    const throwingServer = createOpsMcpServer(() => {
+      throw new Error("boom-engine");
+    });
+    const throwingClient = new Client({ name: "throw-client", version: "1.0.0" });
+    const [ct1, st1] = InMemoryTransport.createLinkedPair();
+    await Promise.all([throwingServer.connect(st1), throwingClient.connect(ct1)]);
+
+    const plainServer = createOpsMcpServer(() => ({
+      exitCode: 0,
+      stdout: "plain non-json text",
+      stderr: "",
+    }));
+    const plainClient = new Client({ name: "plain-client", version: "1.0.0" });
+    const [ct2, st2] = InMemoryTransport.createLinkedPair();
+    await Promise.all([plainServer.connect(st2), plainClient.connect(ct2)]);
+
+    const emptyErrServer = createOpsMcpServer(() => ({
+      exitCode: 1,
+      stdout: "",
+      stderr: "stderr-only-failure",
+    }));
+    const emptyErrClient = new Client({ name: "err-client", version: "1.0.0" });
+    const [ct3, st3] = InMemoryTransport.createLinkedPair();
+    await Promise.all([emptyErrServer.connect(st3), emptyErrClient.connect(ct3)]);
+
+    try {
+      await withWorkspaceRoots(ws, async () => {
+        const plainRes = await plainClient.callTool({
+          name: "inspect_infra_topology",
+          arguments: { workspace_path: ws },
+        });
+        assert.equal(getTextPayload(plainRes), "plain non-json text");
+
+        const nonErrCalls = [
+          { name: "inspect_infra_topology", arguments: { workspace_path: ws } },
+          { name: "audit_infra_hardening", arguments: { workspace_path: ws } },
+          {
+            name: "evaluate_deploy_gate",
+            arguments: {
+              workspace_path: ws,
+              topology_path: "client-topology.json",
+              target_app: "hub",
+              image_digest: DIGEST_NEW,
+            },
+          },
+          {
+            name: "generate_release_runbook",
+            arguments: {
+              workspace_path: ws,
+              topology_path: "client-topology.json",
+              verdict_path: "v.json",
+            },
+          },
+          {
+            name: "bootstrap_or_merge_ops",
+            arguments: { workspace_path: ws, client: "acme-err" },
+          },
+          {
+            name: "analyze_plan_blast_radius",
+            arguments: { workspace_path: ws, plan_path: "p.json" },
+          },
+          {
+            name: "verify_dr_backup_restore",
+            arguments: { workspace_path: ws, topology_path: "client-topology.json" },
+          },
+          {
+            name: "audit_live_drift",
+            arguments: { workspace_path: ws, topology_path: "client-topology.json" },
+          },
+        ];
+        for (const call of nonErrCalls) {
+          const throwRes = await throwingClient.callTool(call);
+          assert.equal(throwRes.isError, true);
+          assert.ok(getTextPayload(throwRes).includes("boom-engine"));
+
+          const errRes = await emptyErrClient.callTool(call);
+          assert.equal(errRes.isError, true);
+          assert.equal(getTextPayload(errRes), "stderr-only-failure");
+        }
+      });
+    } finally {
+      await throwingClient.close();
+      await throwingServer.close();
+      await plainClient.close();
+      await plainServer.close();
+      await emptyErrClient.close();
+      await emptyErrServer.close();
+      fs.rmSync(ws, { recursive: true, force: true });
     }
   });
 });

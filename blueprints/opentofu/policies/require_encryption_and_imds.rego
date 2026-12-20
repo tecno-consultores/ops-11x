@@ -21,28 +21,34 @@ aws_has_imdsv2(after) if {
 deny contains msg if {
   some rc in input.resource_changes
   rc.type == "aws_instance"
-  some block in rc.change.after.root_block_device
-  block.encrypted != true
+  not aws_root_volume_encrypted(rc.change.after)
   msg := sprintf("OPS-HARDEN-ENC: AWS instance %s root_block_device must set encrypted = true", [rc.address])
+}
+
+aws_root_volume_encrypted(after) if {
+  count(after.root_block_device) > 0
+  every block in after.root_block_device {
+    object.get(block, "encrypted", false) == true
+  }
 }
 
 deny contains msg if {
   some rc in input.resource_changes
   rc.type == "aws_ebs_volume"
-  rc.change.after.encrypted != true
+  object.get(rc.change.after, "encrypted", false) != true
   msg := sprintf("OPS-HARDEN-ENC: AWS EBS volume %s must set encrypted = true", [rc.address])
 }
 
 deny contains msg if {
   some rc in input.resource_changes
   rc.type == "azurerm_linux_virtual_machine"
-  rc.change.after.disable_password_authentication != true
+  object.get(rc.change.after, "disable_password_authentication", false) != true
   msg := sprintf("OPS-HARDEN-SSH: Azure VM %s must set disable_password_authentication = true", [rc.address])
 }
 
 deny contains msg if {
   some rc in input.resource_changes
   rc.type == "azurerm_managed_disk"
-  rc.change.after.public_network_access_enabled != false
+  object.get(rc.change.after, "public_network_access_enabled", true) != false
   msg := sprintf("OPS-HARDEN-DISK: Azure managed disk %s must disable public network access", [rc.address])
 }

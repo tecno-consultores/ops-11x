@@ -67,22 +67,26 @@ if [ -f "${REPO_ROOT}/.trivy.yaml" ]; then
   TRIVY_CONFIG_ARGS=(--config /workspace/.trivy.yaml)
 fi
 
+OUTPUT_DIR_ABS="$(cd "$(dirname "${REPO_ROOT_REAL}/${OUTPUT_FILE}")" && pwd -P)"
+OUTPUT_BASENAME="$(basename "${OUTPUT_FILE}")"
 docker run --rm --restart=no \
+  --cap-drop=ALL \
   --security-opt=no-new-privileges:true \
   -u "$(id -u):$(id -g)" \
   -e HOME=/tmp \
   -e TRIVY_CACHE_DIR=/tmp/trivy-cache \
   -v "${TRIVY_CACHE_HOST_DIR}:/tmp/trivy-cache" \
-  -v "${REPO_ROOT}:/workspace" \
+  -v "${REPO_ROOT}:/workspace:ro" \
+  -v "${OUTPUT_DIR_ABS}:/out:rw" \
   -w /workspace \
   "${TRIVY_IMAGE}" fs \
   --quiet \
   "${TRIVY_CONFIG_ARGS[@]}" \
   --format cyclonedx \
-  --output "/workspace/${OUTPUT_FILE}" \
+  --output "/out/${OUTPUT_BASENAME}" \
   /workspace
 
-ABS_OUTPUT="${REPO_ROOT}/${OUTPUT_FILE}"
+ABS_OUTPUT="${OUTPUT_DIR_ABS}/${OUTPUT_BASENAME}"
 PY_IMAGE_NAME="${QA_PYTHON_IMAGE:-sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7}"
 if [ -f "${ABS_OUTPUT}" ]; then
   DOCKER_ENV_ARGS=()
@@ -91,20 +95,21 @@ if [ -f "${ABS_OUTPUT}" ]; then
     DOCKER_ENV_ARGS+=(-e QA11X_ATTESTATION_KEY)
   fi
   docker run --rm --network none --restart=no \
+    --cap-drop=ALL \
     --security-opt=no-new-privileges:true \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \
     -e PYTHONDONTWRITEBYTECODE=1 \
-    -e SBOM_OUTPUT_FILE="${OUTPUT_FILE}" \
+    -e SBOM_OUTPUT_FILE="${OUTPUT_BASENAME}" \
     ${DOCKER_ENV_ARGS[@]+"${DOCKER_ENV_ARGS[@]}"} \
-    -v "${REPO_ROOT}:/workspace" \
-    -w /workspace \
+    -v "${OUTPUT_DIR_ABS}:/out:rw" \
+    -w /out \
     "${PY_IMAGE_NAME}" \
     python3 -c '
 import hashlib, hmac, os
 from pathlib import Path
 
-target = Path("/workspace") / os.environ["SBOM_OUTPUT_FILE"]
+target = Path("/out") / os.environ["SBOM_OUTPUT_FILE"]
 data = target.read_bytes()
 digest = hashlib.sha256(data).hexdigest()
 sha_path = target.with_name(f"{target.name}.sha256")

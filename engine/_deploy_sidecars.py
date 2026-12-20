@@ -11,6 +11,8 @@ import hmac
 import json
 import os
 import re
+import shutil
+import subprocess  # nosec B404
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +22,9 @@ _SIGNATURE_FIELDS = frozenset({"attestation_sha256", "hmac_sha256"})
 _HMAC_PREFIX = "hmac-sha256:"
 _ATTESTATION_HMAC_ENVS = ("QA11X_ATTESTATION_HMAC_KEY", "QA11X_ATTESTATION_KEY")
 _FLEET_HMAC_ENV = "FLEET_SIGNING_KEY"
+_REQUIRE_HMAC_ENV = "OPS11X_REQUIRE_HMAC"
 _SIGSTORE_BUNDLE_PREFIX = "application/vnd.dev.sigstore.bundle"
+_COSIGN_VERIFY_TIMEOUT_S = 30
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -70,6 +74,11 @@ def _first_non_empty(values: tuple[str | None, ...]) -> str | None:
         if raw is not None and raw.strip():
             return raw.strip()
     return None
+
+
+def is_hmac_required() -> bool:
+    """Return True when operator enforces mandatory HMAC verification via env."""
+    return os.environ.get(_REQUIRE_HMAC_ENV, "").strip() in ("1", "true", "yes")
 
 
 def resolve_attestation_hmac_key(explicit_key: str | None = None) -> str | None:
@@ -359,8 +368,66 @@ def _validate_cosign_doc(doc: Any, raw_bytes: bytes, bundle_name: str) -> str | 
     return _validate_cosign_signature(doc, raw_bytes, bundle_name)
 
 
+def _cosign_verifier_args(artifact_path: Path, bundle_path: Path) -> list[str] | None:
+    pub_key = os.environ.get("OPS11X_COSIGN_PUBLIC_KEY", "").strip()
+    ident = os.environ.get("OPS11X_COSIGN_CERT_IDENTITY", "").strip()
+    issuer = os.environ.get("OPS11X_COSIGN_CERT_OIDC_ISSUER", "").strip()
+    if pub_key:
+        return [
+            "verify-blob",
+            "--key",
+            pub_key,
+            "--bundle",
+            str(bundle_path),
+            str(artifact_path),
+        ]
+    if ident and issuer:
+        return [
+            "verify-blob",
+            "--certificate-identity",
+            ident,
+            "--certificate-oidc-issuer",
+            issuer,
+            "--bundle",
+            str(bundle_path),
+            str(artifact_path),
+        ]
+    return None
+
+
+def _exec_cosign(
+    cosign_bin: str, verify_args: list[str], bundle_name: str
+) -> str | None:
+    try:
+        proc = subprocess.run(  # noqa: S603  # nosec B603
+            [cosign_bin, *verify_args],
+            capture_output=True,
+            text=True,
+            timeout=_COSIGN_VERIFY_TIMEOUT_S,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return f"Cosign cryptographic signature verification failed: {bundle_name}"
+        return None
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"Cosign verify-blob execution failed: {exc}"
+
+
+def _run_cosign_verify_blob(artifact_path: Path, bundle_path: Path) -> str | None:
+    verify_args = _cosign_verifier_args(artifact_path, bundle_path)
+    if verify_args is None:
+        return None
+    env_bin = os.environ.get("OPS11X_COSIGN_BIN", "").strip()
+    cosign_bin = env_bin if env_bin else shutil.which("cosign")
+    if not cosign_bin:
+        return (
+            "Cosign cryptographic verification requested but 'cosign' binary not found"
+        )
+    return _exec_cosign(cosign_bin, verify_args, bundle_path.name)
+
+
 def verify_optional_cosign_bundle(artifact_path: Path, raw_bytes: bytes) -> str | None:
-    """Validate detached .cosign.bundle JSON structure and SHA-256 binding when present."""
+    """Validate .cosign.bundle structure + SHA-256, and run cosign verify-blob when configured."""
     bundle_path = _sidecar_path(artifact_path, ".cosign.bundle")
     text, read_err = _read_sidecar_text(bundle_path)
     if read_err is not None or text is None:
@@ -368,4 +435,7 @@ def verify_optional_cosign_bundle(artifact_path: Path, raw_bytes: bytes) -> str 
     doc, parse_err = _parse_bundle_doc(text, bundle_path.name)
     if parse_err is not None:
         return parse_err
-    return _validate_cosign_doc(doc, raw_bytes, bundle_path.name)
+    struct_err = _validate_cosign_doc(doc, raw_bytes, bundle_path.name)
+    if struct_err is not None:
+        return struct_err
+    return _run_cosign_verify_blob(artifact_path, bundle_path)

@@ -10,52 +10,109 @@ datastore_ports := {5432, 6379, 3306}
 public_cidrs := {"0.0.0.0/0", "::/0"}
 azure_public_prefixes := {"*", "0.0.0.0/0", "::/0", "Internet"}
 
-deny contains msg if {
-  some rc in input.resource_changes
-  rc.type == "aws_security_group"
-  some rule in rc.change.after.ingress
-  some cidr in rule.cidr_blocks
-  cidr in public_cidrs
+aws_rule_exposes_datastore(rule) if {
+  tostring(rule.protocol) == "-1"
+}
+
+aws_rule_exposes_datastore(rule) if {
   some port in datastore_ports
   rule.from_port <= port
   rule.to_port >= port
-  msg := sprintf("OPS-ZERO-EXPOSURE-01: AWS SG %s exposes datastore port %d publicly (%s)", [rc.address, port, cidr])
 }
+
+aws_rule_has_public_cidr(rule) if {
+  some cidr in object.get(rule, "cidr_blocks", [])
+  cidr in public_cidrs
+}
+
+aws_rule_has_public_cidr(rule) if {
+  some cidr in object.get(rule, "ipv6_cidr_blocks", [])
+  cidr in public_cidrs
+}
+
+aws_rule_has_public_cidr(rule) if {
+  object.get(rule, "cidr_ipv4", "") in public_cidrs
+}
+
+aws_rule_has_public_cidr(rule) if {
+  object.get(rule, "cidr_ipv6", "") in public_cidrs
+}
+
+tostring(val) := sprintf("%v", [val])
 
 deny contains msg if {
   some rc in input.resource_changes
   rc.type == "aws_security_group"
-  some rule in rc.change.after.ingress
-  some cidr in rule.ipv6_cidr_blocks
-  cidr in public_cidrs
-  some port in datastore_ports
-  rule.from_port <= port
-  rule.to_port >= port
-  msg := sprintf("OPS-ZERO-EXPOSURE-01: AWS SG %s exposes datastore port %d publicly (%s)", [rc.address, port, cidr])
+  some rule in object.get(rc.change.after, "ingress", [])
+  aws_rule_has_public_cidr(rule)
+  aws_rule_exposes_datastore(rule)
+  msg := sprintf("OPS-ZERO-EXPOSURE-01: AWS SG %s exposes datastore port publicly", [rc.address])
+}
+
+deny contains msg if {
+  some rc in input.resource_changes
+  rc.type in {"aws_security_group_rule", "aws_vpc_security_group_ingress_rule"}
+  lower(object.get(rc.change.after, "type", "ingress")) == "ingress"
+  aws_rule_has_public_cidr(rc.change.after)
+  aws_rule_exposes_datastore(rc.change.after)
+  msg := sprintf("OPS-ZERO-EXPOSURE-01: AWS SG rule %s exposes datastore port publicly", [rc.address])
+}
+
+azure_rule_has_public_source(rule) if {
+  object.get(rule, "source_address_prefix", "") in azure_public_prefixes
+}
+
+azure_rule_has_public_source(rule) if {
+  some prefix in object.get(rule, "source_address_prefixes", [])
+  prefix in azure_public_prefixes
 }
 
 deny contains msg if {
   some rc in input.resource_changes
   rc.type == "azurerm_network_security_group"
-  some rule in rc.change.after.security_rule
-  lower(rule.direction) == "inbound"
-  lower(rule.access) == "allow"
-  rule.source_address_prefix in azure_public_prefixes
+  some rule in object.get(rc.change.after, "security_rule", [])
+  lower(object.get(rule, "direction", "")) == "inbound"
+  lower(object.get(rule, "access", "")) == "allow"
+  azure_rule_has_public_source(rule)
   azure_rule_exposes_datastore(rule)
   msg := sprintf("OPS-ZERO-EXPOSURE-01: Azure NSG %s exposes datastore ports publicly", [rc.address])
 }
 
-azure_rule_exposes_datastore(rule) if {
-  rule.destination_port_range == "*"
+deny contains msg if {
+  some rc in input.resource_changes
+  rc.type == "azurerm_network_security_rule"
+  lower(object.get(rc.change.after, "direction", "")) == "inbound"
+  lower(object.get(rc.change.after, "access", "")) == "allow"
+  azure_rule_has_public_source(rc.change.after)
+  azure_rule_exposes_datastore(rc.change.after)
+  msg := sprintf("OPS-ZERO-EXPOSURE-01: Azure NSG rule %s exposes datastore ports publicly", [rc.address])
+}
+
+port_expr_exposes_datastore(expr) if {
+  expr == "*"
+}
+
+port_expr_exposes_datastore(expr) if {
+  some port in datastore_ports
+  expr == sprintf("%d", [port])
+}
+
+port_expr_exposes_datastore(expr) if {
+  contains(expr, "-")
+  parts := split(expr, "-")
+  count(parts) == 2
+  lo := to_number(trim_space(parts[0]))
+  hi := to_number(trim_space(parts[1]))
+  some port in datastore_ports
+  lo <= port
+  hi >= port
 }
 
 azure_rule_exposes_datastore(rule) if {
-  some port in datastore_ports
-  rule.destination_port_range == sprintf("%d", [port])
+  port_expr_exposes_datastore(object.get(rule, "destination_port_range", ""))
 }
 
 azure_rule_exposes_datastore(rule) if {
-  some port in datastore_ports
-  some raw in rule.destination_port_ranges
-  raw == sprintf("%d", [port])
+  some raw in object.get(rule, "destination_port_ranges", [])
+  port_expr_exposes_datastore(raw)
 }

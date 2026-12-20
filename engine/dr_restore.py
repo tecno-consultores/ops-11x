@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,6 +18,7 @@ from engine._cli_ux import (
     emit_dual_output,
     outcome_for,
 )
+from engine._deploy_sidecars import strict_json_loads
 from engine._sarif_rules import redact_sec06_text
 from engine._topology_schema import TopologyValidationError
 from engine.inspect_topology import load_topology
@@ -27,6 +27,7 @@ _HEX64_RE = re.compile(r"^[a-f0-9]{64}$")
 _DIGEST_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
 _UTC_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 _DR_ENGINES = frozenset({"postgres17", "mysql"})
+_MAX_DR_REPORT_BYTES = 2 * 1024 * 1024
 _REQUIRED_REPORT_KEYS = frozenset(
     {
         "schema_version",
@@ -177,14 +178,26 @@ def _check_no_secrets(raw_text: str) -> list[str]:
     return []
 
 
-def _load_report(report_path: Path) -> tuple[dict[str, Any] | None, list[str]]:
+def _check_report_file(report_path: Path) -> str | None:
+    if report_path.is_symlink():
+        return f"SEC-PATH-01 symlink DR report rejected: {report_path.name}"
     if not report_path.is_file():
-        return None, [f"DR restore report not found: {report_path}"]
+        return f"DR restore report not found: {report_path}"
+    if report_path.stat().st_size > _MAX_DR_REPORT_BYTES:
+        return f"DR report exceeds {_MAX_DR_REPORT_BYTES} byte limit"
+    return None
+
+
+def _load_report(report_path: Path) -> tuple[dict[str, Any] | None, list[str]]:
+    file_err = _check_report_file(report_path)
+    if file_err is not None:
+        return None, [file_err]
     raw = report_path.read_text(encoding="utf-8")
     secret_errs = _check_no_secrets(raw)
+    parsed: Any = None
     try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError as exc:
+        parsed = strict_json_loads(raw)
+    except ValueError as exc:
         return None, [*secret_errs, f"Malformed DR report JSON: {exc}"]
     schema_errs = _check_report_schema(parsed)
     if schema_errs or not isinstance(parsed, dict):

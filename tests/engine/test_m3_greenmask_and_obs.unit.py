@@ -229,6 +229,9 @@ def test_req048_req049_greenmask_role_and_manual_script() -> None:
     assert 'PGOPTIONS="-c default_transaction_read_only=on"' in script
     assert "trap cleanup EXIT" in script
     assert "umask 077" in script
+    assert "load_strict_env_file" in script
+    assert "source " not in script
+    assert "require_tls_sslmode" in script
     assert "unset PGHOST PGHOSTADDR" in script
     assert "reject_ambiguous_dsn" in script
     assert "hosts_share_resolved_ip" in script
@@ -556,7 +559,10 @@ def test_req057_req058_m3_lab_calm_skill_and_makefile() -> None:
     assert "OPS-OBS-" in skill
 
     makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
-    assert "v030-greenmask-and-observability-lite.spec.md" in makefile
+    assert "docs/specs/features/*.spec.md" in makefile
+    assert (
+        REPO_ROOT / "docs/specs/features/v030-greenmask-and-observability-lite.spec.md"
+    ).is_file()
     assert "greenmask-rendered.sh" in makefile
 
 

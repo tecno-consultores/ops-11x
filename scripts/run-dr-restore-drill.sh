@@ -47,22 +47,35 @@ cleanup() {
   fi
 }
 
+emit_drill_error() {
+  local code="$1"
+  local msg="$2"
+  if [ "${JSON_MODE}" = "1" ]; then
+    local esc="${msg//\\/\\\\}"
+    esc="${esc//\"/\\\"}"
+    printf '{"status":"ERROR","exit_code":%s,"diagnostic_code":"OPS-DR-001","error":"%s"}\n' "${code}" "${esc}" >&2
+  else
+    echo "${msg}" >&2
+  fi
+  exit "${code}"
+}
+
 parse_args() {
+  local arg
+  for arg in "$@"; do
+    if [ "${arg}" = "--json" ]; then
+      JSON_MODE=1
+    fi
+  done
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --output)
-        [ "$#" -ge 2 ] || {
-          echo "Missing argument for --output" >&2
-          exit 2
-        }
+        [ "$#" -ge 2 ] || emit_drill_error 2 "Missing argument for --output"
         OUTPUT_PATH="$2"
         shift 2
         ;;
       --dump-file)
-        [ "$#" -ge 2 ] || {
-          echo "Missing argument for --dump-file" >&2
-          exit 2
-        }
+        [ "$#" -ge 2 ] || emit_drill_error 2 "Missing argument for --dump-file"
         DUMP_FILE_IN="$2"
         shift 2
         ;;
@@ -79,8 +92,7 @@ parse_args() {
         exit 0
         ;;
       *)
-        echo "Unknown argument: $1" >&2
-        exit 2
+        emit_drill_error 2 "Unknown argument: $1"
         ;;
     esac
   done
@@ -89,10 +101,17 @@ parse_args() {
 validate_output_path() {
   case "${OUTPUT_PATH}" in
     *'..'*)
-      echo "BLOCKED: Path traversal forbidden in --output" >&2
-      exit 2
+      emit_drill_error 2 "BLOCKED: Path traversal forbidden in --output"
       ;;
   esac
+  if [ -L "${OUTPUT_PATH}" ]; then
+    emit_drill_error 2 "BLOCKED: Symlink forbidden in --output"
+  fi
+  local out_dir=""
+  out_dir="$(dirname "${OUTPUT_PATH}")"
+  if [ -L "${out_dir}" ]; then
+    emit_drill_error 2 "BLOCKED: Symlink parent directory forbidden in --output"
+  fi
 }
 
 start_pg_container() {
@@ -118,7 +137,8 @@ wait_pg_ready() {
   local ctr_name="$1"
   local attempt=0
   while [ "${attempt}" -lt "${MAX_READY_ATTEMPTS}" ]; do
-    if "${DOCKER_BIN}" exec -u 999:999 "${ctr_name}" pg_isready -U ops11x -d ops11x_dr >/dev/null 2>&1; then
+    if "${DOCKER_BIN}" exec -u 999:999 "${ctr_name}" pg_isready -U ops11x -d ops11x_dr </dev/null >/dev/null 2>&1 &&
+      "${DOCKER_BIN}" exec -u 999:999 "${ctr_name}" psql -U ops11x -d ops11x_dr -At -c "SELECT 1" </dev/null >/dev/null 2>&1; then
       return 0
     fi
     attempt=$((attempt + 1))
@@ -233,7 +253,7 @@ run_drill() {
 main() {
   parse_args "$@"
   validate_output_path
-  trap cleanup EXIT
+  trap cleanup EXIT INT TERM
   if [ "${DRY_RUN}" = "1" ]; then
     printf '{"status":"DRY_RUN","image":"%s","output":"%s","network":"internal"}\n' \
       "${PG_IMAGE}" "${OUTPUT_PATH}"

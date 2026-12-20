@@ -9,10 +9,23 @@ APPS_DIR="${OPS11X_APPS_DIR:-/etc/ops-11x/apps.d}"
 LOG_FILE="${OPS11X_LOG_FILE:-/var/log/ops-11x/deploy-gate.jsonl}"
 FLEET_LOCK_PATH="${OPS11X_FLEET_LOCK_PATH:-}"
 DRY_RUN="${OPS11X_DRY_RUN:-0}"
+REMOVE_ORPHANS="${OPS11X_REMOVE_ORPHANS:-0}"
+COMPOSE_ROOTS="${OPS11X_COMPOSE_ROOTS:-/srv:/opt:/etc/ops-11x}"
+LOCK_DIR="${OPS11X_LOCK_DIR:-/run/lock}"
 COMPOSE_BIN="${OPS11X_COMPOSE_BIN:-docker}"
 CMD_REGEX='^(deploy|rollback) ([a-z0-9][a-z0-9-]{0,62}) (sha256:[a-f0-9]{64})$'
 SERVICE_REGEX='^[a-z0-9][a-z0-9_.-]*$'
-readonly APPS_DIR LOG_FILE FLEET_LOCK_PATH DRY_RUN COMPOSE_BIN CMD_REGEX SERVICE_REGEX
+readonly APPS_DIR LOG_FILE FLEET_LOCK_PATH DRY_RUN REMOVE_ORPHANS COMPOSE_ROOTS LOCK_DIR COMPOSE_BIN CMD_REGEX SERVICE_REGEX
+
+json_escape() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\n'/\\n}"
+  s="${s//$'\r'/\\r}"
+  s="${s//$'\t'/\\t}"
+  printf '%s' "${s}"
+}
 
 usage() {
   cat <<'EOF'
@@ -34,8 +47,12 @@ EOF
 }
 
 emit_status_json() {
-  printf '{"schema_version":"1.0.0","command":"ops-11x-deploy-gate","status":"PASS","exit_code":0,"diagnostic_code":"OPS-GATE-000","allowed_actions":["deploy","rollback"],"apps_dir":"%s","dry_run":%s}\n' \
-    "${APPS_DIR}" "${DRY_RUN}"
+  local dry_bool="false"
+  if [ "${DRY_RUN}" = "1" ]; then
+    dry_bool="true"
+  fi
+  printf '{"schema_version":"1.0.0","command":"ops-11x-deploy-gate","status":"PASS","exit_code":0,"diagnostic_code":"OPS-GATE-000","allowed_actions":["deploy","rollback"],"apps_dir":"%s","dry_run":%s,"remove_orphans":%s}\n' \
+    "$(json_escape "${APPS_DIR}")" "${dry_bool}" "$([ "${REMOVE_ORPHANS}" = "1" ] && echo "true" || echo "false")"
 }
 
 log_event() {
@@ -47,10 +64,12 @@ log_event() {
   ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   local line
   printf -v line '{"ts":"%s","event":"%s","action":"%s","app":"%s","detail":"%s"}' \
-    "${ts}" "${event}" "${action}" "${app}" "${detail}"
+    "$(json_escape "${ts}")" "$(json_escape "${event}")" "$(json_escape "${action}")" "$(json_escape "${app}")" "$(json_escape "${detail}")"
   if [ ! -L "${LOG_FILE}" ]; then
-    if [ -w "$(dirname "${LOG_FILE}")" ] || [ -w "${LOG_FILE}" ]; then
-      printf '%s\n' "${line}" >>"${LOG_FILE}" 2>/dev/null || true
+    if [ -w "${LOG_FILE}" ] || { [ ! -e "${LOG_FILE}" ] && [ -w "$(dirname "${LOG_FILE}")" ]; }; then
+      if ! printf '%s\n' "${line}" >>"${LOG_FILE}"; then
+        printf '{"event":"log_write_failed","target":"%s"}\n' "$(json_escape "${LOG_FILE}")" >&2
+      fi
     fi
   fi
   printf '%s\n' "${line}" >&2
@@ -62,16 +81,49 @@ reject_command() {
   exit 126
 }
 
+check_no_symlink_ancestors() {
+  local target="$1"
+  local probe=""
+  local part=""
+  local IFS='/'
+  for part in ${target}; do
+    [ -n "${part}" ] || continue
+    probe="${probe}/${part}"
+    if [ -L "${probe}" ]; then
+      return 1
+    fi
+  done
+  return 0
+}
+
+is_compose_root_allowed() {
+  local compose_file="$1"
+  local root=""
+  local IFS=':'
+  for root in ${COMPOSE_ROOTS}; do
+    root="${root%/}"
+    [ -n "${root}" ] || continue
+    if [ "${compose_file}" = "${root}" ] || [[ "${compose_file}" == "${root}/"* ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 run_fleet_lock_check() {
   python3 - "$1" "$2" <<'PY'
+import base64
+import binascii
 import hashlib
 import hmac
 import json
+import os
 import pathlib
 import re
 import sys
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
+SIGSTORE_PREFIX = "application/vnd.dev.sigstore.bundle"
 
 
 def no_dups(pairs):
@@ -83,29 +135,78 @@ def no_dups(pairs):
     return out
 
 
+def parse_hex_line(text, expected_name, prefix=""):
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    tokens = lines[0].split() if len(lines) == 1 else []
+    name_ok = len(tokens) == 1 or (len(tokens) == 2 and tokens[1].lstrip("*") == expected_name)
+    if not name_ok or not tokens:
+        return None
+    tok = tokens[0][len(prefix):] if (prefix and tokens[0].startswith(prefix)) else tokens[0]
+    return tok if HEX64.fullmatch(tok) else None
+
+
 lock_path = pathlib.Path(sys.argv[1])
 target_digest = sys.argv[2]
 raw = lock_path.read_bytes()
 
 sidecar = lock_path.with_name(f"{lock_path.name}.sha256")
-if sidecar.exists():
-    if not sidecar.is_file():
+if sidecar.exists() or sidecar.is_symlink():
+    if sidecar.is_symlink() or not sidecar.is_file():
         print("invalid_fleet_lock_sidecar")
         sys.exit(1)
     try:
-        sidecar_text = sidecar.read_text(encoding="utf-8")
+        stored = parse_hex_line(sidecar.read_text(encoding="utf-8"), lock_path.name)
     except (OSError, UnicodeDecodeError):
         print("invalid_fleet_lock_sidecar")
         sys.exit(1)
-    lines = [ln.strip() for ln in sidecar_text.splitlines() if ln.strip()]
-    tokens = lines[0].split() if len(lines) == 1 else []
-    name_ok = len(tokens) == 1 or (
-        len(tokens) == 2 and tokens[1].lstrip("*") == lock_path.name
-    )
-    digest_ok = bool(tokens) and bool(HEX64.fullmatch(tokens[0]))
     expected = hashlib.sha256(raw).hexdigest()
-    if not (name_ok and digest_ok and hmac.compare_digest(tokens[0], expected)):
+    if not (stored and hmac.compare_digest(stored, expected)):
         print("fleet_lock_sha256_mismatch")
+        sys.exit(1)
+
+hmac_sidecar = lock_path.with_name(f"{lock_path.name}.hmac")
+fleet_key = os.environ.get("FLEET_SIGNING_KEY", "").strip()
+if hmac_sidecar.exists() or hmac_sidecar.is_symlink():
+    if hmac_sidecar.is_symlink() or not hmac_sidecar.is_file() or not fleet_key:
+        print("invalid_fleet_lock_hmac")
+        sys.exit(1)
+    stored_hmac = parse_hex_line(hmac_sidecar.read_text(encoding="utf-8"), lock_path.name, prefix="hmac-sha256:")
+    exp_hmac = hmac.new(fleet_key.encode("utf-8"), raw, hashlib.sha256).hexdigest()
+    if not (stored_hmac and hmac.compare_digest(stored_hmac, exp_hmac)):
+        print("fleet_lock_hmac_mismatch")
+        sys.exit(1)
+elif fleet_key:
+    print("missing_fleet_lock_hmac")
+    sys.exit(1)
+
+bundle = lock_path.with_name(f"{lock_path.name}.cosign.bundle")
+if bundle.exists() or bundle.is_symlink():
+    if bundle.is_symlink() or not bundle.is_file():
+        print("invalid_fleet_lock_cosign_bundle")
+        sys.exit(1)
+    try:
+        bdoc = json.loads(bundle.read_text(encoding="utf-8"), object_pairs_hook=no_dups)
+        media = bdoc.get("mediaType", "") if isinstance(bdoc, dict) else ""
+        ver_mat = bdoc.get("verificationMaterial") if isinstance(bdoc, dict) else None
+        msg_sig = bdoc.get("messageSignature") if isinstance(bdoc, dict) else None
+        msg_dig = msg_sig.get("messageDigest") if isinstance(msg_sig, dict) else None
+        sig_raw = base64.b64decode(str(msg_sig.get("signature", "")).encode("ascii"), validate=True)
+        dig_raw = base64.b64decode(str(msg_dig.get("digest", "")).encode("ascii"), validate=True)
+    except (OSError, UnicodeDecodeError, ValueError, binascii.Error, AttributeError):
+        print("invalid_fleet_lock_cosign_bundle")
+        sys.exit(1)
+    if (
+        not isinstance(media, str)
+        or not media.startswith(SIGSTORE_PREFIX)
+        or not media.endswith("+json")
+        or not isinstance(ver_mat, dict)
+        or not ver_mat
+        or not isinstance(msg_dig, dict)
+        or msg_dig.get("algorithm") != "SHA2_256"
+        or not sig_raw
+        or not hmac.compare_digest(dig_raw, hashlib.sha256(raw).digest())
+    ):
+        print("fleet_lock_cosign_mismatch")
         sys.exit(1)
 
 try:
@@ -124,11 +225,7 @@ images = doc.get("images")
 if not isinstance(images, list) or not images:
     print("invalid_fleet_lock_schema")
     sys.exit(1)
-matches = [
-    it
-    for it in images
-    if isinstance(it, dict) and it.get("digest") == target_digest
-]
+matches = [it for it in images if isinstance(it, dict) and it.get("digest") == target_digest]
 if not matches or not all(it.get("certified") is True for it in matches):
     print("uncertified_fleet_digest")
     sys.exit(1)
@@ -143,9 +240,8 @@ verify_fleet_lock() {
   if [ -L "${lock_path}" ] || [ -L "${lock_dir}" ] || [ ! -f "${lock_path}" ]; then
     reject_command "invalid_fleet_lock_path"
   fi
-  local sidecar="${lock_path}.sha256"
-  if [ -L "${sidecar}" ]; then
-    reject_command "invalid_fleet_lock_sidecar"
+  if ! check_no_symlink_ancestors "${lock_path}"; then
+    reject_command "invalid_fleet_lock_path"
   fi
   local reason=""
   if ! reason="$(run_fleet_lock_check "${lock_path}" "${target_digest}")"; then
@@ -154,6 +250,15 @@ verify_fleet_lock() {
 }
 
 main() {
+  case "${DRY_RUN}" in
+    0 | 1) ;;
+    *) reject_command "invalid_dry_run_value" ;;
+  esac
+  case "${REMOVE_ORPHANS}" in
+    0 | 1) ;;
+    *) reject_command "invalid_remove_orphans_value" ;;
+  esac
+
   local raw_cmd="${SSH_ORIGINAL_COMMAND:-}"
 
   if [ -z "${raw_cmd}" ] && [ "$#" -gt 0 ]; then
@@ -171,7 +276,7 @@ main() {
         exit 0
         ;;
       *)
-        printf '{"schema_version":"1.0.0","command":"ops-11x-deploy-gate","status":"ERROR","exit_code":2,"diagnostic_code":"OPS-GATE-002","error":"Unknown option: %s","remediation":"Run ops-11x-deploy-gate --help"}\n' "$1" >&2
+        printf '{"schema_version":"1.0.0","command":"ops-11x-deploy-gate","status":"ERROR","exit_code":2,"diagnostic_code":"OPS-GATE-002","error":"Unknown option: %s","remediation":"Run ops-11x-deploy-gate --help"}\n' "$(json_escape "$1")" >&2
         exit 2
         ;;
     esac
@@ -221,10 +326,12 @@ main() {
     reject_command "invalid_compose_path"
   fi
 
-  local compose_dir
-  compose_dir="$(dirname "${compose_file}")"
-  if [ -L "${compose_file}" ] || [ -L "${compose_dir}" ]; then
+  if ! check_no_symlink_ancestors "${compose_file}"; then
     reject_command "symlink_compose_path"
+  fi
+
+  if ! is_compose_root_allowed "${compose_file}"; then
+    reject_command "compose_path_outside_allowed_roots"
   fi
 
   if [ -n "${FLEET_LOCK_PATH}" ]; then
@@ -234,7 +341,7 @@ main() {
   if [ "${DRY_RUN}" = "1" ]; then
     log_event "deploy_gate_accepted_dry_run" "${action}" "${app}" "${digest}"
     printf '{"status":"DRY_RUN_ACCEPTED","action":"%s","app":"%s","digest":"%s","service":"%s"}\n' \
-      "${action}" "${app}" "${digest}" "${service_name}"
+      "$(json_escape "${action}")" "$(json_escape "${app}")" "$(json_escape "${digest}")" "$(json_escape "${service_name}")"
     exit 0
   fi
 
@@ -242,8 +349,22 @@ main() {
     reject_command "missing_compose_file"
   fi
 
+  local -a compose_flags=(compose -f "${compose_file}" up -d --no-build)
+  if [ "${REMOVE_ORPHANS}" = "1" ]; then
+    compose_flags+=(--remove-orphans)
+  fi
+  compose_flags+=(-- "${service_name}")
+
   log_event "deploy_gate_executing" "${action}" "${app}" "${digest}"
-  OPS11X_IMAGE_DIGEST="${digest}" "${COMPOSE_BIN}" compose -f "${compose_file}" up -d --no-build --remove-orphans -- "${service_name}"
+  if command -v flock >/dev/null 2>&1 && [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
+    local lock_file="${LOCK_DIR}/ops-11x-deploy-${app}.lock"
+    (
+      flock -n 9 || reject_command "deploy_already_in_progress"
+      OPS11X_IMAGE_DIGEST="${digest}" "${COMPOSE_BIN}" "${compose_flags[@]}"
+    ) 9>"${lock_file}"
+  else
+    OPS11X_IMAGE_DIGEST="${digest}" "${COMPOSE_BIN}" "${compose_flags[@]}"
+  fi
   log_event "deploy_gate_completed" "${action}" "${app}" "${digest}"
 }
 

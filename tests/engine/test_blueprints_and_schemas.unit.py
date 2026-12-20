@@ -84,7 +84,7 @@ def test_req_010_docker_hardened_and_compose_prod_enforce_zero_exposure() -> Non
         "--aclfile",
         "/etc/keydb/users.acl",
         "--protected-mode",
-        "keydb-users.acl.template",
+        "OPS11X_KEYDB_ACL_FILE:?required",
         "mem_limit: 512m",
         "pids_limit: 128",
         "ops11x_data_internal",
@@ -260,8 +260,13 @@ def test_req_016_gitlab_qa_gate_embedded_script_behavior(tmp_path: Path) -> None
     clean_env = _clean_gate_env()
 
     env_standalone = {**clean_env, "REQUIRE_QA11X_VERDICT": "false"}
+    full_shell = gate_yml.split("  script:\n    - |\n", 1)[1]
+    full_shell_dedented = "\n".join(
+        line[6:] if line.startswith("      ") else line
+        for line in full_shell.splitlines()
+    )
     res_standalone = subprocess.run(
-        [sys.executable, "-c", dedented], env=env_standalone, check=False
+        ["bash", "-c", full_shell_dedented], env=env_standalone, check=False
     )
     assert res_standalone.returncode == 0
 

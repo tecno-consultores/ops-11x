@@ -11,5 +11,6 @@
 
 | Hito | Nombre | Especificación / Blueprint | Estado | Progreso |
 | :--- | :--- | :--- | :---: | :---: |
+| `v1.1.1` | Endurecimiento de Imagen Base (CVEs Debian 13.8 en `base-python-uv`, binarios Go y `linux/arm64`) | Continuación de `SPEC-V110-AUDIT-HARDENING` (línea base real `trivy image --input` de `REQ-080`) | Planificado | `0%` |
 
-> ✅ *Sin hitos activos ni pendientes por ahora. Todos los hitos `v0.1.0`–`v1.0.0` fueron graduados en [`CHANGELOG.es.md`](CHANGELOG.es.md) y los contratos congelados se documentan en [`CONTRACTS.es.md`](CONTRACTS.es.md).*
+> *Todos los hitos `v0.1.0`–`v1.1.0` fueron graduados en [`CHANGELOG.es.md`](CHANGELOG.es.md), y los contratos congelados se documentan en [`CONTRACTS.es.md`](CONTRACTS.es.md).*

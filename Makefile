@@ -20,12 +20,12 @@ qa-lint:
 	@[ ! -x ./scripts/verificar-secretos.sh ] || ./scripts/verificar-secretos.sh
 	@$(COMPOSE_RUN) qa-python bash -euo pipefail -c '\
 		if [ -d engine ]; then \
-			ruff check engine/ tests/engine/ scripts/check_governance.py scripts/_governance_specs.py && \
-			ruff format --check engine/ tests/engine/ scripts/check_governance.py scripts/_governance_specs.py && \
-			mypy --strict --cache-dir=/tmp/mypy-cache engine/ scripts/check_governance.py scripts/_governance_specs.py && \
-			cc_out="$$(radon cc --min B engine/ scripts/check_governance.py scripts/_governance_specs.py)" && test -z "$$cc_out" && \
-			mi_out="$$(radon mi --min B engine/ scripts/check_governance.py scripts/_governance_specs.py)" && test -z "$$mi_out" && \
-			bandit -c pyproject.toml -q -r engine/ scripts/check_governance.py scripts/_governance_specs.py; \
+			ruff check engine/ tests/engine/ scripts/check_governance.py scripts/_governance_specs.py scripts/run-bash-kcov.py mutmut_gates.py && \
+			ruff format --check engine/ tests/engine/ scripts/check_governance.py scripts/_governance_specs.py scripts/run-bash-kcov.py mutmut_gates.py && \
+			mypy --strict --cache-dir=/tmp/mypy-cache engine/ tests/engine/ scripts/check_governance.py scripts/_governance_specs.py scripts/run-bash-kcov.py mutmut_gates.py && \
+			cc_out="$$(radon cc --min B engine/ scripts/check_governance.py scripts/_governance_specs.py scripts/run-bash-kcov.py mutmut_gates.py)" && test -z "$$cc_out" && \
+			mi_out="$$(radon mi --min B engine/ scripts/check_governance.py scripts/_governance_specs.py scripts/run-bash-kcov.py mutmut_gates.py)" && test -z "$$mi_out" && \
+			bandit -c pyproject.toml -q -r engine/ scripts/check_governance.py scripts/_governance_specs.py scripts/run-bash-kcov.py mutmut_gates.py; \
 		fi && \
 		python3 scripts/check_governance.py --workspace /app --json'
 	@./scripts/run-qa11x-cli.sh audit --mode security --project-path /app --fail-on high
@@ -35,7 +35,7 @@ qa-lint:
 		fi'
 	@$(COMPOSE_RUN) qa-bash bash -euo pipefail -c '\
 		shopt -s nullglob; \
-		scripts_list=(packaging/deb-payloads/ops-11x-target-host/scripts/deploy-gate packaging/deb-payloads/*/scripts/postinst.sh scripts/run-ops-lab.sh scripts/run-dr-restore-drill.sh scripts/run-qa11x-cli.sh); \
+		scripts_list=(packaging/deb-payloads/ops-11x-target-host/scripts/deploy-gate packaging/deb-payloads/*/scripts/postinst.sh scripts/*.sh); \
 		if [ "$${#scripts_list[@]}" -gt 0 ]; then \
 			shellcheck -x "$${scripts_list[@]}" && \
 			shfmt -i 2 -ci -d "$${scripts_list[@]}"; \
@@ -69,6 +69,7 @@ qa-unit:
 				--test-coverage-include="mcp-server/dist/src/**/*.js" \
 				--test-coverage-lines=95 \
 				--test-coverage-functions=95 \
+				--test-coverage-branches=95 \
 				mcp-server/dist/tests/*.test.js; \
 		fi'
 	@$(COMPOSE_RUN) qa-bash bash -euo pipefail -c '\
@@ -87,13 +88,9 @@ qa-mutation:
 qa-spec:
 	@echo "📐 [ops-11x | 11X] Validating EARS spec conformance, ROADMAP consistency, boundaries, and CALM..."
 	@$(COMPOSE_RUN) qa-python bash -euo pipefail -c '\
-		python3 scripts/check_governance.py --workspace /app --json --specs \
-			docs/specs/features/v010-secure-deploy-and-bootstrap.spec.md \
-			docs/specs/features/v020-unified-iac-zot-dr-and-mcp.spec.md \
-			docs/specs/features/v030-greenmask-and-observability-lite.spec.md \
-			docs/specs/features/v040-k8s-helm-ai-gateway-and-v100-freeze.spec.md \
-			docs/specs/features/v101-universal-mandates-dual-ux-lab-docs.spec.md \
-			docs/specs/features/v102-ai-token-economy.spec.md'
+		shopt -s nullglob; \
+		specs=(docs/specs/features/*.spec.md); \
+		python3 scripts/check_governance.py --workspace /app --json --specs "$${specs[@]}"'
 	@./scripts/run-qa11x-cli.sh audit --mode calm --project-path /app --architecture-path architecture/ops-11x.calm.json --profile generic
 
 validate-calm:
@@ -115,9 +112,22 @@ qa-tofu:
 		set -euo pipefail; \
 		cp -r /app/blueprints/opentofu /tmp/opentofu-check; \
 		tofu fmt -check -recursive /tmp/opentofu-check; \
-		tofu -chdir=/tmp/opentofu-check/modules/inventory_output init -backend=false >/dev/null && tofu -chdir=/tmp/opentofu-check/modules/inventory_output validate; \
-		tofu -chdir=/tmp/opentofu-check/modules/ssh_existing init -backend=false >/dev/null && tofu -chdir=/tmp/opentofu-check/modules/ssh_existing validate; \
+		tofu -chdir=/tmp/opentofu-check/modules/inventory_output init -backend=false >/dev/null; \
+		tofu -chdir=/tmp/opentofu-check/modules/inventory_output validate; \
+		tofu -chdir=/tmp/opentofu-check/modules/ssh_existing init -backend=false >/dev/null; \
+		tofu -chdir=/tmp/opentofu-check/modules/ssh_existing validate; \
+		if [ "$${QA_OFFLINE:-1}" = "0" ]; then \
+			for mod in aws azure proxmox; do \
+				tofu -chdir="/tmp/opentofu-check/modules/$${mod}" init -backend=false >/dev/null; \
+				tofu -chdir="/tmp/opentofu-check/modules/$${mod}" validate; \
+			done; \
+		else \
+			echo "SKIP (QA_OFFLINE=1): aws/azure/proxmox provider init requires network or offline mirror"; \
+		fi; \
 		if conftest test --all-namespaces -p /tmp/opentofu-check/policies /app/tests/lab/degraded/tfplan-destructive-db.json; then echo "ERROR: expected Conftest policy denial" >&2; exit 1; fi; \
+		for neg in /app/tests/lab/degraded/tfplan-*.json; do \
+			if conftest test --all-namespaces -p /tmp/opentofu-check/policies "$$neg"; then echo "ERROR: expected Conftest denial for $$neg" >&2; exit 1; fi; \
+		done; \
 		cp -r /app/blueprints/ansible-semaphore /tmp/ansible-check; \
 		ansible-playbook --syntax-check -i "localhost," /tmp/ansible-check/site.yml'
 
@@ -126,7 +136,7 @@ qa-lab:
 	@./scripts/run-ops-lab.sh
 
 qa-lab-image:
-	@echo "🐳 [ops-11x | 11X] Running offline Docker image lab for sinfallas/base-ops-11x (--network none, non-root, 14 binaries, Trivy 0)..."
+	@echo "🐳 [ops-11x | 11X] Running offline Docker image lab for sinfallas/base-ops-11x (--network none, non-root, 15 binaries, Trivy 0)..."
 	@./scripts/run-image-lab.sh
 
 qa-ci: qa-lint qa-unit qa-spec
@@ -135,7 +145,7 @@ qa-ci: qa-lint qa-unit qa-spec
 certify:
 	@./scripts/run-qa11x-cli.sh certify --project-path /app $(QA11X_CERTIFY_ARGS)
 
-qa-all: qa-lint qa-unit qa-mutation qa-payloads qa-dr qa-lab qa-spec
+qa-all: qa-lint qa-unit qa-mutation qa-payloads qa-dr qa-tofu qa-lab qa-lab-image qa-spec certify
 	@echo "✅ [ops-11x | 11X] Full offline pipeline completed."
 
 clean-cache:

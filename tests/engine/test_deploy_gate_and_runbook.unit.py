@@ -298,6 +298,7 @@ def test_req_019_edge_attestation_and_rollback_failures(tmp_path: Path) -> None:
             image_digest=DIGEST_NEW,
             rollback_digest=DIGEST_OLD,
             attestation_path=ok_manifest_att,
+            backup_verified=True,
         )
     )
     assert v_ok_m["verdict"] == "GO"
@@ -600,7 +601,13 @@ def test_c01_hmac_sha256_and_cosign_sidecars_pass_and_fail_closed(
         == "GO"
     )
 
-    # CLI flags --hmac-key and --fleet-hmac-key work on both engine.deploy_gate and ops-11x gate
+    # REQ-083: CLI flags --hmac-key-file and --fleet-hmac-key-file (0600) replace argv secrets
+    att_key_file = tmp_path / "att.key"
+    fleet_key_file = tmp_path / "fleet.key"
+    att_key_file.write_text(att_secret, encoding="utf-8")
+    fleet_key_file.write_text(fleet_secret, encoding="utf-8")
+    att_key_file.chmod(0o600)
+    fleet_key_file.chmod(0o600)
     assert (
         gate_main(
             [
@@ -614,10 +621,11 @@ def test_c01_hmac_sha256_and_cosign_sidecars_pass_and_fail_closed(
                 str(att_unsigned),
                 "--fleet-lock",
                 str(fleet),
-                "--hmac-key",
-                att_secret,
-                "--fleet-hmac-key",
-                fleet_secret,
+                "--hmac-key-file",
+                str(att_key_file),
+                "--fleet-hmac-key-file",
+                str(fleet_key_file),
+                "--backup-verified",
             ]
         )
         == 0
@@ -636,10 +644,11 @@ def test_c01_hmac_sha256_and_cosign_sidecars_pass_and_fail_closed(
                 str(att_unsigned),
                 "--fleet-lock",
                 str(fleet),
-                "--hmac-key",
-                att_secret,
-                "--fleet-hmac-key",
-                fleet_secret,
+                "--hmac-key-file",
+                str(att_key_file),
+                "--fleet-hmac-key-file",
+                str(fleet_key_file),
+                "--backup-verified",
                 "--json",
             ]
         )
@@ -962,6 +971,7 @@ def test_req_020_runbook_gen_emits_deterministic_commands_and_blocks_no_go(
             target_app="qa-11x-hub",
             image_digest=DIGEST_NEW,
             rollback_digest=DIGEST_OLD,
+            backup_verified=True,
         )
     )
     bundle = generate_release_runbook(topo_sem, go_verdict)
@@ -1000,6 +1010,7 @@ def test_req_019_req_020_cli_entrypoints(tmp_path: Path) -> None:
             DIGEST_NEW,
             "--rollback-digest",
             DIGEST_OLD,
+            "--backup-verified",
             "--output",
             str(verdict_file),
         ]
