@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 - Fixed `QA-11X Enterprise CI` (`make qa-lint`) secret-scan regression on clean checkouts: annotated synthetic cleartext fixture in `tests/engine/test_yaml_and_topology.unit.py` with `# qa-secret-fixture-ok`, switched `tests/lab/degraded/bifrost-config.bad.json` (and `scripts/run-ops-lab.sh` SEC-06 assertion) to `example_placeholder`, and hardened `scripts/verificar-secretos.sh` to automatically scan the full repository whenever the scanner script itself is modified.
 - Replaced unbounded `while` loops in `engine/_gitlab_rules.py` and `engine/_yaml_lite.py` with bounded `for` iteration to eliminate `SIGXCPU` mutation timeouts (`timeout=0` across all `27/27` modules).
-- Upgraded `actions/checkout` to `v5.1.0` (SHA-40) across `.github/workflows/qa-11x-{pr,mutation-nightly}.yml` (clearing Node.js 20 deprecation warnings) and moved `pyproject.toml` restoration into the `EXIT` trap of `qa-11x-mutation-nightly.yml`.
+- Upgraded `actions/checkout` to `v5.1.0` (SHA-40) and `actions/setup-python` to `v7.1.0` (SHA-40) across `.github/workflows/qa-11x-{pr,mutation-nightly}.yml` (clearing Node.js 20 deprecation warnings), pulled pinned `sinfallas/remote-graphify` and ran `./scripts/actualizar-grafos-graphify.sh` before `make certify` in `qa-11x-pr.yml` so clean CI checkouts have fresh AST graphs, and moved `pyproject.toml` restoration into the `EXIT` trap of `qa-11x-mutation-nightly.yml`.
 
 ### Changed
 - Bumped `blueprints/gitlab-cd-components/app-repo-consumer.gitlab-ci.yml` pinned template ref from `v1.0.0` to `v1.1.0` and updated Docker Hub `sinfallas/base-ops-11x:latest` to point to `1.1.0` (`sha256:c3e14331...`).
