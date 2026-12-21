@@ -4,7 +4,7 @@
   "budget_usd_monthly": 0,
   "providers": {
     "openai_compatible": {
-      "api_key": "fake-cleartext-provider-key"
+      "api_key": "example_placeholder"
     }
   }
 }

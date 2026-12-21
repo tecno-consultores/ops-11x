@@ -105,8 +105,16 @@ def _tokenize_lines(raw: str) -> list[_Line]:
     return result
 
 
+def _is_seq_line(line: _Line) -> bool:
+    return line.text.startswith("- ") or line.text == "-"
+
+
+def _at_block_indent(lines: list[_Line], idx: int, base_indent: int) -> bool:
+    return 0 <= idx < len(lines) and lines[idx].indent == base_indent
+
+
 def _parse_block(lines: list[_Line], idx: int, base_indent: int) -> tuple[Any, int]:
-    if lines[idx].text.startswith("- ") or lines[idx].text == "-":
+    if _is_seq_line(lines[idx]):
         return _parse_sequence(lines, idx, base_indent)
     return _parse_mapping(lines, idx, base_indent)
 
@@ -115,9 +123,10 @@ def _parse_sequence(
     lines: list[_Line], idx: int, base_indent: int
 ) -> tuple[list[Any], int]:
     items: list[Any] = []
-    while idx < len(lines) and lines[idx].indent == base_indent:
-        line = lines[idx]
-        if not (line.text.startswith("- ") or line.text == "-"):
+    for _ in range(len(lines)):
+        if not _at_block_indent(lines, idx, base_indent) or not _is_seq_line(
+            lines[idx]
+        ):
             break
         item, idx = _parse_sequence_item(lines, idx, base_indent)
         items.append(item)
@@ -164,10 +173,12 @@ def _parse_mapping(
     lines: list[_Line], idx: int, base_indent: int
 ) -> tuple[dict[str, Any], int]:
     mapping: dict[str, Any] = {}
-    while idx < len(lines) and lines[idx].indent == base_indent:
-        line = lines[idx]
-        if line.text.startswith("- "):
+    for _ in range(len(lines)):
+        if not _at_block_indent(lines, idx, base_indent) or lines[idx].text.startswith(
+            "- "
+        ):
             break
+        line = lines[idx]
         key, raw_val = _split_key_value(line.text, line.lineno)
         if key in mapping:
             raise YamlParseError(f"Duplicate mapping key '{key}' at line {line.lineno}")

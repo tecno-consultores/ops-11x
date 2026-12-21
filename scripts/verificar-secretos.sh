@@ -113,9 +113,19 @@ if [ "${#TARGET_FILES[@]}" -eq 0 ]; then
       git -c safe.directory='*' -c core.quotePath=false diff --cached --name-only --diff-filter=d 2>/dev/null || true
       git -c safe.directory='*' -c core.quotePath=false ls-files --others --exclude-standard 2>/dev/null || true
     } | sort -u)"
-    while IFS= read -r line; do
-      [ -n "${line}" ] && TARGET_FILES+=("${line}")
-    done <<<"${git_dirty}"
+    if printf '%s\n' "${git_dirty}" | grep -qx 'scripts/verificar-secretos.sh'; then
+      git_full="$({
+        printf '%s\n' "${git_dirty}"
+        git -c safe.directory='*' -c core.quotePath=false ls-files 2>/dev/null || true
+      } | sort -u)"
+      while IFS= read -r line; do
+        [ -n "${line}" ] && TARGET_FILES+=("${line}")
+      done <<<"${git_full}"
+    else
+      while IFS= read -r line; do
+        [ -n "${line}" ] && TARGET_FILES+=("${line}")
+      done <<<"${git_dirty}"
+    fi
     if [ "${#TARGET_FILES[@]}" -eq 0 ]; then
       git_tracked="$(git -c safe.directory='*' -c core.quotePath=false ls-files 2>/dev/null || true)"
       while IFS= read -r line; do

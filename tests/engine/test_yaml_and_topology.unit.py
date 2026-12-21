@@ -237,7 +237,10 @@ def test_req_025_rejects_cleartext_secrets_and_env_lines(tmp_path: Path) -> None
     raw_secret = tmp_path / "secret.json"
     raw_secret.write_text(
         json.dumps(
-            {"schema_version": "1.0", "api_key": "fake-cleartext-secret-123456"}
+            {
+                "schema_version": "1.0",
+                "api_key": "fake-cleartext-secret-123456",  # qa-secret-fixture-ok
+            }
         ),
         encoding="utf-8",
     )

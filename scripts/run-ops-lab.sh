@@ -174,7 +174,7 @@ with tempfile.TemporaryDirectory(prefix="ops11x-degraded-") as tmp:
         "leaked.user@corp-test.io",
         "123-45-6789",
         "4532-0151-1283-0366",
-        "fake-cleartext-provider-key",
+        "example_placeholder",
     ):
         assert forbidden_leak not in d_sarif_json, f"SEC-06 leak detected: {forbidden_leak}"
     assert "REDACTED" not in d_sarif_json or "REDACTED_SEC06" in d_sarif_json

@@ -43,6 +43,14 @@ teardown() {
     QA11X_INSIDE_DOCKER=1 run bash "${REPO_ROOT}/scripts/verificar-secretos.sh" "${sample}"
     [ "${status}" -eq 1 ]
   done
+
+  # Verify previously failing repo fixtures pass cleanly under tightened PLACEHOLDER_REGEX
+  (
+    cd "${REPO_ROOT}"
+    QA11X_INSIDE_DOCKER=1 bash "${REPO_ROOT}/scripts/verificar-secretos.sh" \
+      tests/engine/test_yaml_and_topology.unit.py \
+      tests/lab/degraded/bifrost-config.bad.json
+  )
 }
 
 @test "REQ-086: scripts enforce --cap-drop=ALL and audit-edge.sh is removed" {

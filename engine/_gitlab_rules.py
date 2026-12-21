@@ -51,32 +51,31 @@ def _collect_block_body(
     lines: list[str], start_idx: int, base_indent: int
 ) -> tuple[str, int]:
     chunks: list[str] = []
-    idx = start_idx
-    while idx < len(lines):
-        nxt = lines[idx]
-        if nxt.strip() and _indent_of(nxt) <= base_indent:
-            break
-        if nxt.strip():
-            chunks.append(nxt.strip())
-        idx += 1
-    return " ".join(chunks), idx
+    for idx in range(start_idx, len(lines)):
+        stripped = lines[idx].strip()
+        if not stripped:
+            continue
+        if _indent_of(lines[idx]) <= base_indent:
+            return " ".join(chunks), idx
+        chunks.append(stripped)
+    return " ".join(chunks), len(lines)
 
 
 def _preprocess_gitlab_yaml(text: str) -> str:
     """Fold YAML block scalars (|, >) and neutralise !reference tags so _yaml_lite never fails open."""
     lines = text.splitlines()
     out: list[str] = []
-    idx = 0
-    while idx < len(lines):
-        line = lines[idx]
+    skip_until = 0
+    for idx, line in enumerate(lines):
+        if idx < skip_until:
+            continue
         match = _BLOCK_SCALAR_RE.match(line)
         if match:
-            body, idx = _collect_block_body(lines, idx + 1, _indent_of(line))
+            body, skip_until = _collect_block_body(lines, idx + 1, _indent_of(line))
             safe_body = body.replace("\\", "\\\\").replace('"', '\\"')
             out.append(f'{match.group(1)}"{safe_body}"')
             continue
         out.append(_TAG_TOKEN_RE.sub('"yaml_tag"', line))
-        idx += 1
     return "\n".join(out)
 
 

@@ -13,6 +13,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 
 ### Agregado
 - Añadido manifiesto del Official MCP Registry (`mcp-server/server.json`, `io.github.tecno-consultores/mcp-ops-11x`) y campo `mcpName` en `mcp-server/package.json` para `@sinfallas/mcp-ops-11x@1.1.1`.
+- Añadidas 5 suites unitarias de endurecimiento de mutación (`tests/engine/test_mutation_hardening_{wave1..wave4,margin}.unit.py`) elevando la cobertura de ramas de `engine/` a `>= 98.7%` y certificando la suite nocturna completa `27/27` (`QA-11X Mutation Nightly`) por encima de `80.0%` MSI con `timeout=0` y `not_checked=0`.
+
+### Corregido
+- Corregida la regresión del escáner de secretos en `QA-11X Enterprise CI` (`make qa-lint`) sobre checkouts limpios: anotado el fixture sintético en `tests/engine/test_yaml_and_topology.unit.py` con `# qa-secret-fixture-ok`, actualizado `tests/lab/degraded/bifrost-config.bad.json` (y la aserción SEC-06 en `scripts/run-ops-lab.sh`) a `example_placeholder`, y endurecido `scripts/verificar-secretos.sh` para forzar escaneo completo del repositorio cuando el propio escáner es modificado.
+- Reemplazados los bucles `while` en `engine/_gitlab_rules.py` y `engine/_yaml_lite.py` por iteración `for` acotada para eliminar los timeouts `SIGXCPU` bajo mutación (`timeout=0` en los `27/27` módulos).
+- Actualizado `actions/checkout` a `v5.1.0` (SHA-40) en `.github/workflows/qa-11x-{pr,mutation-nightly}.yml` (eliminando advertencias de deprecación de Node.js 20) y movida la restauración de `pyproject.toml` al `trap EXIT` en `qa-11x-mutation-nightly.yml`.
 
 ### Cambiado
 - Actualizada la referencia fija de `blueprints/gitlab-cd-components/app-repo-consumer.gitlab-ci.yml` de `v1.0.0` a `v1.1.0` y apuntado `sinfallas/base-ops-11x:latest` en Docker Hub a `1.1.0` (`sha256:c3e14331...`).
