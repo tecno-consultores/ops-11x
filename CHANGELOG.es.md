@@ -9,6 +9,11 @@ Todos los cambios relevantes en `tecno-consultores/ops-11x` se documentan en est
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/).
 
+## [Unreleased]
+
+### Corregido
+- Restaurada la sección obligatoria `## [Unreleased]` en `CHANGELOG.md` y `CHANGELOG.es.md` tras el release `v1.1.2` para que `make certify` (`certify_11x_gate`) apruebe en `QA-11X Enterprise CI`.
+
 ## [1.1.2] - 2026-12-22
 
 ### Seguridad
