@@ -413,7 +413,7 @@ def test_audit_hardening_workspace_compose_rules_and_cli(
     assert sarif["version"] == "2.1.0"
     driver = sarif["runs"][0]["tool"]["driver"]
     assert driver["name"] == "ops-11x-hardening-auditor"
-    assert driver["version"] == "1.1.0"
+    assert driver["version"] == "1.1.2"
     rules_map = {r["id"]: r["shortDescription"]["text"] for r in driver["rules"]}
     assert rules_map["CUSTOM-EXT-9"] == "External rule CUSTOM-EXT-9"
     assert "read_only: true" in rules_map["OPS-CNT-002"]
@@ -468,7 +468,7 @@ def test_audit_drift_tls_oshp_iac_errors_and_cli(
 
     clean = audit_drift(topo, DriftOptions(observed_state_path=snap))
     assert clean["runs"][0]["tool"]["driver"]["name"] == "ops-11x-audit-drift"
-    assert clean["runs"][0]["tool"]["driver"]["version"] == "1.1.0"
+    assert clean["runs"][0]["tool"]["driver"]["version"] == "1.1.2"
     assert clean["runs"][0]["results"] == []
 
     dirty_obs: dict[str, Any] = {

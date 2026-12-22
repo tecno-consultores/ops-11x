@@ -381,7 +381,7 @@ def _build_drift_sarif(findings: list[HardeningFinding]) -> dict[str, Any]:
                 "tool": {
                     "driver": {
                         "name": "ops-11x-audit-drift",
-                        "version": "1.1.0",
+                        "version": "1.1.2",
                         "rules": rules,
                     }
                 },

@@ -76,7 +76,7 @@ wheels = [
 
 [[package]]
 name = "base-ops-11x-ansible-env"
-version = "1.1.0"
+version = "1.1.2"
 source = { virtual = "." }
 dependencies = [
     { name = "ansible-core" },
@@ -88,7 +88,7 @@ dependencies = [
 requires-dist = [
     { name = "ansible-core", specifier = "==2.22.1" },
     { name = "ansible-lint", specifier = "==26.11.1" },
-    { name = "ops-11x", specifier = "==1.1.0" },
+    { name = "ops-11x", specifier = "==1.1.2" },
 ]
 
 [[package]]
@@ -329,11 +329,11 @@ wheels = [
 
 [[package]]
 name = "ops-11x"
-version = "1.1.0"
+version = "1.1.2"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/42/df/bb819b717b2c3ea595b315add69b1a39752c0f2d0564c83df119bd102057/ops_11x-1.1.0.tar.gz", hash = "sha256:8a3f73a7a9ec088cafc4742730be673b6e24119beed676e8067b05a9f4665b0f", size = 73798, upload-time = "2026-12-20T01:46:08.575Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f0/e9/24ee83f8bb8a10ba8a5593fedac91d07facd02aa7bcbb0e6c80a9ec2ecab/ops_11x-1.1.2.tar.gz", hash = "sha256:12bc1578928ea65276d838ac4aabbc925d72ff953c8891389eb071188dcb7e50", size = 75038, upload-time = "2026-12-22T20:10:04.316Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/13/ff/f01885368d46d820b3fbb5ff0e2f6ade6a49e9e3c65142c8431ba136f0d6/ops_11x-1.1.0-py3-none-any.whl", hash = "sha256:e43e97bd06843bc34ebfa470804f1dc530b8318f70b0a49ea9dbe04188ab4c82", size = 94607, upload-time = "2026-12-20T01:46:07.571Z" },
+    { url = "https://files.pythonhosted.org/packages/cf/0b/28d8254f2f40d646b23f9980e466c86c396e068fb25fc6a3b5d39fe69f2b/ops_11x-1.1.2-py3-none-any.whl", hash = "sha256:aceab40bf10b440f943c49f5268effa34cf9150812c520f6f3ac9e96cc263fee", size = 97881, upload-time = "2026-12-22T20:10:03.33Z" },
 ]
 
 [[package]]

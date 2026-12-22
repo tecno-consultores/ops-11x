@@ -9,7 +9,7 @@ Todos los cambios relevantes en `tecno-consultores/ops-11x` se documentan en est
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/).
 
-## [Unreleased]
+## [1.1.2] - 2026-12-22
 
 ### Seguridad
 - **Endurecimiento Ola 0 Fail-Closed (`SEG-01`, `SEG-09`, `SEG-18`, `SEG-21`, `SEG-22`, `ARQ-05`, `QA-09`, `QA-10`)**:

@@ -1332,7 +1332,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       const helpOut = execFileSync(process.execPath, [entryJs, "--help"], {
         encoding: "utf-8",
       });
-      assert.match(helpOut, /v1\.1\.1/);
+      assert.match(helpOut, /v1\.1\.2/);
       const pkgJson = JSON.parse(
         fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf-8"),
       ) as { name: string; version: string; mcpName?: string };
