@@ -69,6 +69,7 @@ _SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 _RULE_CATALOG: dict[str, str] = {
     "OPS-SEC-001": "Zero cleartext secrets or private keys (OPS-ZERO-CLEARTEXT-SECRETS-01)",
     "OPS-IMG-001": "Container images must be pinned by immutable @sha256 digest",
+    "OPS-IMG-SYNTHETIC-DIGEST": "Container image @sha256 digests must be genuine, never synthetic placeholders",
     "OPS-EXP-001": "Datastores must never bind to 0.0.0.0 (OPS-ZERO-EXPOSURE-01)",
     "OPS-CNT-001": "Privileged containers are forbidden (OPS-RULE-ZERO)",
     "OPS-CNT-002": "Compose services must set read_only: true and cap_drop: [ALL]",

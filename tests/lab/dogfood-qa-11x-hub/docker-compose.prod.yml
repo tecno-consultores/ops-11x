@@ -2,7 +2,7 @@
 # REQ-024: Hardened qa-11x-hub production Compose fixture (zero 0.0.0.0 DB binds, @sha256 pinned)
 services:
   qa-11x-hub:
-    image: "registry.tecnoconsultores.internal/tecno-consultores/qa-11x-hub@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    image: "registry.tecnoconsultores.internal/tecno-consultores/qa-11x-hub@sha256:0bec5531d169bbc5b78b3aee763870c6faef0faf4723aef985a1bfeeb9eac2fa"
     user: "1001:1001"
     read_only: true
     cap_drop: ["ALL"]

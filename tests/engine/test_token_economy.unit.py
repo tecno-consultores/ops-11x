@@ -139,8 +139,8 @@ def test_req075_req076_req079_cli_token_budgets_pass_fail_and_full_mode(
     clean_ws.mkdir()
     (clean_ws / "docker-compose.yml").write_text(
         'services:\n  app:\n    image: "registry.internal/app@sha256:'
-        + "a" * 64
-        + '"\n    read_only: true\n    cap_drop: ["ALL"]\n',
+        "85751f9af446c134c026868b32e38a75e1819ed0c7e51f35d3bef46cac344569"
+        '"\n    read_only: true\n    cap_drop: ["ALL"]\n',
         encoding="utf-8",
     )
 

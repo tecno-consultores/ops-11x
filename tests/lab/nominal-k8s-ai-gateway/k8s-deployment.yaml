@@ -30,7 +30,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: app
-          image: "registry.internal/ops11x-app@sha256:4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d20"
+          image: "registry.internal/ops11x-app@sha256:85751f9af446c134c026868b32e38a75e1819ed0c7e51f35d3bef46cac344569"
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001

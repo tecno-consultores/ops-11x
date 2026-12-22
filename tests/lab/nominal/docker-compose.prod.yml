@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 services:
   app:
-    image: "registry.internal/lab-nominal/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    image: "registry.internal/lab-nominal/app@sha256:85751f9af446c134c026868b32e38a75e1819ed0c7e51f35d3bef46cac344569"
     user: "1001:1001"
     read_only: true
     cap_drop: ["ALL"]

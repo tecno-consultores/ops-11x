@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -48,7 +50,10 @@ _PURE_VAR_IMG_RE = re.compile(
     r"^\$\{[A-Za-z_][A-Za-z0-9_:-]*\}(?:@\$\{[A-Za-z_][A-Za-z0-9_:-]*\})?$"
 )
 _LATEST_IMG_RE = re.compile(r"^\s*image\s*:\s*['\"]?([^'\"#\s]+)['\"]?")
-_SHA256_PIN_RE = re.compile(r"@sha256:(?:[a-fA-F0-9]{64}|\{\{[^}]+\}\})$")
+_SHA256_PIN_RE = re.compile(r"@sha256:(?:([a-fA-F0-9]{64})|\{\{[^}]+\}\})$")
+_SYNTHETIC_HEX_RUN_RE = re.compile(
+    r"(?:^0{8,}|([0-9a-f])\1{7,}|01234567|4b5c6d7e8f9a|deadbeef|cafebabe)"
+)
 _DB_EXPOSURE_RE = re.compile(
     r"(?:['\"]?(?:0\.0\.0\.0|\[::\]):(5432|6379|3306|27017|9200|2375|2376)\b"
     r"|^\s*-\s*['\"]?(5432|6379|3306|27017|9200|2375|2376):\d+)"
@@ -166,6 +171,48 @@ def _is_unpinned_image(img: str) -> bool:
     return not bool(_SHA256_PIN_RE.search(img))
 
 
+def is_synthetic_sha256_hex(hex_digest: str) -> bool:
+    """Detect placeholder/synthetic 64-hex digests via pattern and Shannon entropy (< 3.2 bits/char)."""
+    low = hex_digest.strip().lower()
+    if len(low) != 64:
+        return False
+    if _SYNTHETIC_HEX_RUN_RE.search(low):
+        return True
+    counts = Counter(low)
+    entropy = -sum((c / 64.0) * math.log2(c / 64.0) for c in counts.values())
+    return entropy < 3.2
+
+
+def _extract_sha256_hex(img: str) -> str | None:
+    match = _SHA256_PIN_RE.search(img)
+    return match.group(1) if match else None
+
+
+def _check_image_pin(uri: str, lineno: int, line: str) -> HardeningFinding | None:
+    match = _LATEST_IMG_RE.search(line)
+    if not match:
+        return None
+    img = match.group(1)
+    if _is_unpinned_image(img):
+        return HardeningFinding(
+            "OPS-IMG-001",
+            "HIGH",
+            uri,
+            lineno,
+            "Unpinned or :latest container image detected.",
+        )
+    hex_val = _extract_sha256_hex(img)
+    if hex_val and is_synthetic_sha256_hex(hex_val):
+        return HardeningFinding(
+            "OPS-IMG-SYNTHETIC-DIGEST",
+            "HIGH",
+            uri,
+            lineno,
+            "Synthetic or placeholder @sha256 image digest detected.",
+        )
+    return None
+
+
 def _check_secret_and_image(uri: str, lineno: int, line: str) -> list[HardeningFinding]:
     hits: list[HardeningFinding] = []
     if any(pat.search(line) for pat in _SECRET_PATTERNS):
@@ -178,17 +225,9 @@ def _check_secret_and_image(uri: str, lineno: int, line: str) -> list[HardeningF
                 "Cleartext credential or private key detected.",
             )
         )
-    match = _LATEST_IMG_RE.search(line)
-    if match and _is_unpinned_image(match.group(1)):
-        hits.append(
-            HardeningFinding(
-                "OPS-IMG-001",
-                "HIGH",
-                uri,
-                lineno,
-                "Unpinned or :latest container image detected.",
-            )
-        )
+    img_hit = _check_image_pin(uri, lineno, line)
+    if img_hit is not None:
+        hits.append(img_hit)
     return hits
 
 

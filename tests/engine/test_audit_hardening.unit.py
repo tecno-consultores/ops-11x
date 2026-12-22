@@ -37,7 +37,7 @@ def test_req_018_clean_hardened_workspace_emits_zero_findings(tmp_path: Path) ->
         """
 services:
   app:
-    image: "registry.internal/app@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    image: "registry.internal/app@sha256:85751f9af446c134c026868b32e38a75e1819ed0c7e51f35d3bef46cac344569"
     read_only: true
     cap_drop: ["ALL"]
 """,
@@ -225,13 +225,13 @@ def test_req_018_ingests_native_trivy_conftest_ansible_lint_and_flags_ro_socket(
         """
 services:
   docker-socket-proxy:
-    image: "tecnativa/docker-socket-proxy@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    image: "tecnativa/docker-socket-proxy@sha256:0bec5531d169bbc5b78b3aee763870c6faef0faf4723aef985a1bfeeb9eac2fa"
     read_only: true
     cap_drop: ["ALL"]
     volumes:
       - "/var/run/docker.sock:/var/run/docker.sock:ro"
   traefik:
-    image: "traefik@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    image: "traefik@sha256:85751f9af446c134c026868b32e38a75e1819ed0c7e51f35d3bef46cac344569"
     read_only: true
     cap_drop: ["ALL"]
     volumes:

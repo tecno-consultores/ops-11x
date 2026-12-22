@@ -180,13 +180,39 @@ def _make_cosign_bundle(raw_bytes: bytes) -> dict[str, Any]:
     }
 
 
+def _write_dr_receipt(tmp_path: Path, name: str = "dr_restore_report.json") -> Path:
+    from datetime import UTC, datetime
+
+    p = tmp_path / name
+    p.write_text(
+        json.dumps(
+            {
+                "status": "PASSED",
+                "backup_sha256": "85751f9af446c134c026868b32e38a75e1819ed0c7e51f35d3bef46cac344569",
+                "verified_at_utc": datetime.now(UTC).isoformat(),
+            }
+        ),
+        encoding="utf-8",
+    )
+    return p
+
+
 def test_req_003_req_019_deploy_gate_go_with_qa11x_and_fleet_lock(
     tmp_path: Path,
 ) -> None:
     """REQ-003 & REQ-019: Emits ops_deploy_verdict v1.0.0 GO when all checks pass."""
+    hmac_key = "unit-test-deploy-gate-hmac-0123456789"  # qa-secret-fixture-ok
     topo = _write_topology(tmp_path, require_qa=True, stateful=True)
-    att = _write_attestation(tmp_path, manifest_sha256=None)
+    att = _write_attestation(tmp_path, manifest_sha256=None, hmac_key=hmac_key)
     fleet = _write_fleet_lock(tmp_path, digest=DIGEST_NEW, certified=True)
+    fleet_sig = hmac.new(
+        hmac_key.encode("utf-8"), fleet.read_bytes(), hashlib.sha256
+    ).hexdigest()
+    (fleet.parent / f"{fleet.name}.hmac").write_text(
+        f"{fleet_sig}  {fleet.name}\n",
+        encoding="utf-8",
+    )
+    dr = _write_dr_receipt(tmp_path)
     verdict = evaluate_deploy_gate(
         DeployGateRequest(
             topology_path=topo,
@@ -196,6 +222,9 @@ def test_req_003_req_019_deploy_gate_go_with_qa11x_and_fleet_lock(
             attestation_path=att,
             fleet_lock_path=fleet,
             backup_verified=True,
+            dr_receipt_path=dr,
+            hmac_key=hmac_key,
+            fleet_hmac_key=hmac_key,
         )
     )
     assert verdict["schema_version"] == "1.0.0"
@@ -290,7 +319,10 @@ def test_req_019_edge_attestation_and_rollback_failures(tmp_path: Path) -> None:
     )
 
     valid_manifest = "a" * 64
-    ok_manifest_att = _write_attestation(tmp_path, manifest_sha256=valid_manifest)
+    hmac_key = "unit-test-manifest-hmac-0123456789"  # qa-secret-fixture-ok
+    ok_manifest_att = _write_attestation(
+        tmp_path, manifest_sha256=valid_manifest, hmac_key=hmac_key
+    )
     v_ok_m = evaluate_deploy_gate(
         DeployGateRequest(
             topology_path=topo,
@@ -299,6 +331,8 @@ def test_req_019_edge_attestation_and_rollback_failures(tmp_path: Path) -> None:
             rollback_digest=DIGEST_OLD,
             attestation_path=ok_manifest_att,
             backup_verified=True,
+            dr_receipt_path=_write_dr_receipt(tmp_path),
+            hmac_key=hmac_key,
         )
     )
     assert v_ok_m["verdict"] == "GO"
@@ -479,9 +513,16 @@ def test_c01_hmac_sha256_and_cosign_sidecars_pass_and_fail_closed(
     att_secret = "unit-test-attestation-hmac-material"  # qa-secret-fixture-ok
     fleet_secret = "unit-test-fleet-hmac-material"  # qa-secret-fixture-ok
 
-    # Embedded HMAC + unsigned fleet.lock passes when QA11X_ATTESTATION_HMAC_KEY is set
+    # Embedded HMAC + signed fleet.lock passes when QA11X_ATTESTATION_HMAC_KEY is set
     att_hmac = _write_attestation(tmp_path, filename="att_h.json", hmac_key=att_secret)
     fleet = _write_fleet_lock(tmp_path, filename="fleet_u.json")
+    fleet_sig = hmac.new(
+        att_secret.encode("utf-8"), fleet.read_bytes(), hashlib.sha256
+    ).hexdigest()
+    (fleet.parent / f"{fleet.name}.hmac").write_text(
+        f"{fleet_sig}  {fleet.name}\n",
+        encoding="utf-8",
+    )
     monkeypatch.setenv("QA11X_ATTESTATION_HMAC_KEY", att_secret)
     assert (
         evaluate_deploy_gate(
@@ -585,6 +626,33 @@ def test_c01_hmac_sha256_and_cosign_sidecars_pass_and_fail_closed(
     fleet_cosign_file.write_text(
         json.dumps(_make_cosign_bundle(fleet_bytes)), encoding="utf-8"
     )
+
+    # SEG-21 fail-closed: .cosign.bundle without key/OIDC identity MUST reject
+    assert (
+        evaluate_deploy_gate(
+            DeployGateRequest(
+                topology_path=topo,
+                target_app="hub",
+                image_digest=DIGEST_NEW,
+                attestation_path=att_unsigned,
+                fleet_lock_path=fleet,
+                hmac_key=att_secret,
+                fleet_hmac_key=fleet_secret,
+            )
+        )["verdict"]
+        == "NO_GO"
+    )
+
+    import subprocess as _sp
+
+    def _fake_cosign_ok(cmd: list[str], **_kwargs: object) -> _sp.CompletedProcess[str]:
+        return _sp.CompletedProcess(cmd, returncode=0, stdout="Verified OK", stderr="")
+
+    cosign_pub = tmp_path / "cosign.pub"
+    cosign_pub.write_text("FAKE_TEST_ONLY_COSIGN_PUB\n", encoding="utf-8")
+    monkeypatch.setattr(_sp, "run", _fake_cosign_ok)
+    monkeypatch.setenv("OPS11X_COSIGN_BIN", "/usr/bin/cosign")
+    monkeypatch.setenv("OPS11X_COSIGN_PUBLIC_KEY", str(cosign_pub))
 
     assert (
         evaluate_deploy_gate(
@@ -972,6 +1040,7 @@ def test_req_020_runbook_gen_emits_deterministic_commands_and_blocks_no_go(
             image_digest=DIGEST_NEW,
             rollback_digest=DIGEST_OLD,
             backup_verified=True,
+            dr_receipt_path=_write_dr_receipt(tmp_path),
         )
     )
     bundle = generate_release_runbook(topo_sem, go_verdict)
@@ -1000,6 +1069,7 @@ def test_req_019_req_020_cli_entrypoints(tmp_path: Path) -> None:
     """REQ-019 & REQ-020: CLI entrypoints write verdict JSON and render markdown/json runbooks."""
     topo = _write_topology(tmp_path, require_qa=False, stateful=True)
     verdict_file = tmp_path / "verdict.json"
+    dr_file = _write_dr_receipt(tmp_path)
     rc = gate_main(
         [
             "--topology",
@@ -1011,6 +1081,8 @@ def test_req_019_req_020_cli_entrypoints(tmp_path: Path) -> None:
             "--rollback-digest",
             DIGEST_OLD,
             "--backup-verified",
+            "--dr-receipt",
+            str(dr_file),
             "--output",
             str(verdict_file),
         ]

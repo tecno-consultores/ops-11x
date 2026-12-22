@@ -95,8 +95,25 @@ def test_req_026_deploy_gate_accepts_waves4_5_additive_attestation_fields(
         "mutation_mode": "incremental",
         "cosign_signature": {"tlog_upload": False, "verified": True},
     }
+    from datetime import UTC, datetime
+
+    from engine._deploy_crypto import compute_attestation_hmac
+
+    hmac_key = "m2-unit-test-hmac-key-0123456789abcdef"  # qa-secret-fixture-ok
     payload["attestation_sha256"] = compute_attestation_sha256(payload)
+    payload["hmac_sha256"] = compute_attestation_hmac(payload, hmac_key)
     att.write_text(json.dumps(payload), encoding="utf-8")
+    dr_receipt = tmp_path / "dr_restore_report.json"
+    dr_receipt.write_text(
+        json.dumps(
+            {
+                "status": "PASSED",
+                "backup_sha256": "85751f9af446c134c026868b32e38a75e1819ed0c7e51f35d3bef46cac344569",
+                "verified_at_utc": datetime.now(UTC).isoformat(),
+            }
+        ),
+        encoding="utf-8",
+    )
     verdict = evaluate_deploy_gate(
         DeployGateRequest(
             topology_path=topo,
@@ -105,6 +122,8 @@ def test_req_026_deploy_gate_accepts_waves4_5_additive_attestation_fields(
             rollback_digest=DIGEST_B,
             attestation_path=att,
             backup_verified=True,
+            dr_receipt_path=dr_receipt,
+            hmac_key=hmac_key,
         )
     )
     assert verdict["verdict"] == "GO"

@@ -73,9 +73,12 @@ main() {
     -w /app \
     "${QA_PYTHON_IMAGE}" \
     python3 - <<'PY'
+import hashlib
+import hmac
 import json
 import shutil
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 from engine.analyze_plan import analyze_plan
@@ -92,6 +95,38 @@ DIGEST_VIRGIN = "sha256:99999999999999999999999999999999999999999999999999999999
 DIGEST_NOMINAL = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 DIGEST_PREV = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 DIGEST_HUB = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+LAB_HMAC_KEY = "FAKE_TEST_ONLY_OPS_LAB_HMAC_KEY"
+
+
+def _signed_artifacts(src_dir: Path, tmp_root: Path, app_name: str) -> tuple[Path, Path, Path]:
+    dest = tmp_root / f"signed-{app_name}"
+    dest.mkdir(parents=True, exist_ok=True)
+    att_dst = dest / "pr_verdict_attestation.json"
+    fleet_dst = dest / "fleet.lock.json"
+    att_bytes = (src_dir / ".agents/artifacts/pr_verdict_attestation.json").read_bytes()
+    fleet_bytes = (src_dir / "dist/fleet.lock.json").read_bytes()
+    att_dst.write_bytes(att_bytes)
+    fleet_dst.write_bytes(fleet_bytes)
+    att_mac = hmac.new(LAB_HMAC_KEY.encode("utf-8"), att_bytes, hashlib.sha256).hexdigest()
+    fleet_mac = hmac.new(LAB_HMAC_KEY.encode("utf-8"), fleet_bytes, hashlib.sha256).hexdigest()
+    (dest / "pr_verdict_attestation.json.hmac").write_text(
+        f"hmac-sha256:{att_mac}  pr_verdict_attestation.json\n", encoding="utf-8"
+    )
+    (dest / "fleet.lock.json.hmac").write_text(
+        f"hmac-sha256:{fleet_mac}  fleet.lock.json\n", encoding="utf-8"
+    )
+    receipt = dest / "dr_restore_report.json"
+    receipt.write_text(
+        json.dumps(
+            {
+                "status": "PASSED",
+                "backup_sha256": hashlib.sha256(f"{app_name}-backup".encode()).hexdigest(),
+                "verified_at_utc": datetime.now(tz=UTC).isoformat(),
+            }
+        ),
+        encoding="utf-8",
+    )
+    return att_dst, fleet_dst, receipt
 
 # 1. Virgin (REQ-023)
 virgin_dir = LAB / "virgin"
@@ -117,17 +152,21 @@ n_info = inspect_workspace_topology(nom_dir)
 assert n_info["sops_configured"] is True and n_info["stateful"] is True
 n_sarif = audit_workspace(nom_dir)
 assert n_sarif["runs"][0]["results"] == []
-n_gate = evaluate_deploy_gate(
-    DeployGateRequest(
-        topology_path=nom_dir / "client-topology.yaml",
-        target_app="nominal-app",
-        image_digest=DIGEST_NOMINAL,
-        rollback_digest=DIGEST_PREV,
-        attestation_path=nom_dir / ".agents/artifacts/pr_verdict_attestation.json",
-        fleet_lock_path=nom_dir / "dist/fleet.lock.json",
-        backup_verified=True,
+with tempfile.TemporaryDirectory(prefix="ops11x-nominal-") as nom_tmp:
+    n_att, n_fleet, n_receipt = _signed_artifacts(nom_dir, Path(nom_tmp), "nominal-app")
+    n_gate = evaluate_deploy_gate(
+        DeployGateRequest(
+            topology_path=nom_dir / "client-topology.yaml",
+            target_app="nominal-app",
+            image_digest=DIGEST_NOMINAL,
+            rollback_digest=DIGEST_PREV,
+            attestation_path=n_att,
+            fleet_lock_path=n_fleet,
+            backup_verified=True,
+            dr_receipt_path=n_receipt,
+            hmac_key=LAB_HMAC_KEY,
+        )
     )
-)
 assert n_gate["verdict"] == "GO"
 n_rb = generate_release_runbook(nom_dir / "client-topology.yaml", n_gate)
 assert DIGEST_PREV in n_rb["markdown"]
@@ -309,17 +348,21 @@ assert h_info["qa11x_contracts"]["calm_models"] == ["architecture/qa-11x-hub.cal
 h_sarif = audit_workspace(hub_dir)
 blocking = [r for r in h_sarif["runs"][0]["results"] if r["level"] in ("error", "warning")]
 assert blocking == [], f"Unexpected hub findings: {blocking}"
-h_gate = evaluate_deploy_gate(
-    DeployGateRequest(
-        topology_path=hub_dir / "client-topology.yaml",
-        target_app="qa-11x-hub",
-        image_digest=DIGEST_HUB,
-        rollback_digest=DIGEST_PREV,
-        attestation_path=hub_dir / ".agents/artifacts/pr_verdict_attestation.json",
-        fleet_lock_path=hub_dir / "dist/fleet.lock.json",
-        backup_verified=True,
+with tempfile.TemporaryDirectory(prefix="ops11x-hub-") as hub_tmp:
+    h_att, h_fleet, h_receipt = _signed_artifacts(hub_dir, Path(hub_tmp), "qa-11x-hub")
+    h_gate = evaluate_deploy_gate(
+        DeployGateRequest(
+            topology_path=hub_dir / "client-topology.yaml",
+            target_app="qa-11x-hub",
+            image_digest=DIGEST_HUB,
+            rollback_digest=DIGEST_PREV,
+            attestation_path=h_att,
+            fleet_lock_path=h_fleet,
+            backup_verified=True,
+            dr_receipt_path=h_receipt,
+            hmac_key=LAB_HMAC_KEY,
+        )
     )
-)
 assert h_gate["verdict"] == "GO"
 h_rb = generate_release_runbook(hub_dir / "client-topology.yaml", h_gate)
 assert h_rb["metadata"]["live_mutations_executed"] == 0

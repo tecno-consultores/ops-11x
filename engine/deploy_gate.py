@@ -8,7 +8,6 @@ import argparse
 import json
 import os
 import re
-import stat
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -34,6 +33,12 @@ from engine._deploy_crypto import (
     verify_attestation_sidecars,
     verify_fleet_lock_sidecars,
 )
+from engine._deploy_dr import (
+    exists_file_or_symlink,
+    validate_dr_receipt,
+    validate_safe_output_path,
+)
+from engine._deploy_dr import read_secret_key_file as read_secret_key_file
 from engine.inspect_topology import (
     TopologyValidationError,
     is_topology_stateful,
@@ -41,6 +46,7 @@ from engine.inspect_topology import (
 )
 
 _APP_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+_validate_dr_receipt = validate_dr_receipt
 
 
 @dataclass(frozen=True)
@@ -54,6 +60,7 @@ class DeployGateRequest:
     attestation_path: Path | None = None
     fleet_lock_path: Path | None = None
     backup_verified: bool = False
+    dr_receipt_path: Path | None = None
     hmac_key: str | None = None
     fleet_hmac_key: str | None = None
 
@@ -92,11 +99,15 @@ def _check_release_identifiers(req: DeployGateRequest, acc: _EvalAccumulator) ->
 
 
 def _exists_file_or_symlink(path: Path) -> bool:
-    return path.is_file() or path.is_symlink()
+    return exists_file_or_symlink(path)
 
 
 def _evaluate_qa11x_attestation(
-    require_verdict: bool, req: DeployGateRequest, acc: _EvalAccumulator
+    require_verdict: bool,
+    req: DeployGateRequest,
+    acc: _EvalAccumulator,
+    *,
+    environment: str = "",
 ) -> dict[str, Any]:
     if not require_verdict:
         _record(
@@ -111,12 +122,14 @@ def _evaluate_qa11x_attestation(
             "manifest_sha256": None,
         }
     att_path = req.attestation_path
-    if att_path is None or not _exists_file_or_symlink(att_path):
+    if att_path is None or not exists_file_or_symlink(att_path):
         _record(
             acc, "QA11X_ATTESTATION", "FAILED", "Missing pr_verdict_attestation.json"
         )
         return {"required": True, "status": "FAILED", "manifest_sha256": None}
-    return _validate_attestation_file(att_path, req.hmac_key, acc)
+    return _validate_attestation_file(
+        att_path, req.hmac_key, acc, environment=environment
+    )
 
 
 def _valid_manifest_or_none(data: Any) -> str | None:
@@ -128,21 +141,26 @@ def _valid_manifest_or_none(data: Any) -> str | None:
 
 def _check_attestation_payload_and_sidecars(
     att_path: Path,
-    raw_bytes: bytes,
-    data: Any,
+    payload_pair: tuple[bytes, Any],
     explicit_hmac_key: str | None,
+    environment: str = "",
 ) -> str | None:
+    raw_bytes, data = payload_pair
     field_err = validate_attestation_fields(data)
     if field_err is not None:
         return field_err
     hmac_key = resolve_attestation_hmac_key(explicit_hmac_key)
-    if hmac_key is None and is_hmac_required():
+    if hmac_key is None and is_hmac_required(environment=environment):
         return "OPS11X_REQUIRE_HMAC=1 requires an attestation HMAC key"
     return verify_attestation_sidecars(att_path, raw_bytes, data, hmac_key)
 
 
 def _validate_attestation_file(
-    att_path: Path, explicit_hmac_key: str | None, acc: _EvalAccumulator
+    att_path: Path,
+    explicit_hmac_key: str | None,
+    acc: _EvalAccumulator,
+    *,
+    environment: str = "",
 ) -> dict[str, Any]:
     try:
         raw_bytes, data = read_strict_json_file(att_path)
@@ -151,7 +169,7 @@ def _validate_attestation_file(
         return {"required": True, "status": "FAILED", "manifest_sha256": None}
     valid_manifest = _valid_manifest_or_none(data)
     err = _check_attestation_payload_and_sidecars(
-        att_path, raw_bytes, data, explicit_hmac_key
+        att_path, (raw_bytes, data), explicit_hmac_key, environment
     )
     if err is not None:
         _record(acc, "QA11X_ATTESTATION", "FAILED", err)
@@ -166,13 +184,13 @@ def _validate_attestation_file(
 
 
 def _evaluate_fleet_lock(
-    req: DeployGateRequest, acc: _EvalAccumulator
+    req: DeployGateRequest, acc: _EvalAccumulator, *, environment: str = ""
 ) -> dict[str, Any]:
     lock_path = req.fleet_lock_path
     if lock_path is None:
         _record(acc, "FLEET_LOCK_PARITY", "SKIPPED", "No fleet.lock.json provided")
         return {"evaluated": False, "status": "SKIPPED"}
-    if not _exists_file_or_symlink(lock_path):
+    if not exists_file_or_symlink(lock_path):
         _record(
             acc,
             "FLEET_LOCK_PARITY",
@@ -180,20 +198,21 @@ def _evaluate_fleet_lock(
             f"fleet.lock.json not found: {lock_path}",
         )
         return {"evaluated": True, "status": "FAILED"}
-    return _validate_fleet_lock_file(lock_path, req, acc)
+    return _validate_fleet_lock_file(lock_path, req, acc, environment=environment)
 
 
 def _check_fleet_payload_and_sidecars(
     lock_path: Path,
-    raw_bytes: bytes,
-    data: Any,
+    payload_pair: tuple[bytes, Any],
     req: DeployGateRequest,
+    environment: str = "",
 ) -> str | None:
+    raw_bytes, data = payload_pair
     data_err = validate_fleet_lock_data(data, req.image_digest)
     if data_err is not None:
         return data_err
     fleet_key, require_hmac = resolve_fleet_hmac_key(req.fleet_hmac_key, req.hmac_key)
-    if is_hmac_required():
+    if is_hmac_required(environment=environment):
         if fleet_key is None:
             return "OPS11X_REQUIRE_HMAC=1 requires a fleet HMAC signing key"
         require_hmac = True
@@ -201,14 +220,20 @@ def _check_fleet_payload_and_sidecars(
 
 
 def _validate_fleet_lock_file(
-    lock_path: Path, req: DeployGateRequest, acc: _EvalAccumulator
+    lock_path: Path,
+    req: DeployGateRequest,
+    acc: _EvalAccumulator,
+    *,
+    environment: str = "",
 ) -> dict[str, Any]:
     try:
         raw_bytes, data = read_strict_json_file(lock_path)
     except (OSError, UnicodeDecodeError, ValueError) as exc:
         _record(acc, "FLEET_LOCK_PARITY", "FAILED", f"Invalid fleet.lock.json: {exc}")
         return {"evaluated": True, "status": "FAILED"}
-    err = _check_fleet_payload_and_sidecars(lock_path, raw_bytes, data, req)
+    err = _check_fleet_payload_and_sidecars(
+        lock_path, (raw_bytes, data), req, environment
+    )
     if err is not None:
         _record(acc, "FLEET_LOCK_PARITY", "FAILED", err)
         return {"evaluated": True, "status": "FAILED"}
@@ -219,6 +244,19 @@ def _validate_fleet_lock_file(
         "fleet.lock.json v1.0 certified digest parity verified",
     )
     return {"evaluated": True, "status": "PASSED"}
+
+
+def _stateful_backup_error(
+    backup: dict[str, Any], req: DeployGateRequest
+) -> str | None:
+    has_logical_dump = backup.get("logical_dump") in ("pg_dump", "mysqldump")
+    if (
+        backup.get("engine") != "restic"
+        or not has_logical_dump
+        or not req.backup_verified
+    ):
+        return "OPS-BACKUP-BEFORE-MUTATE-01 requires verified Restic backup + logical dump + DR receipt"
+    return validate_dr_receipt(req.dr_receipt_path)
 
 
 def _evaluate_backup_and_rollback(
@@ -236,22 +274,16 @@ def _evaluate_backup_and_rollback(
         )
         _check_optional_rollback(req.rollback_digest, acc)
         return
-    backup = topology["backup"]
-    has_logical_dump = backup.get("logical_dump") in ("pg_dump", "mysqldump")
-    if backup.get("engine") == "restic" and has_logical_dump and req.backup_verified:
+    err = _stateful_backup_error(topology["backup"], req)
+    if err is None:
         _record(
             acc,
             "RESTIC_BACKUP_POLICY",
             "PASSED",
-            "Encrypted Restic backup + logical dump verified",
+            "Encrypted Restic backup, logical dump, and verifiable DR receipt passed",
         )
     else:
-        _record(
-            acc,
-            "RESTIC_BACKUP_POLICY",
-            "FAILED",
-            "OPS-BACKUP-BEFORE-MUTATE-01 requires verified Restic backup + logical dump",
-        )
+        _record(acc, "RESTIC_BACKUP_POLICY", "FAILED", err)
     _check_stateful_rollback(req.rollback_digest, req.image_digest, acc)
 
 
@@ -320,9 +352,10 @@ def evaluate_deploy_gate(req: DeployGateRequest) -> dict[str, Any]:
     )
     _check_release_identifiers(req, acc)
     stateful = is_topology_stateful(topology)
+    env_name = str(topology["environment"])
     require_qa = bool(topology["artifact_delivery"]["require_qa11x_verdict"])
-    qa_meta = _evaluate_qa11x_attestation(require_qa, req, acc)
-    fleet_meta = _evaluate_fleet_lock(req, acc)
+    qa_meta = _evaluate_qa11x_attestation(require_qa, req, acc, environment=env_name)
+    fleet_meta = _evaluate_fleet_lock(req, acc, environment=env_name)
     _evaluate_backup_and_rollback(topology, req, stateful, acc)
     verdict = "GO" if not acc.blockers else "NO_GO"
     return {
@@ -358,48 +391,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--hmac-key-file", default=None)
     parser.add_argument("--fleet-hmac-key-file", default=None)
     parser.add_argument("--backup-verified", action="store_true")
+    parser.add_argument("--dr-receipt", default=None)
     parser.add_argument("--output", default=None)
     add_dual_ux_flags(parser)
     return parser.parse_args(argv)
-
-
-def _is_unsafe_key_raw_path(raw_path: str) -> bool:
-    return "\x00" in raw_path or ".." in Path(raw_path).parts
-
-
-def _validate_secret_key_path(raw_path: str) -> Path:
-    if _is_unsafe_key_raw_path(raw_path):
-        raise ValueError(f"SEC-PATH-01 unsafe key file path: {raw_path}")
-    key_path = Path(raw_path)
-    if key_path.is_symlink() or not key_path.is_file():
-        raise ValueError(
-            f"SEC-PATH-01 key file must be a regular non-symlink file: {raw_path}"
-        )
-    if stat.S_IMODE(key_path.stat().st_mode) & 0o077:
-        raise ValueError(f"Key file permissions must be 0600 or stricter: {raw_path}")
-    return key_path
-
-
-def read_secret_key_file(raw_path: str | None) -> str | None:
-    if not raw_path:
-        return None
-    key_path = _validate_secret_key_path(raw_path)
-    secret = key_path.read_text(encoding="utf-8").strip()
-    if not secret:
-        raise ValueError(f"Key file is empty: {raw_path}")
-    return secret
-
-
-def _validate_safe_output_path(raw_output: str) -> Path:
-    cleaned = raw_output.strip()
-    if not cleaned or "\x00" in cleaned:
-        raise ValueError("SEC-PATH-01 empty or NUL output path rejected")
-    out_path = Path(cleaned)
-    if ".." in out_path.parts:
-        raise ValueError(f"SEC-PATH-01 path traversal rejected: {raw_output}")
-    if out_path.is_symlink():
-        raise ValueError(f"SEC-PATH-01 symlink output rejected: {out_path.name}")
-    return out_path
 
 
 def _opt_path(raw: str | None) -> Path | None:
@@ -410,7 +405,7 @@ def _emit_json_output(
     result: dict[str, Any], out_path: str | None, human_mode: bool = False
 ) -> None:
     if out_path:
-        target = _validate_safe_output_path(out_path)
+        target = validate_safe_output_path(out_path)
         target.parent.mkdir(parents=True, exist_ok=True)
         rendered = json.dumps(result, indent=2, sort_keys=True) + "\n"
         flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
@@ -454,6 +449,7 @@ def main(argv: list[str] | None = None) -> int:
             attestation_path=_opt_path(args.attestation),
             fleet_lock_path=_opt_path(args.fleet_lock),
             backup_verified=bool(args.backup_verified),
+            dr_receipt_path=_opt_path(args.dr_receipt),
             hmac_key=read_secret_key_file(args.hmac_key_file),
             fleet_hmac_key=read_secret_key_file(args.fleet_hmac_key_file),
         )

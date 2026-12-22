@@ -4,17 +4,19 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
 import hashlib
 import hmac
 import json
 import os
 import re
-import shutil
-import subprocess  # nosec B404
 from pathlib import Path
 from typing import Any
+
+from engine._deploy_cosign import (
+    run_cosign_verify_blob,
+    validate_cosign_bin,
+    validate_cosign_doc,
+)
 
 DIGEST_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -23,8 +25,8 @@ _HMAC_PREFIX = "hmac-sha256:"
 _ATTESTATION_HMAC_ENVS = ("QA11X_ATTESTATION_HMAC_KEY", "QA11X_ATTESTATION_KEY")
 _FLEET_HMAC_ENV = "FLEET_SIGNING_KEY"
 _REQUIRE_HMAC_ENV = "OPS11X_REQUIRE_HMAC"
-_SIGSTORE_BUNDLE_PREFIX = "application/vnd.dev.sigstore.bundle"
-_COSIGN_VERIFY_TIMEOUT_S = 30
+_ALLOW_UNSIGNED_ENV = "OPS11X_ALLOW_UNSIGNED_ATTESTATION"
+_validate_cosign_bin = validate_cosign_bin
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -65,10 +67,6 @@ def is_valid_digest(value: Any) -> bool:
     return isinstance(value, str) and bool(DIGEST_RE.fullmatch(value))
 
 
-def _is_non_empty_dict(value: Any) -> bool:
-    return isinstance(value, dict) and bool(value)
-
-
 def _first_non_empty(values: tuple[str | None, ...]) -> str | None:
     for raw in values:
         if raw is not None and raw.strip():
@@ -76,9 +74,16 @@ def _first_non_empty(values: tuple[str | None, ...]) -> str | None:
     return None
 
 
-def is_hmac_required() -> bool:
-    """Return True when operator enforces mandatory HMAC verification via env."""
-    return os.environ.get(_REQUIRE_HMAC_ENV, "").strip() in ("1", "true", "yes")
+def is_hmac_required(*, environment: str = "") -> bool:
+    """Fail-closed default: HMAC verification is required unless explicitly disabled outside production."""
+    if environment.strip().lower() == "production":
+        return True
+    if os.environ.get(_ALLOW_UNSIGNED_ENV, "").strip().lower() in ("1", "true", "yes"):
+        return False
+    raw = os.environ.get(_REQUIRE_HMAC_ENV, "").strip().lower()
+    if raw in ("0", "false", "no"):
+        return False
+    return True
 
 
 def resolve_attestation_hmac_key(explicit_key: str | None = None) -> str | None:
@@ -175,10 +180,6 @@ def _parse_checksum_line(
 
 def _is_valid_digest_match(stored: str | None, expected: str) -> bool:
     return stored is not None and hmac.compare_digest(stored, expected)
-
-
-def _is_valid_bytes_match(decoded: bytes | None, expected: bytes) -> bool:
-    return decoded is not None and hmac.compare_digest(decoded, expected)
 
 
 def verify_optional_sha256_sidecar(artifact_path: Path, raw_bytes: bytes) -> str | None:
@@ -299,131 +300,11 @@ def verify_attestation_hmac(
     return None
 
 
-def _decode_strict_b64(raw_val: Any) -> bytes | None:
-    if not isinstance(raw_val, str):
-        return None
-    try:
-        decoded = base64.b64decode(raw_val.encode("ascii"), validate=True)
-    except (ValueError, binascii.Error):
-        return None
-    return decoded if decoded else None
-
-
-def _is_sigstore_media_type(media: Any) -> bool:
-    return (
-        isinstance(media, str)
-        and media.startswith(_SIGSTORE_BUNDLE_PREFIX)
-        and media.endswith("+json")
-    )
-
-
-def _validate_cosign_envelope(doc: Any, bundle_name: str) -> str | None:
-    if not isinstance(doc, dict):
-        return f"Cosign bundle must be a JSON object: {bundle_name}"
-    if not _is_sigstore_media_type(doc.get("mediaType")):
-        return f"Invalid Cosign bundle mediaType: {bundle_name}"
-    if not _is_non_empty_dict(doc.get("verificationMaterial")):
-        return f"Cosign bundle missing verificationMaterial: {bundle_name}"
-    return None
-
-
-def _validate_cosign_message_digest(
-    msg_digest: Any, raw_bytes: bytes, bundle_name: str
-) -> str | None:
-    if not isinstance(msg_digest, dict):
-        return f"Cosign bundle missing messageDigest: {bundle_name}"
-    if msg_digest.get("algorithm") != "SHA2_256":
-        return f"Cosign bundle requires SHA2_256 algorithm: {bundle_name}"
-    decoded = _decode_strict_b64(msg_digest.get("digest"))
-    expected = hashlib.sha256(raw_bytes).digest()
-    if not _is_valid_bytes_match(decoded, expected):
-        return f"Cosign bundle SHA-256 digest mismatch: {bundle_name}"
-    return None
-
-
-def _validate_cosign_signature(
-    doc: dict[str, Any], raw_bytes: bytes, bundle_name: str
-) -> str | None:
-    msg_sig = doc.get("messageSignature")
-    if not isinstance(msg_sig, dict):
-        return f"Cosign bundle missing messageSignature: {bundle_name}"
-    if _decode_strict_b64(msg_sig.get("signature")) is None:
-        return f"Cosign bundle missing or invalid base64 signature: {bundle_name}"
-    return _validate_cosign_message_digest(
-        msg_sig.get("messageDigest"), raw_bytes, bundle_name
-    )
-
-
 def _parse_bundle_doc(text: str, bundle_name: str) -> tuple[Any, str | None]:
     try:
         return strict_json_loads(text), None
     except ValueError as exc:
         return None, f"Malformed Cosign bundle {bundle_name}: {exc}"
-
-
-def _validate_cosign_doc(doc: Any, raw_bytes: bytes, bundle_name: str) -> str | None:
-    env_err = _validate_cosign_envelope(doc, bundle_name)
-    if env_err is not None:
-        return env_err
-    return _validate_cosign_signature(doc, raw_bytes, bundle_name)
-
-
-def _cosign_verifier_args(artifact_path: Path, bundle_path: Path) -> list[str] | None:
-    pub_key = os.environ.get("OPS11X_COSIGN_PUBLIC_KEY", "").strip()
-    ident = os.environ.get("OPS11X_COSIGN_CERT_IDENTITY", "").strip()
-    issuer = os.environ.get("OPS11X_COSIGN_CERT_OIDC_ISSUER", "").strip()
-    if pub_key:
-        return [
-            "verify-blob",
-            "--key",
-            pub_key,
-            "--bundle",
-            str(bundle_path),
-            str(artifact_path),
-        ]
-    if ident and issuer:
-        return [
-            "verify-blob",
-            "--certificate-identity",
-            ident,
-            "--certificate-oidc-issuer",
-            issuer,
-            "--bundle",
-            str(bundle_path),
-            str(artifact_path),
-        ]
-    return None
-
-
-def _exec_cosign(
-    cosign_bin: str, verify_args: list[str], bundle_name: str
-) -> str | None:
-    try:
-        proc = subprocess.run(  # noqa: S603  # nosec B603
-            [cosign_bin, *verify_args],
-            capture_output=True,
-            text=True,
-            timeout=_COSIGN_VERIFY_TIMEOUT_S,
-            check=False,
-        )
-        if proc.returncode != 0:
-            return f"Cosign cryptographic signature verification failed: {bundle_name}"
-        return None
-    except (OSError, subprocess.SubprocessError) as exc:
-        return f"Cosign verify-blob execution failed: {exc}"
-
-
-def _run_cosign_verify_blob(artifact_path: Path, bundle_path: Path) -> str | None:
-    verify_args = _cosign_verifier_args(artifact_path, bundle_path)
-    if verify_args is None:
-        return None
-    env_bin = os.environ.get("OPS11X_COSIGN_BIN", "").strip()
-    cosign_bin = env_bin if env_bin else shutil.which("cosign")
-    if not cosign_bin:
-        return (
-            "Cosign cryptographic verification requested but 'cosign' binary not found"
-        )
-    return _exec_cosign(cosign_bin, verify_args, bundle_path.name)
 
 
 def verify_optional_cosign_bundle(artifact_path: Path, raw_bytes: bytes) -> str | None:
@@ -435,7 +316,7 @@ def verify_optional_cosign_bundle(artifact_path: Path, raw_bytes: bytes) -> str 
     doc, parse_err = _parse_bundle_doc(text, bundle_path.name)
     if parse_err is not None:
         return parse_err
-    struct_err = _validate_cosign_doc(doc, raw_bytes, bundle_path.name)
+    struct_err = validate_cosign_doc(doc, raw_bytes, bundle_path.name)
     if struct_err is not None:
         return struct_err
-    return _run_cosign_verify_blob(artifact_path, bundle_path)
+    return run_cosign_verify_blob(artifact_path, bundle_path)

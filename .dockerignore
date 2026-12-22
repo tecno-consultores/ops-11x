@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Exclude local secrets, caches, VCS metadata, and ephemeral test artifacts from Docker build contexts.
+.git/
+.gitignore
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.*.example
+!**/.env.*.example
+.agents/.cache/
+graphify-out/
+mcp-server/graphify-out/
+mcp-server/node_modules/
+mcp-server/dist/
+mcp-server/coverage/
+mcp-server/.stryker-tmp/
+__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.mutmut-cache
+mutants/
+coverage/
+reports/

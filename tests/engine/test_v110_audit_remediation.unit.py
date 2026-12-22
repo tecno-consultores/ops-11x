@@ -268,10 +268,15 @@ def test_req085_cosign_verify_blob_delegation_fails_closed(
         ),
         encoding="utf-8",
     )
-    # Without verifier env configured, structural + SHA-256 passes
+    # Without verifier env configured, Cosign bundle MUST fail closed (Ola 0 security gate)
     monkeypatch.delenv("OPS11X_COSIGN_PUBLIC_KEY", raising=False)
     monkeypatch.delenv("OPS11X_COSIGN_CERT_IDENTITY", raising=False)
-    assert verify_optional_cosign_bundle(art, raw) is None
+    err_no_key = verify_optional_cosign_bundle(art, raw)
+    assert err_no_key is not None
+    assert (
+        "neither OPS11X_COSIGN_PUBLIC_KEY nor OIDC identity/issuer configured"
+        in err_no_key
+    )
 
     # With verifier env configured and failing cosign run, fails closed (works on noexec /tmp)
     import subprocess as _sp

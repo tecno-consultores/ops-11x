@@ -11,6 +11,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 
 ## [Unreleased]
 
+### Seguridad
+- **Endurecimiento Ola 0 Fail-Closed (`SEG-01`, `SEG-09`, `SEG-18`, `SEG-21`, `SEG-22`, `ARQ-05`, `QA-09`, `QA-10`)**:
+  - Verificación de `.cosign.bundle` en modo fail-closed cuando faltan `OPS11X_COSIGN_PUBLIC_KEY` o identidad/emisor OIDC, validación estricta de `OPS11X_COSIGN_BIN` y `OPS11X_PYTHON_BIN`, y `OPS11X_REQUIRE_HMAC=True` por defecto (incondicional en `production`).
+  - Exigido recibo JSON verificable `--dr-receipt` en topologías stateful dentro de `engine/deploy_gate.py` (rechazando auto-declaración `--backup-verified` sin recibo) y reenvío de `dr_receipt_path` en `mcp-server/src/server.ts`.
+  - Sustituidos los 5 digests `@sha256:` sintéticos en Ansible/Helm por digests OCI reales, añadida la regla `OPS-IMG-SYNTHETIC-DIGEST` en `engine/_sarif_rules.py`, reemplazados los checksums TOFU de `docker/base-ops-11x/Dockerfile` por pines SHA-256 fijos AMD64/ARM64 para los 11 binarios, sustituidos 5 healthchecks estáticos `test -r`/`test -d` por sondas reales, añadido `.dockerignore`, `read_only: true` en `docker-compose.qa.yml`, rechazo de `.env*` > `0600` en `scripts/verificar-secretos.sh`, compuerta Mode 1 (`$0` offline) anti Tool-Poisoning, prueba nativa OpenTofu (`inventory_output.tftest.hcl`), expansión de `mutmut` y spec EARS `docs/specs/features/v112-ola0-hardening.spec.md`.
+
 ### Agregado
 - Añadido manifiesto del Official MCP Registry (`mcp-server/server.json`, `io.github.tecno-consultores/mcp-ops-11x`) y campo `mcpName` en `mcp-server/package.json` para `@sinfallas/mcp-ops-11x@1.1.1`.
 - Añadidas 5 suites unitarias de endurecimiento de mutación (`tests/engine/test_mutation_hardening_{wave1..wave4,margin}.unit.py`) elevando la cobertura de ramas de `engine/` a `>= 98.7%` y certificando la suite nocturna completa `27/27` (`QA-11X Mutation Nightly`) por encima de `80.0%` MSI con `timeout=0` y `not_checked=0`.

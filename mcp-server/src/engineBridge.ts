@@ -185,6 +185,11 @@ export function resolvePythonRuntime(
   const hasRepoEngine = existsSync(join(repoRoot, "engine", "__init__.py"));
   const explicitBin = env.OPS11X_PYTHON_BIN?.trim();
   if (explicitBin) {
+    if (!isValidPythonExecutable(explicitBin)) {
+      throw new Error(
+        `Invalid or disallowed OPS11X_PYTHON_BIN executable path: '${explicitBin}'`,
+      );
+    }
     return { pythonBin: explicitBin, useRepoPythonPath: hasRepoEngine };
   }
   if (hasRepoEngine) {

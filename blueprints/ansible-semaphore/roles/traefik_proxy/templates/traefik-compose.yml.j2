@@ -3,10 +3,13 @@
 services:
 {% if (ops11x_traefik_provider_mode | default('socket_proxy_ro')) == 'socket_proxy_ro' %}
   docker-socket-proxy:
-    image: "tecnativa/docker-socket-proxy@sha256:0000000000000000000000000000000000000000000000000000000000000001"
+    image: "tecnativa/docker-socket-proxy:0.3.0@sha256:0bec5531d169bbc5b78b3aee763870c6faef0faf4723aef985a1bfeeb9eac2fa"
     user: "65534:65534"
     read_only: true
     restart: unless-stopped
+    cpus: "0.5"
+    mem_limit: 64m
+    pids_limit: 64
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=16m
       - /run:rw,noexec,nosuid,nodev,size=16m
@@ -23,19 +26,32 @@ services:
       BUILD: "0"
     volumes:
       - "/var/run/docker.sock:/var/run/docker.sock:ro"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2375/_ping >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     networks:
       - ops11x_socket_proxy_internal
 {% endif %}
 
   traefik:
-    image: "traefik@sha256:0000000000000000000000000000000000000000000000000000000000000002"
+    image: "traefik:v3.3.4@sha256:85751f9af446c134c026868b32e38a75e1819ed0c7e51f35d3bef46cac344569"
     user: "65532:65532"
     read_only: true
     restart: unless-stopped
+    cpus: "1.0"
+    mem_limit: 256m
+    pids_limit: 128
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "traefik healthcheck --ping || wget -qO- http://127.0.0.1:8082/metrics >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     command:
       - "--api.dashboard=false"
       - "--entrypoints.websecure.address=:8443"

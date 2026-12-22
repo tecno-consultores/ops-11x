@@ -49,21 +49,57 @@ def test_req_023_trimodal_virgin_nominal_degraded_fixtures(tmp_path: Path) -> No
     )
     assert v_gate["verdict"] == "GO"
 
+    import hashlib
+    import hmac
+    from datetime import UTC, datetime
+
+    from engine._deploy_crypto import compute_attestation_hmac
+
     nominal_dir = LAB_ROOT / "nominal"
     assert inspect_workspace_topology(nominal_dir)["sops_configured"] is True
     assert audit_workspace(nominal_dir)["runs"][0]["results"] == []
+    nom_key = "lab-nominal-hmac-key-0123456789abcdef"  # qa-secret-fixture-ok
+    nom_att_doc = json.loads(
+        (
+            nominal_dir / ".agents" / "artifacts" / "pr_verdict_attestation.json"
+        ).read_text(encoding="utf-8")
+    )
+    nom_att_doc["hmac_sha256"] = compute_attestation_hmac(nom_att_doc, nom_key)
+    nom_att = tmp_path / "nom_att.json"
+    nom_att.write_text(json.dumps(nom_att_doc), encoding="utf-8")
+    nom_fleet = tmp_path / "nom_fleet.lock.json"
+    nom_fleet_bytes = (nominal_dir / "dist" / "fleet.lock.json").read_bytes()
+    nom_fleet.write_bytes(nom_fleet_bytes)
+    nom_sig = hmac.new(
+        nom_key.encode("utf-8"), nom_fleet_bytes, hashlib.sha256
+    ).hexdigest()
+    (tmp_path / "nom_fleet.lock.json.hmac").write_text(
+        f"{nom_sig}  nom_fleet.lock.json\n",
+        encoding="utf-8",
+    )
+    nom_dr = tmp_path / "nom_dr.json"
+    nom_dr.write_text(
+        json.dumps(
+            {
+                "status": "PASSED",
+                "backup_sha256": "85751f9af446c134c026868b32e38a75e1819ed0c7e51f35d3bef46cac344569",
+                "verified_at_utc": datetime.now(UTC).isoformat(),
+            }
+        ),
+        encoding="utf-8",
+    )
     n_gate = evaluate_deploy_gate(
         DeployGateRequest(
             topology_path=nominal_dir / "client-topology.yaml",
             target_app="nominal-app",
             image_digest=DIGEST_NOMINAL,
             rollback_digest=DIGEST_PREV,
-            attestation_path=nominal_dir
-            / ".agents"
-            / "artifacts"
-            / "pr_verdict_attestation.json",
-            fleet_lock_path=nominal_dir / "dist" / "fleet.lock.json",
+            attestation_path=nom_att,
+            fleet_lock_path=nom_fleet,
             backup_verified=True,
+            dr_receipt_path=nom_dr,
+            hmac_key=nom_key,
+            fleet_hmac_key=nom_key,
         )
     )
     assert n_gate["verdict"] == "GO"
@@ -101,8 +137,16 @@ def test_req_023_trimodal_virgin_nominal_degraded_fixtures(tmp_path: Path) -> No
         generate_release_runbook(deg / "client-topology.yaml", d_gate)
 
 
-def test_req_024_dogfood_qa11x_hub_topology_audit_gate_and_runbook() -> None:
+def test_req_024_dogfood_qa11x_hub_topology_audit_gate_and_runbook(
+    tmp_path: Path,
+) -> None:
     """REQ-024: Validates qa-11x-hub ssh_existing dogfooding end-to-end offline with 0 live mutations."""
+    import hashlib
+    import hmac
+    from datetime import UTC, datetime
+
+    from engine._deploy_crypto import compute_attestation_hmac
+
     hub_dir = LAB_ROOT / "dogfood-qa-11x-hub"
     info = inspect_workspace_topology(hub_dir)
     assert info["provider"] == "ssh_existing"
@@ -117,18 +161,48 @@ def test_req_024_dogfood_qa11x_hub_topology_audit_gate_and_runbook() -> None:
     ]
     assert blocking == []
 
+    hub_key = "lab-hub-hmac-key-0123456789abcdef"  # qa-secret-fixture-ok
+    hub_att_doc = json.loads(
+        (hub_dir / ".agents" / "artifacts" / "pr_verdict_attestation.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    hub_att_doc["hmac_sha256"] = compute_attestation_hmac(hub_att_doc, hub_key)
+    hub_att = tmp_path / "hub_att.json"
+    hub_att.write_text(json.dumps(hub_att_doc), encoding="utf-8")
+    hub_fleet = tmp_path / "hub_fleet.lock.json"
+    hub_fleet_bytes = (hub_dir / "dist" / "fleet.lock.json").read_bytes()
+    hub_fleet.write_bytes(hub_fleet_bytes)
+    hub_sig = hmac.new(
+        hub_key.encode("utf-8"), hub_fleet_bytes, hashlib.sha256
+    ).hexdigest()
+    (tmp_path / "hub_fleet.lock.json.hmac").write_text(
+        f"{hub_sig}  hub_fleet.lock.json\n",
+        encoding="utf-8",
+    )
+    hub_dr = tmp_path / "hub_dr.json"
+    hub_dr.write_text(
+        json.dumps(
+            {
+                "status": "PASSED",
+                "backup_sha256": "0bec5531d169bbc5b78b3aee763870c6faef0faf4723aef985a1bfeeb9eac2fa",
+                "verified_at_utc": datetime.now(UTC).isoformat(),
+            }
+        ),
+        encoding="utf-8",
+    )
     verdict = evaluate_deploy_gate(
         DeployGateRequest(
             topology_path=hub_dir / "client-topology.yaml",
             target_app="qa-11x-hub",
             image_digest=DIGEST_HUB,
             rollback_digest=DIGEST_PREV,
-            attestation_path=hub_dir
-            / ".agents"
-            / "artifacts"
-            / "pr_verdict_attestation.json",
-            fleet_lock_path=hub_dir / "dist" / "fleet.lock.json",
+            attestation_path=hub_att,
+            fleet_lock_path=hub_fleet,
             backup_verified=True,
+            dr_receipt_path=hub_dr,
+            hmac_key=hub_key,
+            fleet_hmac_key=hub_key,
         )
     )
     assert verdict["verdict"] == "GO"

@@ -288,12 +288,14 @@ def test_sidecars_strict_json_helpers_and_env_resolution(
         "OPS11X_REQUIRE_HMAC",
     ):
         monkeypatch.delenv(env_k, raising=False)
-    assert is_hmac_required() is False
+    assert is_hmac_required() is True
+    assert is_hmac_required(environment="staging") is True
     for truthy in ("1", "true", "yes", " 1 "):
         monkeypatch.setenv("OPS11X_REQUIRE_HMAC", truthy)
         assert is_hmac_required() is True
     monkeypatch.setenv("OPS11X_REQUIRE_HMAC", "0")
-    assert is_hmac_required() is False
+    assert is_hmac_required(environment="staging") is False
+    assert is_hmac_required(environment="production") is True
 
     monkeypatch.setenv("QA11X_ATTESTATION_KEY", "  k-legacy  ")
     assert resolve_attestation_hmac_key("  ") == "k-legacy"
@@ -492,7 +494,9 @@ def test_sidecars_cosign_bundle_and_exec(
         assert verify_optional_cosign_bundle(art, raw) == expected
 
     bundle_p.write_text(json.dumps(_valid_cosign_bundle(raw)), encoding="utf-8")
-    assert verify_optional_cosign_bundle(art, raw) is None
+    err_unverified = verify_optional_cosign_bundle(art, raw)
+    assert err_unverified is not None
+    assert "OPS11X_COSIGN_PUBLIC_KEY" in err_unverified
 
 
 def test_sidecars_cosign_verify_blob_exec(

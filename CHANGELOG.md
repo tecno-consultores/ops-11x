@@ -11,6 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security
+- **Ola 0 Fail-Closed Hardening (`SEG-01`, `SEG-09`, `SEG-18`, `SEG-21`, `SEG-22`, `ARQ-05`, `QA-09`, `QA-10`)**:
+  - Made Cosign bundle verification fail-closed whenever `.cosign.bundle` exists without `OPS11X_COSIGN_PUBLIC_KEY` or OIDC identity/issuer, added `OPS11X_COSIGN_BIN` & `OPS11X_PYTHON_BIN` executable allowlist validation, and defaulted `OPS11X_REQUIRE_HMAC` to `True` (unconditionally `True` in `production`).
+  - Required verifiable fresh `--dr-receipt` JSON evidence on stateful topologies in `engine/deploy_gate.py` (rejecting bare `--backup-verified` self-attestation) and forwarded `dr_receipt_path` in `mcp-server/src/server.ts`.
+  - Replaced all 5 synthetic `@sha256:` placeholders across Ansible/Helm blueprints with real OCI digests, added `OPS-IMG-SYNTHETIC-DIGEST` detection in `engine/_sarif_rules.py`, replaced TOFU checksum downloads in `docker/base-ops-11x/Dockerfile` with hardcoded AMD64/ARM64 SHA-256 pins for all 11 binaries, replaced 5 static `test -r`/`test -d` healthchecks with real probes, added root `.dockerignore`, hardened `docker-compose.qa.yml` (`read_only: true`), enforced `0600` `.env*` permissions in `scripts/verificar-secretos.sh`, added blocking Mode 1 (`$0` offline) MCP Tool-Poisoning tests, OpenTofu native test (`inventory_output.tftest.hcl`), expanded `mutmut` targets, and EARS spec `docs/specs/features/v112-ola0-hardening.spec.md`.
+
 ### Added
 - Added Official MCP Registry manifest (`mcp-server/server.json`, `io.github.tecno-consultores/mcp-ops-11x`) and `mcpName` in `mcp-server/package.json` for `@sinfallas/mcp-ops-11x@1.1.1`.
 - Added 5 mutation-hardening unit test suites (`tests/engine/test_mutation_hardening_{wave1..wave4,margin}.unit.py`) raising `engine/` coverage to `>= 98.7%` and certifying the full `27/27` `QA-11X Mutation Nightly` suite above `80.0%` MSI with `timeout=0` and `not_checked=0`.

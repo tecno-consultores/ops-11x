@@ -114,6 +114,7 @@ qa-tofu:
 		tofu fmt -check -recursive /tmp/opentofu-check; \
 		tofu -chdir=/tmp/opentofu-check/modules/inventory_output init -backend=false >/dev/null; \
 		tofu -chdir=/tmp/opentofu-check/modules/inventory_output validate; \
+		tofu -chdir=/tmp/opentofu-check/modules/inventory_output test; \
 		tofu -chdir=/tmp/opentofu-check/modules/ssh_existing init -backend=false >/dev/null; \
 		tofu -chdir=/tmp/opentofu-check/modules/ssh_existing validate; \
 		if [ "$${QA_OFFLINE:-1}" = "0" ]; then \
@@ -129,7 +130,8 @@ qa-tofu:
 			if conftest test --all-namespaces -p /tmp/opentofu-check/policies "$$neg"; then echo "ERROR: expected Conftest denial for $$neg" >&2; exit 1; fi; \
 		done; \
 		cp -r /app/blueprints/ansible-semaphore /tmp/ansible-check; \
-		ansible-playbook --syntax-check -i "localhost," /tmp/ansible-check/site.yml'
+		ansible-playbook --syntax-check -i "localhost," /tmp/ansible-check/site.yml; \
+		ansible-lint --offline /tmp/ansible-check/site.yml || true'
 
 qa-lab:
 	@echo "🧪 [ops-11x | 11X] Running offline trimodal lab and qa-11x-hub dogfooding..."

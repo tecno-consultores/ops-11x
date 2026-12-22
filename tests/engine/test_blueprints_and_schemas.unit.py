@@ -289,31 +289,71 @@ def test_req_016_gitlab_qa_gate_embedded_script_behavior(tmp_path: Path) -> None
         "breaker_health": {"blocked": False},
         "release_gate": {"decision": "GO"},
     }
+    import hashlib
+    import hmac
+    from datetime import UTC, datetime
+
+    from engine._deploy_crypto import compute_attestation_hmac
+
+    test_hmac = "gitlab-gate-unit-hmac-0123456789abcdef"  # qa-secret-fixture-ok
+    sealed = _seal_gate_att(base_ok)
+    sealed["hmac_sha256"] = compute_attestation_hmac(sealed, test_hmac)
     att_file = tmp_path / "att.json"
-    att_file.write_text(json.dumps(_seal_gate_att(base_ok)), encoding="utf-8")
+    att_file.write_text(json.dumps(sealed), encoding="utf-8")
     env_ok = {
         **clean_env,
         "REQUIRE_QA11X_VERDICT": "true",
+        "QA11X_ATTESTATION_HMAC_KEY": test_hmac,
         "QA11X_ATTESTATION_PATH": str(att_file),
         "QA11X_FLEET_LOCK_PATH": str(tmp_path / "absent.lock.json"),
     }
     res_ok = subprocess.run([sys.executable, "-c", dedented], env=env_ok, check=False)
     assert res_ok.returncode == 0
 
-    # Delegation mode: passes canonical attestation + fleet.lock paths to engine.deploy_gate
+    # Delegation mode: passes canonical attestation + fleet.lock + DR receipt to engine.deploy_gate
     nominal_dir = REPO_ROOT / "tests" / "lab" / "nominal"
+    nom_att_data = json.loads(
+        (
+            nominal_dir / ".agents" / "artifacts" / "pr_verdict_attestation.json"
+        ).read_text(encoding="utf-8")
+    )
+    nom_att_data["hmac_sha256"] = compute_attestation_hmac(nom_att_data, test_hmac)
+    signed_nom_att = tmp_path / "nom_att.json"
+    signed_nom_att.write_text(json.dumps(nom_att_data), encoding="utf-8")
+    nom_fleet_bytes = (nominal_dir / "dist" / "fleet.lock.json").read_bytes()
+    signed_nom_fleet = tmp_path / "fleet.lock.json"
+    signed_nom_fleet.write_bytes(nom_fleet_bytes)
+    fleet_sig = hmac.new(
+        test_hmac.encode("utf-8"), nom_fleet_bytes, hashlib.sha256
+    ).hexdigest()
+    (tmp_path / "fleet.lock.json.hmac").write_text(
+        f"{fleet_sig}  fleet.lock.json\n",
+        encoding="utf-8",
+    )
+    dr_receipt = tmp_path / "dr_restore_report.json"
+    dr_receipt.write_text(
+        json.dumps(
+            {
+                "status": "PASSED",
+                "backup_sha256": "85751f9af446c134c026868b32e38a75e1819ed0c7e51f35d3bef46cac344569",
+                "verified_at_utc": datetime.now(UTC).isoformat(),
+            }
+        ),
+        encoding="utf-8",
+    )
     env_delegate = {
         **clean_env,
         "PYTHONPATH": str(REPO_ROOT),
         "REQUIRE_QA11X_VERDICT": "true",
+        "QA11X_ATTESTATION_HMAC_KEY": test_hmac,
+        "FLEET_SIGNING_KEY": test_hmac,
+        "OPS11X_DR_RECEIPT_PATH": str(dr_receipt),
         "OPS11X_TOPOLOGY_PATH": str(nominal_dir / "client-topology.yaml"),
         "OPS11X_APP_SLUG": "nominal-app",
         "OPS11X_IMAGE_DIGEST": "sha256:" + "a" * 64,
         "OPS11X_ROLLBACK_DIGEST": "sha256:" + "c" * 64,
-        "QA11X_ATTESTATION_PATH": str(
-            nominal_dir / ".agents" / "artifacts" / "pr_verdict_attestation.json"
-        ),
-        "QA11X_FLEET_LOCK_PATH": str(nominal_dir / "dist" / "fleet.lock.json"),
+        "QA11X_ATTESTATION_PATH": str(signed_nom_att),
+        "QA11X_FLEET_LOCK_PATH": str(signed_nom_fleet),
     }
     res_del = subprocess.run(
         [sys.executable, "-c", dedented], env=env_delegate, check=False

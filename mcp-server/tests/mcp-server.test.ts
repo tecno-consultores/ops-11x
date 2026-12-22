@@ -30,9 +30,10 @@ import {
 } from "../src/server";
 
 const DIGEST_NEW =
-  "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+  "sha256:85751f9af446c134c026868b32e38a75e1819ed0c7e51f35d3bef46cac344569";
 const DIGEST_OLD =
-  "sha256:2222222222222222222222222222222222222222222222222222222222222222";
+  "sha256:0bec5531d169bbc5b78b3aee763870c6faef0faf4723aef985a1bfeeb9eac2fa";
+const TEST_HMAC_KEY = "FAKE_TEST_ONLY_MCP_OPS11X_HMAC_KEY";
 
 function makeTempWorkspace(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-mcp-test-"));
@@ -91,27 +92,52 @@ function makeTempWorkspace(): string {
     .createHash("sha256")
     .update(JSON.stringify(attCore))
     .digest("hex");
+  const attHmac = crypto
+    .createHmac("sha256", TEST_HMAC_KEY)
+    .update(JSON.stringify(attCore))
+    .digest("hex");
   fs.writeFileSync(
     path.join(dir, ".agents", "artifacts", "pr_verdict_attestation.json"),
-    JSON.stringify({ ...attCore, attestation_sha256: attSha }),
+    JSON.stringify({
+      ...attCore,
+      attestation_sha256: attSha,
+      hmac_sha256: attHmac,
+    }),
+  );
+  const fleetRaw = JSON.stringify({
+    schema_version: "1.0",
+    manifest_sha256: `sha256:${"4".repeat(64)}`,
+    certified_at: "2026-12-15T20:00:00Z",
+    images: [
+      {
+        id: "qa-11x-hub",
+        group: "qa-11x",
+        repo: "registry.internal/app",
+        tag: "1.0.0",
+        digest: DIGEST_NEW,
+        platforms: ["linux/amd64", "linux/arm64"],
+        certified: true,
+      },
+    ],
+  });
+  fs.writeFileSync(path.join(dir, "fleet.lock.json"), fleetRaw);
+  const fleetMac = crypto
+    .createHmac("sha256", TEST_HMAC_KEY)
+    .update(fleetRaw)
+    .digest("hex");
+  fs.writeFileSync(
+    path.join(dir, "fleet.lock.json.hmac"),
+    `hmac-sha256:${fleetMac}  fleet.lock.json\n`,
   );
   fs.writeFileSync(
-    path.join(dir, "fleet.lock.json"),
+    path.join(dir, "dr_restore_report.json"),
     JSON.stringify({
-      schema_version: "1.0",
-      manifest_sha256: `sha256:${"4".repeat(64)}`,
-      certified_at: "2026-12-15T20:00:00Z",
-      images: [
-        {
-          id: "qa-11x-hub",
-          group: "qa-11x",
-          repo: "registry.internal/app",
-          tag: "1.0.0",
-          digest: DIGEST_NEW,
-          platforms: ["linux/amd64", "linux/arm64"],
-          certified: true,
-        },
-      ],
+      status: "PASSED",
+      backup_sha256: crypto
+        .createHash("sha256")
+        .update("mcp-test-backup")
+        .digest("hex"),
+      verified_at_utc: new Date().toISOString(),
     }),
   );
   fs.writeFileSync(
@@ -224,19 +250,31 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       assert.equal(sarif.version, "2.1.0");
       assert.equal(sarif.runs[0].results.length, 0);
 
-      const gateRes = await client.callTool({
-        name: "evaluate_deploy_gate",
-        arguments: {
-          workspace_path: ws,
-          topology_path: "client-topology.json",
-          target_app: "qa-11x-hub",
-          image_digest: DIGEST_NEW,
-          rollback_digest: DIGEST_OLD,
-          attestation_path: ".agents/artifacts/pr_verdict_attestation.json",
-          fleet_lock_path: "fleet.lock.json",
-          backup_verified: true,
-        },
-      });
+      const prevHmac = process.env.QA11X_ATTESTATION_HMAC_KEY;
+      process.env.QA11X_ATTESTATION_HMAC_KEY = TEST_HMAC_KEY;
+      let gateRes: Record<string, unknown>;
+      try {
+        gateRes = await client.callTool({
+          name: "evaluate_deploy_gate",
+          arguments: {
+            workspace_path: ws,
+            topology_path: "client-topology.json",
+            target_app: "qa-11x-hub",
+            image_digest: DIGEST_NEW,
+            rollback_digest: DIGEST_OLD,
+            attestation_path: ".agents/artifacts/pr_verdict_attestation.json",
+            fleet_lock_path: "fleet.lock.json",
+            dr_receipt_path: "dr_restore_report.json",
+            backup_verified: true,
+          },
+        });
+      } finally {
+        if (prevHmac === undefined) {
+          delete process.env.QA11X_ATTESTATION_HMAC_KEY;
+        } else {
+          process.env.QA11X_ATTESTATION_HMAC_KEY = prevHmac;
+        }
+      }
       const verdict = JSON.parse(getTextPayload(gateRes));
       assert.equal(verdict.schema_version, "1.0.0");
       assert.equal(verdict.verdict, "GO");
@@ -1206,7 +1244,14 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       });
 
       // Deterministic missing-engine test using empty PATH + OPS11X_PYTHON_BIN pointing to stub failing with No module named engine
-      const failStub = path.join(binDir, "python3-missing");
+      const stubMissingDir = path.join(tmp, "stub-missing");
+      const stubEnvDir = path.join(tmp, "stub-env");
+      const stubLongDir = path.join(tmp, "stub-long");
+      const stubVanishDir = path.join(tmp, "stub-vanish");
+      for (const dir of [stubMissingDir, stubEnvDir, stubLongDir, stubVanishDir]) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      const failStub = path.join(stubMissingDir, "python3");
       fs.writeFileSync(
         failStub,
         "#!/bin/sh\necho \"No module named 'engine' secret_token=abc123456\" >&2\nexit 1\n",
@@ -1225,7 +1270,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       assert.equal(missingRes.stderr.includes("abc123456"), false);
 
       // Verify childEnv strips SECRET_HOST_TOKEN and PYTHONPATH when useRepoPythonPath=false
-      const envProbe = path.join(binDir, "python3-env");
+      const envProbe = path.join(stubEnvDir, "python3");
       fs.writeFileSync(
         envProbe,
         '#!/bin/sh\nprintf "SEC=%s|PY=%s" "${SECRET_HOST_TOKEN:-unset}" "${PYTHONPATH:-unset}"\n',
@@ -1241,15 +1286,27 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       assert.equal(envRes.exitCode, 0);
       assert.equal(envRes.stdout, "SEC=unset|PY=unset");
 
-      // Non-numeric exec error code defaults to 1 and truncates > 2048 chars stderr
+      // Disallowed / missing OPS11X_PYTHON_BIN rejected fail-closed; vanishing valid binary returns exitCode 1
+      assert.throws(
+        () =>
+          createPythonEngineExecutor(tmp, {
+            PATH: binDir,
+            OPS11X_PYTHON_BIN: path.join(binDir, "does-not-exist-py"),
+          }),
+        /Invalid or disallowed OPS11X_PYTHON_BIN/,
+      );
+      const vanishBin = path.join(stubVanishDir, "python3");
+      fs.writeFileSync(vanishBin, "#!/bin/sh\nexit 0\n");
+      fs.chmodSync(vanishBin, 0o755);
       const badBinExec = createPythonEngineExecutor(tmp, {
         PATH: binDir,
-        OPS11X_PYTHON_BIN: path.join(binDir, "does-not-exist-py"),
+        OPS11X_PYTHON_BIN: vanishBin,
       });
+      fs.unlinkSync(vanishBin);
       const badBinRes = await badBinExec("engine.inspect_topology", []);
       assert.equal(badBinRes.exitCode, 1);
 
-      const longErrStub = path.join(binDir, "python3-longerr");
+      const longErrStub = path.join(stubLongDir, "python3");
       fs.writeFileSync(
         longErrStub,
         `#!/bin/sh\necho "${"X".repeat(2200)}" >&2\nexit 2\n`,

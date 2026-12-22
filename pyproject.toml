@@ -122,6 +122,11 @@ only_mutate = [
     "engine/_k8s_rules.py",
     "engine/_ai_rules.py",
     "engine/_drift_ssrf.py",
+    "engine/_deploy_cosign.py",
+    "engine/_deploy_crypto.py",
+    "engine/_deploy_dr.py",
+    "engine/_deploy_sidecars.py",
+    "engine/deploy_gate.py",
 ]
 mutate_only_covered_lines = true
 pytest_add_cli_args = ["-x", "--no-cov", "-p", "no:deepeval", "-m", "not integration"]

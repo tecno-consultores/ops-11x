@@ -41,9 +41,26 @@ def _find_repo_root() -> Path:
 
 
 REPO_ROOT = _find_repo_root()
-DIGEST_1 = "sha256:" + "1" * 64
-DIGEST_2 = "sha256:" + "2" * 64
+DIGEST_1 = "sha256:85751f9af446c134c026868b32e38a75e1819ed0c7e51f35d3bef46cac344569"
+DIGEST_2 = "sha256:0bec5531d169bbc5b78b3aee763870c6faef0faf4723aef985a1bfeeb9eac2fa"
 _MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)#]+)(?:#[^)]+)?\)")
+
+
+def _write_dr_receipt(ws: Path) -> Path:
+    from datetime import UTC, datetime
+
+    p = ws / "dr_restore_report.json"
+    p.write_text(
+        json.dumps(
+            {
+                "status": "PASSED",
+                "backup_sha256": DIGEST_1.removeprefix("sha256:"),
+                "verified_at_utc": datetime.now(UTC).isoformat(),
+            }
+        ),
+        encoding="utf-8",
+    )
+    return p
 
 
 def _write_nominal_workspace(ws: Path, *, stateful: bool = True) -> Path:
@@ -126,6 +143,7 @@ def test_mandate1_unified_cli_human_and_json_all_subcommands(
     (ws / "bad-compose.yml").unlink()
 
     # gate GO -> runbook OK; gate NO_GO -> exit 1
+    dr_receipt = _write_dr_receipt(ws)
     assert (
         ops_cli_main(
             [
@@ -139,6 +157,8 @@ def test_mandate1_unified_cli_human_and_json_all_subcommands(
                 "--rollback-digest",
                 DIGEST_2,
                 "--backup-verified",
+                "--dr-receipt",
+                str(dr_receipt),
                 "--json",
             ]
         )
@@ -346,6 +366,7 @@ def test_mandate1_individual_engine_validators_dual_ux_flags(
     assert audit_main(["--workspace", str(ws), "--human"]) == 0
     assert "OPS-AUDIT-000" in capsys.readouterr().out
 
+    dr_receipt = _write_dr_receipt(ws)
     assert (
         gate_main(
             [
@@ -358,6 +379,8 @@ def test_mandate1_individual_engine_validators_dual_ux_flags(
                 "--rollback-digest",
                 DIGEST_2,
                 "--backup-verified",
+                "--dr-receipt",
+                str(dr_receipt),
                 "--human",
             ]
         )
@@ -378,6 +401,8 @@ def test_mandate1_individual_engine_validators_dual_ux_flags(
                 "--rollback-digest",
                 DIGEST_2,
                 "--backup-verified",
+                "--dr-receipt",
+                str(dr_receipt),
                 "--output",
                 str(verdict_path),
             ]

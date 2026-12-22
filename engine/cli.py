@@ -122,6 +122,7 @@ def _register_core_subcommands(sub: Any) -> None:
     p_gate.add_argument("--hmac-key-file", default=None)
     p_gate.add_argument("--fleet-hmac-key-file", default=None)
     p_gate.add_argument("--backup-verified", action="store_true")
+    p_gate.add_argument("--dr-receipt", default=None)
     _add_global_json_flag(p_gate)
 
     p_rb = sub.add_parser("runbook", help="Generate operator deploy/rollback runbook.")
@@ -252,6 +253,7 @@ def _run_gate(args: argparse.Namespace) -> dict[str, Any]:
         attestation_path=_opt_resolved(args.attestation),
         fleet_lock_path=_opt_resolved(args.fleet_lock),
         backup_verified=bool(args.backup_verified),
+        dr_receipt_path=_opt_resolved(args.dr_receipt),
         hmac_key=read_secret_key_file(args.hmac_key_file),
         fleet_hmac_key=read_secret_key_file(args.fleet_hmac_key_file),
     )

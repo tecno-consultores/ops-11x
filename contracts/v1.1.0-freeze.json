@@ -21,8 +21,8 @@
     "schemas/ops-blast-radius.schema.json": "6c34f6556667c4dfbb3456f6b7857acc035368eab80a84e6bb609cb43d6a1afe",
     "schemas/ops-dr-report.schema.json": "bb113c70a24f4304f62fd70913a309abff106fc2f0a72e169f6ff5a08d5a51ab",
     "docker/base-ops-11x/fleet-manifest-entry.json": "6367872b76caadb1f91dc78702c5e404a6754630c9967d5d7ef31db7cfcaefc9",
-    "architecture/ops-11x.calm.json": "2f5f25a93500e683bd23c5a15bad7213d7483010a07282b2e34c54afec681a62",
-    "mcp-server/src/server.ts": "1d1d4a07ece8d97a7f52c333cfe1953da6600f80d01209a0c28677c84e9771c1",
+    "architecture/ops-11x.calm.json": "8e1f1c2d09111dba65b782417a8c335384e9cd4000130aaa2bdcd039e082ae10",
+    "mcp-server/src/server.ts": "7a23af10db539bf8cbf12574f69cd339572075c4f29af555a4958fc9e32bf90b",
     "engine/__init__.py": "99a07ce6d323149d146a16d2247a10925d1b4c0088532249b8f7a66e6f015920"
   }
 }

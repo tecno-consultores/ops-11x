@@ -101,7 +101,7 @@ function registerAuditHardeningTool(
   server.registerTool(
     "audit_infra_hardening",
     {
-      description: "Offline hardening audit (summary; SARIF cached).",
+      description: "Offline hardening audit (summary/SARIF).",
       inputSchema: z
         .object({
           workspace_path: z.string().min(1),
@@ -148,7 +148,7 @@ function registerEvaluateDeployGateTool(
   server.registerTool(
     "evaluate_deploy_gate",
     {
-      description: "Deploy gate (attestation, fleet.lock, Restic, N-1).",
+      description: "Deploy gate (verdict, lock, DR, N-1).",
       inputSchema: z
         .object({
           workspace_path: z.string().min(1),
@@ -158,6 +158,7 @@ function registerEvaluateDeployGateTool(
           rollback_digest: z.string().min(1).optional(),
           attestation_path: z.string().min(1).optional(),
           fleet_lock_path: z.string().min(1).optional(),
+          dr_receipt_path: z.string().min(1).optional(),
           backup_verified: z.boolean().optional(),
         })
         .strict(),
@@ -188,6 +189,12 @@ function registerEvaluateDeployGateTool(
           args.push(
             "--fleet-lock",
             resolveSafeWorkspaceFile(ws, input.fleet_lock_path),
+          );
+        }
+        if (input.dr_receipt_path !== undefined) {
+          args.push(
+            "--dr-receipt",
+            resolveSafeWorkspaceFile(ws, input.dr_receipt_path),
           );
         }
         if (input.backup_verified === true) {

@@ -15,7 +15,8 @@
     OPS11X_COSIGN_PUBLIC_KEY: ""
     OPS11X_COSIGN_CERT_IDENTITY: ""
     OPS11X_COSIGN_CERT_OIDC_ISSUER: ""
-    OPS11X_REQUIRE_HMAC: "0"
+    OPS11X_DR_RECEIPT_PATH: ""
+    OPS11X_REQUIRE_HMAC: "1"
   script:
     - |
       set -euo pipefail
@@ -30,6 +31,9 @@
           --image-digest "${OPS11X_IMAGE_DIGEST}"
           --attestation "${QA11X_ATTESTATION_PATH}"
           --backup-verified)
+        if [ -n "${OPS11X_DR_RECEIPT_PATH}" ]; then
+          cmd+=(--dr-receipt "${OPS11X_DR_RECEIPT_PATH}")
+        fi
         if [ -f "${QA11X_FLEET_LOCK_PATH}" ]; then
           cmd+=(--fleet-lock "${QA11X_FLEET_LOCK_PATH}")
         fi

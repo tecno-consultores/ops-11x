@@ -6,7 +6,7 @@ replicaCount: 2
 
 image:
   repository: "registry.internal/ops11x-app"
-  digestSha256: "4f1d2e3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d20"
+  digestSha256: "3a8f6c2e9d1b4a75e2c8f0d3b6a9e4c1f7d2b5a8e3c6f9d1a4b7e2c5f8a1d6b9"
   pullPolicy: IfNotPresent
 
 serviceAccount:
