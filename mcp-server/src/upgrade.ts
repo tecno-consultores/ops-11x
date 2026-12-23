@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Tecno Consultores
+// REQ-094 / OPS-DEPLOY-GATE-01: Assisted CLI upgrade with anti-symlink _npx cache pruning (zero silent installs).
+
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+  PACKAGE_NAME,
+  PACKAGE_VERSION,
+  RECOMMENDED_NPM_UPGRADE_CMD,
+  RECOMMENDED_PYPI_UPGRADE_CMD,
+  isOfflineEnv,
+  probeDualUpdateCheck,
+  type DnsLookupAllFn,
+  type DualUpdateCheckResult,
+} from "./updateCheck";
+
+const CLI_BIN_NAME = "mcp-ops-11x";
+const RELOAD_NOTICE =
+  "Restart or reload the MCP server in your IDE (active stdio processes retain the previous version in memory until reloaded).";
+
+export const UPGRADE_HELP_TEXT = [
+  `${PACKAGE_NAME} v${PACKAGE_VERSION} — upgrade`,
+  "",
+  "Usage:",
+  "  mcp-ops-11x upgrade [--cache-only] [--offline] [--dry-run] [--json] [--help]",
+  "",
+  "Options:",
+  "  --cache-only    Prune stale npx cache entries only (no extra steps)",
+  "  --offline       Skip npmjs & PyPI latest-version checks (zero network egress)",
+  "  --dry-run       Report targeted npx cache paths without deleting files",
+  "  --json          Emit deterministic JSON upgrade report",
+  "  --help, -h      Show this help message",
+].join("\n");
+
+const ALLOWED_UPGRADE_FLAGS = new Set([
+  "--cache-only",
+  "--offline",
+  "--dry-run",
+  "--json",
+  "--help",
+  "-h",
+]);
+
+export interface UpgradeCliOptions {
+  readonly argv: readonly string[];
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly homeDir?: string;
+  readonly npmCurrentVersion?: string;
+  readonly pypiCurrentVersion?: string;
+  readonly npmFetchFn?: typeof fetch;
+  readonly npmDnsLookupFn?: DnsLookupAllFn;
+  readonly pypiFetchFn?: typeof fetch;
+  readonly pypiDnsLookupFn?: DnsLookupAllFn;
+  readonly writeStdout: (text: string) => void;
+  readonly writeStderr: (text: string) => void;
+}
+
+export interface UpgradeReport {
+  readonly schema_version: "1.0.0";
+  readonly command: "mcp-ops-11x upgrade";
+  readonly status: "PASS";
+  readonly exit_code: 0;
+  readonly diagnostic_code: "OPS-UPGRADE-000";
+  readonly dry_run: boolean;
+  readonly cache_only: boolean;
+  readonly offline: boolean;
+  readonly current_version: string;
+  readonly update_check: DualUpdateCheckResult;
+  readonly targeted_paths: readonly string[];
+  readonly removed_paths: readonly string[];
+  readonly upgrade_commands: {
+    readonly npm: string;
+    readonly pypi_uv: string;
+    readonly pypi_pip: string;
+  };
+  readonly reload_notice: string;
+}
+
+function hasExtraDepSection(section: unknown): boolean {
+  return typeof section === "object" && section !== null && Object.keys(section).length > 0;
+}
+
+function isExclusivePackageNpxHash(hashDirPath: string): boolean {
+  const pkgJsonPath = join(hashDirPath, "package.json");
+  if (!existsSync(pkgJsonPath)) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as {
+      dependencies?: Record<string, unknown>;
+      devDependencies?: unknown;
+      optionalDependencies?: unknown;
+    };
+    const deps = parsed.dependencies;
+    if (!deps || !Object.hasOwn(deps, PACKAGE_NAME)) {
+      return false;
+    }
+    return (
+      Object.keys(deps).every((k) => k === PACKAGE_NAME) &&
+      !hasExtraDepSection(parsed.devDependencies) &&
+      !hasExtraDepSection(parsed.optionalDependencies)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function resolveNpxRoot(homeDir: string, customCache?: string): string {
+  const trimmed = customCache?.trim();
+  return trimmed ? join(trimmed, "_npx") : join(homeDir, ".npm", "_npx");
+}
+
+export function findStaleNpxCacheTargets(
+  homeDir: string,
+  customCache?: string,
+): string[] {
+  const npxRoot = resolveNpxRoot(homeDir, customCache);
+  if (!existsSync(npxRoot)) {
+    return [];
+  }
+  const targets: string[] = [];
+  for (const dirent of readdirSync(npxRoot, { withFileTypes: true })) {
+    if (!dirent.isDirectory()) {
+      continue;
+    }
+    const hashDirPath = join(npxRoot, dirent.name);
+    const pkgDir = join(hashDirPath, "node_modules", ...PACKAGE_NAME.split("/"));
+    if (!existsSync(pkgDir)) {
+      continue;
+    }
+    if (isExclusivePackageNpxHash(hashDirPath)) {
+      targets.push(hashDirPath);
+      continue;
+    }
+    targets.push(pkgDir);
+    const binPath = join(hashDirPath, "node_modules", ".bin", CLI_BIN_NAME);
+    if (existsSync(binPath)) {
+      targets.push(binPath);
+    }
+  }
+  return targets;
+}
+
+export function assertSafePruneTarget(boundary: string, targetPath: string): void {
+  const resolvedBoundary = resolve(boundary);
+  const resolvedTarget = resolve(targetPath);
+  const rel = relative(resolvedBoundary, resolvedTarget);
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
+    throw new Error(`SEC-PATH-01: Refusing cache prune outside boundary: ${targetPath}`);
+  }
+  const binSuffix = join("node_modules", ".bin", CLI_BIN_NAME);
+  const segments = rel.split(sep);
+  const limit = resolvedTarget.endsWith(binSuffix)
+    ? Math.max(0, segments.length - 1)
+    : segments.length;
+  let cursor = resolvedBoundary;
+  for (let i = 0; i < limit; i += 1) {
+    cursor = join(cursor, segments[i]);
+    if (lstatSync(cursor).isSymbolicLink()) {
+      throw new Error(`SEC-PATH-01: Refusing symlink in npx cache prune path: ${cursor}`);
+    }
+  }
+}
+
+function pruneTargets(
+  targets: readonly string[],
+  boundary: string,
+  dryRun: boolean,
+): string[] {
+  if (dryRun) {
+    return [];
+  }
+  const removed: string[] = [];
+  for (const targetPath of targets) {
+    assertSafePruneTarget(boundary, targetPath);
+    rmSync(targetPath, { recursive: true, force: true });
+    removed.push(targetPath);
+  }
+  return removed;
+}
+
+function formatUpgradeText(report: UpgradeReport): string {
+  const mode = report.dry_run ? "DRY-RUN" : "APPLIED";
+  const lines = [
+    `[ops-11x upgrade | ${mode}] current=${report.current_version} npm=${report.update_check.npm.status} pypi=${report.update_check.pypi.status} cache_targets=${report.targeted_paths.length} removed=${report.removed_paths.length}`,
+    ...report.targeted_paths.map((p) => `  - ${p}`),
+    `  npm upgrade:  ${report.upgrade_commands.npm}`,
+    `  PyPI (uv):    ${report.upgrade_commands.pypi_uv}`,
+    `  PyPI (pip):   ${report.upgrade_commands.pypi_pip}`,
+    `  Notice:       ${report.reload_notice}`,
+  ];
+  return `${lines.join("\n")}\n`;
+}
+
+export async function runUpgradeCli(opts: UpgradeCliOptions): Promise<number> {
+  const unknown = opts.argv.find((arg) => !ALLOWED_UPGRADE_FLAGS.has(arg));
+  if (unknown !== undefined) {
+    opts.writeStderr(
+      `${JSON.stringify({
+        schema_version: "1.0.0",
+        command: "mcp-ops-11x upgrade",
+        status: "ERROR",
+        exit_code: 2,
+        diagnostic_code: "OPS-CLI-001",
+        error: `Unknown flag for upgrade: ${unknown}`,
+        remediation: "Run `mcp-ops-11x upgrade --help` for valid flags.",
+      })}\n`,
+    );
+    return 2;
+  }
+  if (opts.argv.includes("--help") || opts.argv.includes("-h")) {
+    opts.writeStdout(`${UPGRADE_HELP_TEXT}\n`);
+    return 0;
+  }
+  const env = opts.env ?? process.env;
+  const dryRun = opts.argv.includes("--dry-run");
+  const cacheOnly = opts.argv.includes("--cache-only");
+  const offline = opts.argv.includes("--offline") || isOfflineEnv(env);
+  const asJson = opts.argv.includes("--json");
+  const homeDir = opts.homeDir ?? homedir();
+  const customCache = env.npm_config_cache ?? env.NPM_CONFIG_CACHE;
+  const npxRoot = resolveNpxRoot(homeDir, customCache);
+  const targeted = findStaleNpxCacheTargets(homeDir, customCache);
+  let removed: string[];
+  try {
+    removed = pruneTargets(targeted, npxRoot, dryRun);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    opts.writeStderr(
+      `${JSON.stringify({
+        schema_version: "1.0.0",
+        command: "mcp-ops-11x upgrade",
+        status: "ERROR",
+        exit_code: 1,
+        diagnostic_code: "OPS-UPGRADE-SEC-001",
+        error: msg,
+      })}\n`,
+    );
+    return 1;
+  }
+  const updateCheck = await probeDualUpdateCheck({
+    offline,
+    npmCurrentVersion: opts.npmCurrentVersion,
+    pypiCurrentVersion: opts.pypiCurrentVersion,
+    npmFetchFn: opts.npmFetchFn,
+    npmDnsLookupFn: opts.npmDnsLookupFn,
+    pypiFetchFn: opts.pypiFetchFn,
+    pypiDnsLookupFn: opts.pypiDnsLookupFn,
+  });
+  const report: UpgradeReport = {
+    schema_version: "1.0.0",
+    command: "mcp-ops-11x upgrade",
+    status: "PASS",
+    exit_code: 0,
+    diagnostic_code: "OPS-UPGRADE-000",
+    dry_run: dryRun,
+    cache_only: cacheOnly,
+    offline,
+    current_version: updateCheck.npm.current_version,
+    update_check: updateCheck,
+    targeted_paths: targeted,
+    removed_paths: removed,
+    upgrade_commands: {
+      npm: RECOMMENDED_NPM_UPGRADE_CMD,
+      pypi_uv: "uv tool upgrade ops-11x",
+      pypi_pip: "pip install -U ops-11x",
+    },
+    reload_notice: `${RELOAD_NOTICE} (${RECOMMENDED_PYPI_UPGRADE_CMD})`,
+  };
+  opts.writeStdout(asJson ? `${JSON.stringify(report)}\n` : formatUpgradeText(report));
+  return 0;
+}

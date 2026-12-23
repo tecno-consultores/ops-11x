@@ -4,15 +4,20 @@
 // REQ-022 / QA-CLI-TTY-01: Dual CLI/MCP entrypoint exiting immediately on interactive TTY without --stdio.
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { runDoctorCli } from "./doctor";
 import { createOpsMcpServer, OPS11X_MCP_TOOL_NAMES } from "./server";
+import type { DnsLookupAllFn } from "./updateCheck";
+import { runUpgradeCli } from "./upgrade";
 
 export const CLI_USAGE_TEXT = [
   "@sinfallas/mcp-ops-11x v1.1.2 — Sovereign Infrastructure Read-Only MCP Server (OPS-DEPLOY-GATE-01)",
   "",
   "Usage:",
-  "  mcp-ops-11x --stdio    Start MCP server over stdio transport (7 RO/plan/gate + 1 opt-in scaffold)",
-  "  mcp-ops-11x --json     Emit deterministic JSON server/tool catalog and exit 0",
-  "  mcp-ops-11x --help     Show this usage message and exit 0",
+  "  mcp-ops-11x --stdio                             Start MCP server over stdio transport (7 RO/plan/gate + 1 opt-in scaffold)",
+  "  mcp-ops-11x --json                              Emit deterministic JSON server/tool catalog and exit 0",
+  "  mcp-ops-11x doctor [--live] [--offline] [--json]  Check Python engine, _npx caches & npm/PyPI updates",
+  "  mcp-ops-11x upgrade [--cache-only] [--offline] [--dry-run] [--json]  Prune stale _npx caches & print safe upgrade commands",
+  "  mcp-ops-11x --help                              Show this usage message and exit 0",
   "",
   "Exit codes (QA-CLI-DUAL-UX-01):",
   "  0  PASS (help/json printed or stdio server exited cleanly)",
@@ -26,6 +31,15 @@ const ALLOWED_FLAGS = new Set(["--help", "-h", "--stdio", "--json"]);
 export interface CliRuntime {
   argv: string[];
   isTTY: boolean;
+  env?: Readonly<Record<string, string | undefined>>;
+  homeDir?: string;
+  npmCurrentVersion?: string;
+  pypiCurrentVersion?: string;
+  npmFetchFn?: typeof fetch;
+  npmDnsLookupFn?: DnsLookupAllFn;
+  pypiFetchFn?: typeof fetch;
+  pypiDnsLookupFn?: DnsLookupAllFn;
+  resolvePythonFn?: () => { pythonBin: string; useRepoPythonPath: boolean };
   writeStdout: (text: string) => void;
   writeStderr?: (text: string) => void;
   startStdio: () => Promise<void>;
@@ -33,6 +47,38 @@ export interface CliRuntime {
 
 export async function runCli(runtime: CliRuntime): Promise<number> {
   const writeErr = runtime.writeStderr ?? runtime.writeStdout;
+  const subcommand = runtime.argv[0];
+  if (subcommand === "doctor") {
+    return runDoctorCli({
+      argv: runtime.argv.slice(1),
+      env: runtime.env,
+      homeDir: runtime.homeDir,
+      npmCurrentVersion: runtime.npmCurrentVersion,
+      pypiCurrentVersion: runtime.pypiCurrentVersion,
+      npmFetchFn: runtime.npmFetchFn,
+      npmDnsLookupFn: runtime.npmDnsLookupFn,
+      pypiFetchFn: runtime.pypiFetchFn,
+      pypiDnsLookupFn: runtime.pypiDnsLookupFn,
+      resolvePythonFn: runtime.resolvePythonFn,
+      writeStdout: runtime.writeStdout,
+      writeStderr: writeErr,
+    });
+  }
+  if (subcommand === "upgrade") {
+    return runUpgradeCli({
+      argv: runtime.argv.slice(1),
+      env: runtime.env,
+      homeDir: runtime.homeDir,
+      npmCurrentVersion: runtime.npmCurrentVersion,
+      pypiCurrentVersion: runtime.pypiCurrentVersion,
+      npmFetchFn: runtime.npmFetchFn,
+      npmDnsLookupFn: runtime.npmDnsLookupFn,
+      pypiFetchFn: runtime.pypiFetchFn,
+      pypiDnsLookupFn: runtime.pypiDnsLookupFn,
+      writeStdout: runtime.writeStdout,
+      writeStderr: writeErr,
+    });
+  }
   const unknown = runtime.argv.find((arg) => !ALLOWED_FLAGS.has(arg));
   if (unknown !== undefined) {
     writeErr(

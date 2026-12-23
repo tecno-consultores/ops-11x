@@ -11,6 +11,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 
 ## [Unreleased]
 
+### Agregado
+- **Chequeo dual de actualizaciones con protección SSRF (`doctor --live`) y `upgrade` asistido (`mcp-server/`, `REQ-092..REQ-094`):** Añadido subcomando CLI offline por defecto `doctor [--live] [--offline] [--json]` (verificando resolución del motor Python, cachés `_npx` obsoletas y últimas versiones npm + PyPI vía HTTPS protegido contra SSRF con límites `64 KiB`/`128 KiB`, validación DNS pública, comparación SemVer estricta, detección de drift local y errores fail-soft redactados) y `upgrade [--cache-only] [--offline] [--dry-run] [--json]` (limpieza anti-symlink de cachés `~/.npm/_npx` + comandos explícitos `npx`/`uv`/`pip` y aviso de recarga IDE, preservando el techo congelado de `8/8` herramientas MCP y `OPS-DEPLOY-GATE-01`).
+
 ### Corregido
 - Restaurada la sección obligatoria `## [Unreleased]` en `CHANGELOG.md` y `CHANGELOG.es.md` tras el release `v1.1.2` para que `make certify` (`certify_11x_gate`) apruebe en `QA-11X Enterprise CI`.
 
