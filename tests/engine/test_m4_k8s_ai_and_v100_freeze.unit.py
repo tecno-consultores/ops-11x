@@ -801,7 +801,7 @@ def test_req067_req068_req069_req070_fleet_freeze_guides_calm_and_lab() -> None:
         assert binary in probes_blob
 
     # REQ-068 / REQ-091: Frozen v1.0.0 contract SHA-256 checksums + engine.__version__ & truncated sha256 guard
-    assert engine.__version__ == "1.1.2"
+    assert engine.__version__ == "1.2.0"
     trunc_hits = scan_file_lines("c.yml", 'image: "nginx@sha256:short"\n')
     assert any(h.rule_id == "OPS-IMG-001" for h in trunc_hits)
     bad_roles_topo = _base_m4_topology()

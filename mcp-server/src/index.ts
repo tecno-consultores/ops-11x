@@ -10,7 +10,7 @@ import type { DnsLookupAllFn } from "./updateCheck";
 import { runUpgradeCli } from "./upgrade";
 
 export const CLI_USAGE_TEXT = [
-  "@sinfallas/mcp-ops-11x v1.1.2 — Sovereign Infrastructure Read-Only MCP Server (OPS-DEPLOY-GATE-01)",
+  "@sinfallas/mcp-ops-11x v1.2.0 — Sovereign Infrastructure Read-Only MCP Server (OPS-DEPLOY-GATE-01)",
   "",
   "Usage:",
   "  mcp-ops-11x --stdio                             Start MCP server over stdio transport (7 RO/plan/gate + 1 opt-in scaffold)",
@@ -102,7 +102,7 @@ export async function runCli(runtime: CliRuntime): Promise<number> {
         status: "PASS",
         exit_code: 0,
         diagnostic_code: "OPS-MCP-000",
-        version: "1.1.2",
+        version: "1.2.0",
         tools_count: OPS11X_MCP_TOOL_NAMES.length,
         tools_ceiling: 8,
         tools: [...OPS11X_MCP_TOOL_NAMES],

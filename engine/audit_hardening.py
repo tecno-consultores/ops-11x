@@ -300,7 +300,7 @@ def audit_workspace(
                 "tool": {
                     "driver": {
                         "name": "ops-11x-hardening-auditor",
-                        "version": "1.1.2",
+                        "version": "1.2.0",
                         "informationUri": "https://github.com/tecno-consultores/ops-11x",
                         "rules": _build_sarif_rules(findings),
                     }

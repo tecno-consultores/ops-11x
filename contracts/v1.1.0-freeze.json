@@ -22,7 +22,7 @@
     "schemas/ops-dr-report.schema.json": "bb113c70a24f4304f62fd70913a309abff106fc2f0a72e169f6ff5a08d5a51ab",
     "docker/base-ops-11x/fleet-manifest-entry.json": "9fce9372250d029052a5a03e1b27a9e4644815271600c06bb66a9b9542b3f5a8",
     "architecture/ops-11x.calm.json": "6edfcc1122c598d0f57b43db4b18d9244fb8556b6093fc77e7f73f82730a01e0",
-    "mcp-server/src/server.ts": "60b980cb5f9d1010933dd7417171a8efce1c4b404b3045aeed453c07388ae9e8",
-    "engine/__init__.py": "4a1b2e93d39c94d85c9a472827de9b2d9547dc7639e6c7fbcf068f4d81baaba8"
+    "mcp-server/src/server.ts": "0f8123f6ed7e6f0a3b46e769a4a1bcbe977000353e292b99ff6871ff13508d4d",
+    "engine/__init__.py": "b1f4c03bf49c8e618600bc29871a3258f5584cff1771c37f2feae0a0e13e92b9"
   }
 }

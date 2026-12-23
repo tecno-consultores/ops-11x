@@ -11,6 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-23
+
 ### Added
 - **Dual SSRF-Guarded Update Check (`doctor --live`) & Assisted `upgrade` (`mcp-server/`, `REQ-092..REQ-094`):** Added offline-by-default CLI `doctor [--live] [--offline] [--json]` (verifying Python engine resolution, stale `_npx` caches, and SSRF-guarded npm + PyPI latest versions with `64 KiB`/`128 KiB` caps, public DNS validation, strict SemVer comparison, local drift detection, and redacted fail-soft errors) and CLI `upgrade [--cache-only] [--offline] [--dry-run] [--json]` (anti-symlink `~/.npm/_npx` cache pruning + explicit `npx`/`uv`/`pip` upgrade commands and IDE reload notice, preserving the frozen `8/8` MCP tool ceiling and `OPS-DEPLOY-GATE-01`).
 

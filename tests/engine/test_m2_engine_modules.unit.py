@@ -529,7 +529,7 @@ def test_req_035_bootstrap_workspace_dry_run_no_overwrite_and_sec_path(
 def test_req_036_dr_restore_verified_and_fail_closed_cases(tmp_path: Path) -> None:
     """REQ-036: Validates dr_restore_report.json schema/checksums/SLA offline and fails closed."""
     topo = _write_topo(tmp_path)
-    now = datetime(2026, 12, 16, 12, 0, 0, tzinfo=UTC)
+    now = datetime.now(UTC)
 
     def make_report(**overrides: Any) -> Path:
         base: dict[str, Any] = {
