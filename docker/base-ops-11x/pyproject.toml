@@ -7,5 +7,5 @@ name = "base-ops-11x-env"
 version = "2.0.0"
 requires-python = ">=3.15,<3.16"
 dependencies = [
-    "ops-11x==1.1.2",
+    "ops-11x==2.0.0",
 ]

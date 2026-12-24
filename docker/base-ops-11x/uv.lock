@@ -15,15 +15,13 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "ops-11x", specifier = "==1.1.2" },
-]
+requires-dist = [{ name = "ops-11x", specifier = "==2.0.0" }]
 
 [[package]]
 name = "ops-11x"
-version = "1.1.2"
+version = "2.0.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f0/e9/24ee83f8bb8a10ba8a5593fedac91d07facd02aa7bcbb0e6c80a9ec2ecab/ops_11x-1.1.2.tar.gz", hash = "sha256:12bc1578928ea65276d838ac4aabbc925d72ff953c8891389eb071188dcb7e50", size = 75038, upload-time = "2026-12-22T20:10:04.316Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/eb/3d/220ead60637f190a124081ba862360b751ba8a3800bb6aabab733686a272/ops_11x-2.0.0.tar.gz", hash = "sha256:8dc0c43f9141df2e403914e00dd40291c950f94094e77cfefad0af4b3dbf7fcc", size = 83222, upload-time = "2026-12-24T15:29:04.613Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cf/0b/28d8254f2f40d646b23f9980e466c86c396e068fb25fc6a3b5d39fe69f2b/ops_11x-1.1.2-py3-none-any.whl", hash = "sha256:aceab40bf10b440f943c49f5268effa34cf9150812c520f6f3ac9e96cc263fee", size = 97881, upload-time = "2026-12-22T20:10:03.33Z" },
+    { url = "https://files.pythonhosted.org/packages/f6/70/fcbb6f0782bcffcdde8792a38612396ab6918f7d5af7a395fa8103e87a27/ops_11x-2.0.0-py3-none-any.whl", hash = "sha256:7701cc47a6a3ed513beb8ad2e1cc0813cbdd982974c5e372c7fbd4e7fda9de27", size = 107086, upload-time = "2026-12-24T15:29:03.206Z" },
 ]
