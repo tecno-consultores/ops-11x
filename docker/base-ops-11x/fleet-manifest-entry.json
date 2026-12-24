@@ -5,8 +5,8 @@
   "source_dir": "docker/base-ops-11x",
   "repo": "sinfallas/base-ops-11x",
   "tag": "2.0.0",
-  "digest": "sha256:ff909ad94c7c6cab4ecc79324eec116913370c0cc1977744df4749ce5a10c192",
-  "digest_rotation_note": "Slimmed v2.0.0 manifest (13 embedded tools, zero Ansible/collections, 15/15 runtime probes); rotate OCI digest via qa-11x-fleet-sync after operator builds/pushes sinfallas/base-ops-11x:2.0.0 multi-arch.",
+  "digest": "sha256:9ff60a28930bfddd936eb60946a6033fe77d3b90cca68297c01bd1856d2465b3",
+  "digest_rotation_note": "Slimmed v2.0.0 manifest (13 embedded tools incl. ops-11x==2.0.0, zero Ansible/collections, 15/15 runtime probes); published digest rotated to sha256:9ff60a28930bfddd936eb60946a6033fe77d3b90cca68297c01bd1856d2465b3.",
   "required_platforms": [
     "linux/amd64",
     "linux/arm64"

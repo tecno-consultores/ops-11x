@@ -19,7 +19,7 @@ teardown() {
   [ -f "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json" ]
   [ -f "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json" ]
   grep -q '"2.0.0-1"' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
-  grep -q '"2.0.0-1"' "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json"
+  grep -q '"2.0.0-2"' "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json"
   grep -q '"gitlab-runner"' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
   grep -q 'executor = "docker"' "${PAYLOADS_DIR}/ops-11x-runner-host/files/config.toml.template"
   grep -q -- '--token glrt-' "${PAYLOADS_DIR}/ops-11x-runner-host/files/config.toml.template"

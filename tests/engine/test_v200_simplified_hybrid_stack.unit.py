@@ -266,7 +266,7 @@ def test_req_097_req_098_req_104_hardened_deb_payloads_manifests() -> None:
     assert "host-gateway" in fb_compose
     assert "/var/run/docker.sock" not in fb_compose
 
-    assert r_man["version"] == "2.0.0-1"
+    assert r_man["version"] == "2.0.0-2"
     for item in r_man["files"]:
         assert (r_dir / item["source"]).is_file(), (
             f"Missing runner file {item['source']}"

@@ -136,7 +136,7 @@ register_gitlab() {
   fi
   "${RUNNER_BIN}" register --non-interactive \
     --executor docker \
-    --docker-image "sinfallas/base-ops-11x@sha256:c3e143310386beddc7fc923368b740a9dca31f93c7fca9b65788fd432ff9a3e8" \
+    --docker-image "sinfallas/base-ops-11x:2.0.0@sha256:9ff60a28930bfddd936eb60946a6033fe77d3b90cca68297c01bd1856d2465b3" \
     --url "${FORGE_URL}" \
     --token "${tok}" >/dev/null
   emit_out "PASS" 0 "OPS-RUNNER-000" "Registered GitLab Docker runner for ${CLIENT_SLUG}-lan"
