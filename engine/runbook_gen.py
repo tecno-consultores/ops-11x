@@ -31,7 +31,7 @@ def _deploy_trigger_mode(topology: dict[str, Any]) -> str:
     trigger = topology.get("deploy_trigger")
     if isinstance(trigger, dict) and isinstance(trigger.get("mode"), str):
         return str(trigger["mode"])
-    return "semaphore_api"
+    return "ssh_forced_command"
 
 
 def _build_deploy_command(mode: str, host: str, app: str, digest: str) -> str:
@@ -78,7 +78,7 @@ def _render_markdown(metadata: dict[str, Any]) -> str:
         metadata["deploy_command"],
         "```",
         "",
-        "## 3. Post-Deploy TLS & OWASP Secure Headers (OSHP) Verification",
+        "## 3. Post-Deploy TLS, OSHP & Closed-Loop Verification",
         "```bash",
         metadata["post_deploy_verify_cmd"],
         "```",
@@ -87,6 +87,11 @@ def _render_markdown(metadata: dict[str, Any]) -> str:
         f"- **Retained `N-1` Digest:** `{metadata['rollback_digest']}`",
         "```bash",
         metadata["rollback_command"],
+        "```",
+        "",
+        "## 5. Host Day-0 Bootstrap Reference (Native DEB822 `myapt`, Zero `software-properties-common`)",
+        "```bash",
+        metadata["deb822_bootstrap_cmd"],
         "```",
     ]
     return "\n".join(lines) + "\n"
@@ -124,8 +129,15 @@ def generate_release_runbook(
         "pre_deploy_backup_cmd": f"restic -r {shlex.quote(backup_target)} snapshots --tag ops-11x --latest 3",
         "deploy_command": _build_deploy_command(mode, host, app, digest),
         "post_deploy_verify_cmd": (
-            f"curl -sSI https://{app}.{topology['client']}.internal/health "
-            "| grep -iE 'strict-transport-security|x-content-type-options|x-frame-options|content-security-policy'"
+            f"ops-11x verify-deploy --topology {shlex.quote(str(topology_path))} "
+            f"--app {shlex.quote(app)} --expected-digest {shlex.quote(digest)} "
+            f"--health-url https://{app}.{topology['client']}.internal/health --json"
+        ),
+        "deb822_bootstrap_cmd": (
+            "install -d -m 0755 /etc/apt/keyrings && "
+            'curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x6CBDF4AC1D98F36A67068B77AF4A89A7FBBEBFF2" '
+            "-o /etc/apt/keyrings/sinfallas-stuff.asc && "
+            "apt-get update && apt-get install -y --no-install-recommends myapt midocker ops-11x-target-host"
         ),
         "rollback_command": _build_rollback_command(mode, host, app, rollback),
         "live_mutations_executed": 0,

@@ -4,9 +4,9 @@
   "group": "ops-11x",
   "source_dir": "docker/base-ops-11x",
   "repo": "sinfallas/base-ops-11x",
-  "tag": "1.1.2",
+  "tag": "2.0.0",
   "digest": "sha256:ff909ad94c7c6cab4ecc79324eec116913370c0cc1977744df4749ce5a10c192",
-  "digest_rotation_note": "Published linux/amd64 OCI index digest for sinfallas/base-ops-11x:1.1.2 on Docker Hub (15 embedded tools incl. ops-11x==1.1.2, hardcoded SHA-256 binary pins, 17/17 runtime probes PASS); rotate via qa-11x-fleet-sync when adding linux/arm64 multi-arch build.",
+  "digest_rotation_note": "Slimmed v2.0.0 manifest (13 embedded tools, zero Ansible/collections, 15/15 runtime probes); rotate OCI digest via qa-11x-fleet-sync after operator builds/pushes sinfallas/base-ops-11x:2.0.0 multi-arch.",
   "required_platforms": [
     "linux/amd64",
     "linux/arm64"
@@ -29,8 +29,6 @@
     "squawk --version >/dev/null",
     "gitleaks version >/dev/null",
     "greenmask --version >/dev/null",
-    "ansible-playbook --version >/dev/null",
-    "ansible-lint --version >/dev/null",
     "ops-11x version --json >/dev/null",
     "test \"$(id -u)\" != \"0\"",
     "python3 -c \"import json; d=json.load(open('/opt/ops11x/tool-versions.json')); assert d['schema_version']=='1.0.0'\""

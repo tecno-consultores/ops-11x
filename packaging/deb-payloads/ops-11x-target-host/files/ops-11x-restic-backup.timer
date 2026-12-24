@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-097: Optional nightly Restic backup timer (enable explicitly via systemctl enable --now).
+[Unit]
+Description=ops-11x Nightly Encrypted Restic Backup Timer
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=900
+Persistent=true
+
+[Install]
+WantedBy=timers.target

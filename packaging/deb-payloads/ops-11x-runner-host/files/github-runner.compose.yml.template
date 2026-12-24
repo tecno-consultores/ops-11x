@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-098: Hardened ephemeral GitHub Actions self-hosted LAN Runner Hub (1-LXC per Proxmox).
+# Outbound HTTPS 443 only (zero inbound firewall ports), non-root, read-only, zero host daemon socket mount.
+# Deploys over private LAN strictly via SSH ForceCommand to ops-deploy@<target> (ops-11x-deploy-gate).
+services:
+  github-lan-runner:
+    image: "sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d"
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 256
+    restart: unless-stopped
+    env_file:
+      - /etc/ops-11x/runner/github-runner.env
+    environment:
+      RUNNER_EPHEMERAL: "true"
+      RUNNER_LABELS: "self-hosted,linux,x64,${OPS11X_CLIENT_SLUG:-client}-lan"
+      OPS11X_DEPLOY_KEY_FILE: "/run/secrets/ops11x_deploy_key"
+      OPS11X_KNOWN_HOSTS_FILE: "/run/secrets/ops11x_known_hosts"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+      - /run/runner-work:rw,nosuid,nodev,size=256m
+    volumes:
+      - /etc/ops-11x/runner/deploy_key:/run/secrets/ops11x_deploy_key:ro
+      - /etc/ops-11x/runner/known_hosts:/run/secrets/ops11x_known_hosts:ro
+    networks:
+      - lan_runner_egress
+
+networks:
+  lan_runner_egress:
+    driver: bridge

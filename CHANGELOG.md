@@ -11,6 +11,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-24
+
+### BREAKING
+- **Simplified Hybrid Delivery Stack (`SPEC-V200-SIMPLIFIED-HYBRID-STACK`, `ADR-0002`, `REQ-095..REQ-104`):** Removed `blueprints/opentofu/modules/proxmox/` (`bpg/proxmox`, delegated exclusively to `@sinfallas/mcp-proxmox-rest` `v2.2.0`), removed `blueprints/ansible-semaphore/` and `blueprints/gitlab-cd-components/deploy-semaphore-manual.yml`, stripped `ansible-core`, `ansible-lint`, and Ansible collections from `docker/base-ops-11x/Dockerfile` (`15 -> 13` embedded binaries), defaulted `deploy_trigger.mode` to `"ssh_forced_command"`, and expanded `@sinfallas/mcp-ops-11x` frozen ceiling from `8` to `9` tools (`contracts/v2.0.0-freeze.json`; `v1.0.0-freeze.json` and `v1.1.0-freeze.json` preserved untouched).
+
+### Added
+- **Cloud-Only OpenTofu + Native DEB822 `cloud-init` (`REQ-095`):** Embedded `cloud-init-deb822-myapt.yaml.tftpl` into `blueprints/opentofu/modules/{aws,azure}/` configuring `ppa:sinfallas/stuff` via `/etc/apt/sources.list.d/sinfallas-stuff.sources` + `/etc/apt/keyrings/sinfallas-stuff.asc` (zero `software-properties-common`, zero `gnupg`) to install `myapt`, `midocker`, and `ops-11x-target-host`.
+- **Hardened `2.0.0-1` Launchpad `.deb` Payloads (`REQ-097`, `REQ-098`, `REQ-104`):** Expanded strictly the 2 existing `.deb` packages: `ops-11x-target-host` (CIS SSH `10-ops-11x-cis.conf`, CIS sysctl `99-ops-11x-cis.conf`, idempotent `ops11x_data_internal` network creation, optional `ops-11x-restic-backup` + `systemd` timer, Dual-UX `/usr/bin/ops-11x-host-init init-app`, and optional single-host containerized runner fallback preserving `Conflicts: gitlab-runner`) and `ops-11x-runner-host` (1-LXC LAN Runner Hub supporting GitLab Docker `--token glrt-...` and GitHub Actions `github-runner.compose.yml.template` + `ops-11x-runner-register`).
+- **GitHub Actions CD Blueprints Parity (`REQ-099`):** Added `blueprints/github-cd-workflows/` (`profile-a-ghcr.yml`, `profile-b-zot.yml`, `profile-c-zero-registry-zstd.yml`, and SHA-40 pinned `deploy-ssh-forced-command.yml` for `ubuntu-latest` and `[self-hosted, <client>-lan]`).
+- **Dual-Forge Self-Contained Bootstrap (`REQ-100`):** Added `--forge gitlab_ci|github_actions` and `--ci-mode standalone|include` (default `standalone`) to `ops-11x bootstrap`, `schema_version: "2.0"` (`"1.0"` backward-compatible) + `ghcr` profile, `provisioner` annotation (`mcp-proxmox-rest` vs `opentofu`), and native DEB822 `myapt` setup references in `engine/runbook_gen.py`.
+- **Read-Only Post-Deploy Verification (`REQ-101`, `REQ-102`):** Added `ops-11x verify-deploy` (`engine/verify_deploy.py`, `engine/_verify_checks.py`) and read-only MCP tool `verify_live_deployment` (`@sinfallas/mcp-ops-11x` `9/9`) verifying containers/digests/`N-1`, HTTP `200` + TLS `>= 14d` + OSHP, zero public DB/admin ports, and PBS/Restic backup receipts (`PASS <= 2 KB` minified JSON + ticket Markdown closure).
+- **ADR-0002 & `v2.0.0` Freeze (`REQ-096`, `REQ-103`):** Added bilingual `docs/adr/0002-simplified-hybrid-stack-no-ansible-cloud-tofu.{md,es.md}`, promoted `docs/specs/features/v200-simplified-hybrid-stack.spec.md`, and froze `contracts/v2.0.0-freeze.json`.
+
 ## [1.2.0] - 2026-12-23
 
 ### Added

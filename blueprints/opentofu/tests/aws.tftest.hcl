@@ -45,4 +45,9 @@ run "aws_unified_inventory_and_imdsv2" {
     condition     = aws_ebs_volume.stateful_data["app-prod-01"].encrypted == true
     error_message = "Stateful AWS EBS volume must enforce encrypted = true."
   }
+
+  assert {
+    condition     = strcontains(aws_instance.node["app-prod-01"].user_data, "sinfallas-stuff.sources") && strcontains(aws_instance.node["app-prod-01"].user_data, "myapt midocker ops-11x-target-host") && !strcontains(aws_instance.node["app-prod-01"].user_data, "software-properties-common")
+    error_message = "AWS cloud-init must use native DEB822 ppa:sinfallas/stuff bootstrap without software-properties-common."
+  }
 }

@@ -45,6 +45,11 @@ from engine.deploy_gate import (
 from engine.dr_restore import DrVerifyOptions, verify_dr_restore
 from engine.inspect_topology import inspect_workspace_topology
 from engine.runbook_gen import RunbookBlockedError, generate_release_runbook
+from engine.verify_deploy import (
+    VerifyDeployError,
+    VerifyDeployOptions,
+    verify_deployment,
+)
 
 _CLI_EXAMPLES = (
     "Examples:\n"
@@ -139,9 +144,29 @@ def _register_ops_subcommands(sub: Any) -> None:
     p_boot.add_argument("--client", required=True)
     p_boot.add_argument("--provider", default="ssh_existing")
     p_boot.add_argument("--profile", default="gitlab_registry")
+    p_boot.add_argument(
+        "--forge", choices=("gitlab_ci", "github_actions"), default="gitlab_ci"
+    )
+    p_boot.add_argument(
+        "--ci-mode", choices=("standalone", "include"), default="standalone"
+    )
     p_boot.add_argument("--apply", action="store_true")
     p_boot.add_argument("--write-examples", action="store_true")
     _add_global_json_flag(p_boot)
+
+    p_vd = sub.add_parser(
+        "verify-deploy", help="Verify live/observed post-deploy health & backups (RO)."
+    )
+    p_vd.add_argument("--topology", required=True)
+    p_vd.add_argument("--app", required=True)
+    p_vd.add_argument("--expected-digest", required=True)
+    p_vd.add_argument("--health-url", default=None)
+    p_vd.add_argument("--observed-file", default=None)
+    p_vd.add_argument("--backup-evidence", default=None)
+    p_vd.add_argument("--markdown-out", default=None)
+    p_vd.add_argument("--allow-live-ro", action="store_true")
+    p_vd.add_argument("--timeout", type=float, default=5.0)
+    _add_global_json_flag(p_vd)
 
     p_br = sub.add_parser(
         "blast-radius", help="Classify OpenTofu/Ansible/Compose/Squawk plan."
@@ -279,6 +304,8 @@ def _run_bootstrap(args: argparse.Namespace) -> dict[str, Any]:
         client=args.client,
         provider=args.provider,
         profile=args.profile,
+        forge=args.forge,
+        ci_mode=args.ci_mode,
         dry_run=not args.apply,
         write_examples_on_conflict=args.write_examples,
     )
@@ -287,6 +314,33 @@ def _run_bootstrap(args: argparse.Namespace) -> dict[str, Any]:
     return build_envelope(
         "ops-11x bootstrap", CliOutcome("PASS", EXIT_PASS, "OPS-BOOT-000", rem), out
     )
+
+
+def _run_verify_deploy(args: argparse.Namespace) -> dict[str, Any]:
+    opts = VerifyDeployOptions(
+        topology_path=Path(args.topology),
+        app=args.app,
+        expected_digest=args.expected_digest,
+        health_url=args.health_url,
+        observed_file=Path(args.observed_file) if args.observed_file else None,
+        backup_evidence_file=(
+            Path(args.backup_evidence) if args.backup_evidence else None
+        ),
+        markdown_out=Path(args.markdown_out) if args.markdown_out else None,
+        allow_live_ro=bool(args.allow_live_ro),
+        timeout_seconds=float(args.timeout),
+    )
+    out = verify_deployment(opts)
+    outcome = outcome_for(
+        out["verdict"] == "PASS",
+        "OPS-VERIFY-000",
+        (
+            EXIT_FAIL,
+            "OPS-VERIFY-FAIL",
+            "Resolve post-deploy blockers before closing ticket.",
+        ),
+    )
+    return build_envelope("ops-11x verify-deploy", outcome, out)
 
 
 def _run_blast_radius(args: argparse.Namespace) -> dict[str, Any]:
@@ -362,7 +416,7 @@ def _run_drift(args: argparse.Namespace) -> dict[str, Any]:
         (
             EXIT_FAIL,
             "OPS-DRIFT-001",
-            "Reconcile drift via Semaphore/Ansible or proxy config.",
+            "Reconcile drift via target-host .deb config or proxy routes.",
         ),
     )
     payload = _sarif_result_payload(
@@ -378,7 +432,7 @@ def _run_version(_args: argparse.Namespace) -> dict[str, Any]:
         {
             "name": "ops-11x",
             "version": engine.__version__,
-            "mcp_tools_ceiling": 8,
+            "mcp_tools_ceiling": 9,
             "constitutional_laws": [
                 "OPS-RULE-ZERO",
                 "OPS-DEPLOY-GATE-01",
@@ -399,6 +453,7 @@ _DISPATCH: dict[str, Any] = {
     "blast-radius": _run_blast_radius,
     "dr-verify": _run_dr_verify,
     "drift": _run_drift,
+    "verify-deploy": _run_verify_deploy,
     "version": _run_version,
 }
 
@@ -442,6 +497,7 @@ def main(argv: list[str] | None = None) -> int:
         BootstrapError,
         PlanAnalysisError,
         DriftAuditError,
+        VerifyDeployError,
         json.JSONDecodeError,
         OSError,
         ValueError,

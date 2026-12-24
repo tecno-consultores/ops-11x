@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-099: Profile A (GitHub Actions) — Immutable @sha256 build & push to GHCR (SEC-CI-* compliant).
+name: ops-11x-profile-a-ghcr
+
+on:
+  workflow_call:
+    inputs:
+      image_name:
+        required: true
+        type: string
+      dockerfile:
+        required: false
+        type: string
+        default: "Dockerfile"
+      context:
+        required: false
+        type: string
+        default: "."
+    outputs:
+      image_digest:
+        description: "Immutable sha256:<64-hex> digest published to GHCR"
+        value: ${{ jobs.build_ghcr.outputs.image_digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  build_ghcr:
+    name: Build & Push Immutable Image (GHCR @sha256)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_digest: ${{ steps.build.outputs.image_digest }}
+    env:
+      DOCKER_BUILDKIT: "1"
+      OPS11X_ARTIFACT_PROFILE: "ghcr"
+      IMAGE_NAME: ${{ inputs.image_name }}
+      DOCKERFILE_PATH: ${{ inputs.dockerfile }}
+      BUILD_CONTEXT: ${{ inputs.context }}
+      COMMIT_SHA: ${{ github.sha }}
+    steps:
+      - name: Checkout repository (zero persisted credentials)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Authenticate to GHCR via ephemeral GITHUB_TOKEN
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_ACTOR}" --password-stdin
+
+      - name: Build and push immutable @sha256 image
+        id: build
+        run: |
+          set -euo pipefail
+          if [[ ! "${IMAGE_NAME}" =~ ^ghcr\.io/[a-z0-9._/-]+$ ]]; then
+            printf 'BLOCKED: image_name must target ghcr.io lowercase path\n' >&2
+            exit 1
+          fi
+          docker buildx build \
+            --file "${DOCKERFILE_PATH}" \
+            --tag "${IMAGE_NAME}:${COMMIT_SHA::12}" \
+            --cache-from "type=registry,ref=${IMAGE_NAME}:buildcache" \
+            --cache-to "type=registry,ref=${IMAGE_NAME}:buildcache,mode=max" \
+            --metadata-file build-metadata.json \
+            --push \
+            "${BUILD_CONTEXT}"
+          digest="$(sed -nE 's/.*"containerimage\.digest"[[:space:]]*:[[:space:]]*"(sha256:[a-f0-9]{64})".*/\1/p' build-metadata.json | head -n 1)"
+          if [[ ! "${digest}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            printf 'BLOCKED: failed to extract immutable sha256 digest\n' >&2
+            exit 1
+          fi
+          printf 'image_digest=%s\n' "${digest}" >> "${GITHUB_OUTPUT}"

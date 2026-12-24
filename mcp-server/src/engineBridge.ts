@@ -39,6 +39,7 @@ const ALLOWED_MODULES = new Set<string>([
   "engine.analyze_plan",
   "engine.dr_restore",
   "engine.audit_drift",
+  "engine.verify_deploy",
 ]);
 
 const ENV_ALLOWLIST = [

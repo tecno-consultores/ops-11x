@@ -42,6 +42,18 @@ variable "ubuntu_image_version" {
   description = "Pinned Canonical Ubuntu 24.04 LTS gallery image version (no floating latest)."
 }
 
+variable "ubuntu_codename" {
+  type        = string
+  default     = "noble"
+  description = "Ubuntu LTS suite codename for ppa:sinfallas/stuff DEB822 bootstrap (noble or resolute)."
+}
+
+variable "ppa_key_fingerprint" {
+  type        = string
+  default     = "6CBDF4AC1D98F36A67068B77AF4A89A7FBBEBFF2"
+  description = "Pinned OpenPGP v4 SHA-1 fingerprint for ppa:sinfallas/stuff keyring fetch."
+}
+
 variable "nodes" {
   type = map(object({
     address  = optional(string, "")

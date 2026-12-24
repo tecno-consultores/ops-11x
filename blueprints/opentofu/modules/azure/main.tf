@@ -76,6 +76,10 @@ resource "azurerm_linux_virtual_machine" "node" {
   admin_username                  = each.value.ssh_user
   disable_password_authentication = true
   network_interface_ids           = [azurerm_network_interface.node[each.key].id]
+  custom_data = base64encode(templatefile("${path.module}/cloud-init-deb822-myapt.yaml.tftpl", {
+    ubuntu_codename     = var.ubuntu_codename
+    ppa_key_fingerprint = var.ppa_key_fingerprint
+  }))
 
   admin_ssh_key {
     username   = each.value.ssh_user

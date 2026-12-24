@@ -93,11 +93,11 @@ The following capabilities remain explicitly excluded from Milestone 2 (`v0.2.0`
 | :--- | :---: | :---: | :--- | :--- | :--- |
 | REQ-025 | MUST | PASS | `engine/_topology_schema.py:L301` | `tests/engine/test_yaml_and_topology.unit.py:L108` | Unified 4-provider & Zot validation |
 | REQ-026 | MUST | PASS | `schemas/ops-blast-radius.schema.json:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L28` | Blast-radius, DR report & Waves 4-5 parity |
-| REQ-027 | MUST | PASS | `blueprints/opentofu/modules/proxmox/main.tf:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L51` | OpenTofu Proxmox/AWS/Azure/ssh_existing |
+| REQ-027 | MUST | PASS | `blueprints/opentofu/modules/aws/main.tf:L1`, `blueprints/opentofu/modules/azure/main.tf:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L51` | OpenTofu AWS/Azure/ssh_existing (Proxmox -> mcp-proxmox-rest ADR-0002) |
 | REQ-028 | MUST | PASS | `blueprints/opentofu/modules/inventory_output/outputs.tf:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L51` | Unified inventory_output contract |
 | REQ-029 | MUST | PASS | `blueprints/opentofu/backend-gitlab.tf.template:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L89` | GitLab TF state & OPA Rego policies |
-| REQ-030 | MUST | PASS | `blueprints/opentofu/tests/proxmox.tftest.hcl:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L89` | Offline mock_provider & Python tests |
-| REQ-031 | MUST | PASS | `blueprints/ansible-semaphore/roles/zot_registry/tasks/main.yml:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L115` | Hardened Zot Ansible role (Profile B) |
+| REQ-030 | MUST | PASS | `blueprints/opentofu/tests/aws.tftest.hcl:L1`, `blueprints/opentofu/tests/azure.tftest.hcl:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L89` | Offline cloud mock_provider & Python tests (v2.0.0 ADR-0002) |
+| REQ-031 | MUST | PASS | `blueprints/github-cd-workflows/profile-b-zot.yml:L1`, `docs/adr/0002-simplified-hybrid-stack-no-ansible-cloud-tofu.md:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L115` | Zot Profile B dual-forge (Ansible retired v2.0.0 ADR-0002) |
 | REQ-032 | MUST | PASS | `blueprints/gitlab-cd-components/profile-b-zot-registry.yml:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L115` | GitLab CD Profile B Zot template |
 | REQ-033 | MUST | PASS | `engine/analyze_plan.py:L1` | `tests/engine/test_m2_engine_modules.unit.py:L1` | Pure Python 3.15 stdlib quality bar |
 | REQ-034 | MUST | PASS | `engine/analyze_plan.py:L262` | `tests/engine/test_m2_engine_modules.unit.py:L197` | analyze_plan_blast_radius + Squawk DB guard |

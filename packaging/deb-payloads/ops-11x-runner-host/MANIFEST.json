@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "package": "ops-11x-runner-host",
-  "version": "1.1.0-1",
+  "version": "2.0.0-1",
   "section": "admin",
   "priority": "optional",
   "architecture": "all",
@@ -30,6 +30,30 @@
       "owner": "root",
       "group": "root",
       "conffile": true
+    },
+    {
+      "source": "files/github-runner.compose.yml.template",
+      "destination": "/etc/ops-11x/runner/github-runner.compose.yml.template",
+      "mode": "0640",
+      "owner": "root",
+      "group": "root",
+      "conffile": true
+    },
+    {
+      "source": "files/ops-11x-github-runner.service",
+      "destination": "/lib/systemd/system/ops-11x-github-runner.service",
+      "mode": "0644",
+      "owner": "root",
+      "group": "root",
+      "conffile": false
+    },
+    {
+      "source": "scripts/ops-11x-runner-register",
+      "destination": "/usr/bin/ops-11x-runner-register",
+      "mode": "0755",
+      "owner": "root",
+      "group": "root",
+      "conffile": false
     }
   ]
 }

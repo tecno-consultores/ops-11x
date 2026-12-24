@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-097: Optional encrypted Restic backup service (disabled until /etc/ops-11x/restic.env is configured).
+[Unit]
+Description=ops-11x Encrypted Restic Pre-Deploy & Nightly Backup
+After=network-online.target docker.service
+Wants=network-online.target
+ConditionPathExists=/etc/ops-11x/restic.env
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/ops-11x/ops-11x-restic-backup --json
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/log/ops-11x /var/lib/ops-11x
+UMask=0077

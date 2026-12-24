@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-098: Systemd unit template for containerized GitHub Actions LAN Runner Hub.
+# Enable explicitly after generating /etc/ops-11x/runner/github-runner.env via ops-11x-runner-register.
+[Unit]
+Description=ops-11x Hardened GitHub Actions LAN Runner Hub (Outbound HTTPS 443)
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+ConditionPathExists=/etc/ops-11x/runner/github-runner.env
+ConditionPathExists=/etc/ops-11x/runner/github-runner.compose.yml
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/etc/ops-11x/runner
+ExecStart=/usr/bin/docker compose -f /etc/ops-11x/runner/github-runner.compose.yml up -d
+ExecStop=/usr/bin/docker compose -f /etc/ops-11x/runner/github-runner.compose.yml down
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -494,7 +494,9 @@ def test_req_035_bootstrap_workspace_dry_run_no_overwrite_and_sec_path(
     assert (ws / "client-topology.yaml.ops-11x.example").is_file()
 
     # Dry-run on existing dir reports would_skip_existing
-    dry2 = bootstrap_workspace(ws, BootstrapOptions(client="acme-ops"))
+    dry2 = bootstrap_workspace(
+        ws, BootstrapOptions(client="acme-ops", provider="proxmox")
+    )
     assert all(f["status"] == "would_skip_existing" for f in dry2["files"])
 
     # Rejects invalid inputs, non-directory target, and symlink targets

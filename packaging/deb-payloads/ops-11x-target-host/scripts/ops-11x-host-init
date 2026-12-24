@@ -1,0 +1,246 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-097: Idempotent ops-11x-target-host initialization CLI (`ops-11x-host-init init-app`).
+# Dual-UX (--help, --json, 0 ANSI, fail-closed, anti-symlink, 0600 secrets, never secrets via argv).
+set -euo pipefail
+
+readonly ROOT_PREFIX="${OPS11X_ROOT_PREFIX:-}"
+readonly UFW_BIN="${OPS11X_UFW_BIN:-ufw}"
+readonly SLUG_RE='^[a-z0-9][a-z0-9-]{1,62}$'
+readonly SERVICE_RE='^[a-z0-9][a-z0-9_.-]*$'
+readonly PUBKEY_RE='^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa)[[:space:]]+[A-Za-z0-9+/=]{32,}([[:space:]]+[^[:cntrl:]]+)?$'
+readonly FORCED_OPTS='command="/usr/local/lib/ops-11x/deploy-gate",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding'
+
+APP_SLUG=""
+COMPOSE_FILE=""
+SERVICE_NAME=""
+DEPLOY_KEY_FILE=""
+SECRETS_FILE=""
+SECRETS_STDIN=0
+ENABLE_UFW=0
+LOCK_ROOT=0
+EMIT_RUNNER_FALLBACK=0
+JSON_MODE=0
+
+usage() {
+  cat <<'EOF'
+Usage: ops-11x-host-init init-app --app <slug> --compose-file <path> --service <name> [options]
+
+Options:
+  --app <slug>              Lowercase application slug (2..63 chars)
+  --compose-file <path>     Compose file under /srv, /opt, or /etc/ops-11x
+  --service <name>          Compose service name
+  --deploy-key-file <path>  File containing OpenSSH public key for ops-deploy forced-command
+  --secrets-file <path>     File with runtime app secrets (written 0600 outside Git)
+  --secrets-stdin           Read runtime app secrets from stdin (never pass secrets in argv)
+  --ufw                     Apply deny-by-default UFW allowlist (22/tcp, 443/tcp)
+  --lock-root               Install /etc/ssh/sshd_config.d/20-ops-11x-lock-root.conf (PermitRootLogin no)
+  --emit-runner-fallback    Emit single-host containerized runner fallback compose unit
+  --json                    Emit compact minified JSON output
+  --help, -h                Show this help text
+EOF
+}
+
+emit_out() {
+  local status="$1"
+  local code="$2"
+  local diag="$3"
+  local detail="$4"
+  if [ "${JSON_MODE}" = "1" ]; then
+    printf '{"schema_version":"1.0.0","command":"ops-11x-host-init","status":"%s","exit_code":%s,"diagnostic_code":"%s","app":"%s","detail":"%s"}\n' \
+      "${status}" "${code}" "${diag}" "${APP_SLUG}" "${detail}"
+  else
+    printf '[%s] ops-11x-host-init (%s): %s\n' "${status}" "${diag}" "${detail}"
+  fi
+}
+
+fail_err() {
+  local code="$1"
+  local diag="$2"
+  local msg="$3"
+  emit_out "ERROR" "${code}" "${diag}" "${msg}" >&2
+  exit "${code}"
+}
+
+assert_no_symlink() {
+  local p="$1"
+  if [ -L "${p}" ]; then
+    fail_err 1 "OPS-INIT-SYMLINK" "Refusing symlink target: ${p}"
+  fi
+}
+
+parse_args() {
+  if [ "$#" -eq 0 ] || [ "$1" = "--help" ] || [ "$1" = "-h" ]; then
+    usage
+    exit 0
+  fi
+  if [ "$1" != "init-app" ]; then
+    fail_err 2 "OPS-CLI-001" "Expected subcommand init-app (run --help)"
+  fi
+  shift
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --app)
+        [ "$#" -ge 2 ] || fail_err 2 "OPS-CLI-001" "Missing value for --app"
+        APP_SLUG="$2"
+        shift 2
+        ;;
+      --compose-file)
+        [ "$#" -ge 2 ] || fail_err 2 "OPS-CLI-001" "Missing value for --compose-file"
+        COMPOSE_FILE="$2"
+        shift 2
+        ;;
+      --service)
+        [ "$#" -ge 2 ] || fail_err 2 "OPS-CLI-001" "Missing value for --service"
+        SERVICE_NAME="$2"
+        shift 2
+        ;;
+      --deploy-key-file)
+        [ "$#" -ge 2 ] || fail_err 2 "OPS-CLI-001" "Missing value for --deploy-key-file"
+        DEPLOY_KEY_FILE="$2"
+        shift 2
+        ;;
+      --secrets-file)
+        [ "$#" -ge 2 ] || fail_err 2 "OPS-CLI-001" "Missing value for --secrets-file"
+        SECRETS_FILE="$2"
+        shift 2
+        ;;
+      --secrets-stdin)
+        SECRETS_STDIN=1
+        shift
+        ;;
+      --ufw)
+        ENABLE_UFW=1
+        shift
+        ;;
+      --lock-root)
+        LOCK_ROOT=1
+        shift
+        ;;
+      --emit-runner-fallback)
+        EMIT_RUNNER_FALLBACK=1
+        shift
+        ;;
+      --json)
+        JSON_MODE=1
+        shift
+        ;;
+      --help | -h)
+        usage
+        exit 0
+        ;;
+      *)
+        fail_err 2 "OPS-CLI-001" "Unknown flag: $1"
+        ;;
+    esac
+  done
+}
+
+validate_inputs() {
+  if [[ ! "${APP_SLUG}" =~ ${SLUG_RE} ]]; then
+    fail_err 2 "OPS-INIT-001" "Invalid --app slug"
+  fi
+  if [[ ! "${SERVICE_NAME}" =~ ${SERVICE_RE} ]]; then
+    fail_err 2 "OPS-INIT-002" "Invalid --service name"
+  fi
+  if [[ "${COMPOSE_FILE}" == *".."* ]] || [[ ! "${COMPOSE_FILE}" =~ ^/(srv|opt|etc/ops-11x)/ ]]; then
+    fail_err 2 "OPS-INIT-003" "COMPOSE_FILE must be under /srv, /opt, or /etc/ops-11x without .."
+  fi
+}
+
+register_app_env() {
+  local apps_dir="${ROOT_PREFIX}/etc/ops-11x/apps.d"
+  local state_dir="${ROOT_PREFIX}/var/lib/ops-11x/state"
+  install -d -m 0750 "${apps_dir}" "${state_dir}"
+  local env_file="${apps_dir}/${APP_SLUG}.env"
+  assert_no_symlink "${env_file}"
+  cat >"${env_file}" <<EOF
+COMPOSE_FILE=${COMPOSE_FILE}
+SERVICE_NAME=${SERVICE_NAME}
+IMAGE_VAR=OPS11X_APP_IMAGE
+STATE_FILE=/var/lib/ops-11x/state/${APP_SLUG}.state
+EOF
+  chmod 0640 "${env_file}"
+}
+
+install_deploy_key() {
+  [ -n "${DEPLOY_KEY_FILE}" ] || return 0
+  assert_no_symlink "${DEPLOY_KEY_FILE}"
+  if [ ! -f "${DEPLOY_KEY_FILE}" ]; then
+    fail_err 1 "OPS-INIT-KEY" "Deploy key file not found"
+  fi
+  local raw_key=""
+  raw_key="$(tr -d '\r' <"${DEPLOY_KEY_FILE}" | sed '/^[[:space:]]*$/d')"
+  if [ "$(printf '%s\n' "${raw_key}" | wc -l)" -ne 1 ] || [[ ! "${raw_key}" =~ ${PUBKEY_RE} ]]; then
+    fail_err 1 "OPS-INIT-KEY" "Invalid single-line OpenSSH public key"
+  fi
+  local ssh_dir="${ROOT_PREFIX}/home/ops-deploy/.ssh"
+  local auth_file="${ssh_dir}/authorized_keys"
+  install -d -m 0700 "${ssh_dir}"
+  assert_no_symlink "${auth_file}"
+  local entry="${FORCED_OPTS} ${raw_key}"
+  if [ ! -f "${auth_file}" ] || ! grep -qxF "${entry}" "${auth_file}"; then
+    printf '%s\n' "${entry}" >>"${auth_file}"
+  fi
+  chmod 0600 "${auth_file}"
+}
+
+install_secrets() {
+  if [ -z "${SECRETS_FILE}" ] && [ "${SECRETS_STDIN}" = "0" ]; then
+    return 0
+  fi
+  local sec_dir="${ROOT_PREFIX}/etc/ops-11x/secrets"
+  local sec_target="${sec_dir}/${APP_SLUG}.env"
+  install -d -m 0700 "${sec_dir}"
+  assert_no_symlink "${sec_target}"
+  umask 0077
+  if [ "${SECRETS_STDIN}" = "1" ]; then
+    cat >"${sec_target}"
+  else
+    assert_no_symlink "${SECRETS_FILE}"
+    [ -f "${SECRETS_FILE}" ] || fail_err 1 "OPS-INIT-SEC" "Secrets file not found"
+    cp "${SECRETS_FILE}" "${sec_target}"
+  fi
+  chmod 0600 "${sec_target}"
+}
+
+apply_optional_hardening() {
+  if [ "${ENABLE_UFW}" = "1" ]; then
+    "${UFW_BIN}" default deny incoming >/dev/null
+    "${UFW_BIN}" default allow outgoing >/dev/null
+    "${UFW_BIN}" allow 22/tcp >/dev/null
+    "${UFW_BIN}" allow 443/tcp >/dev/null
+    "${UFW_BIN}" --force enable >/dev/null
+  fi
+  if [ "${LOCK_ROOT}" = "1" ]; then
+    local sshd_d="${ROOT_PREFIX}/etc/ssh/sshd_config.d"
+    local lock_file="${sshd_d}/20-ops-11x-lock-root.conf"
+    install -d -m 0755 "${sshd_d}"
+    assert_no_symlink "${lock_file}"
+    printf '# REQ-097: Root SSH login disabled after admin/deploy bootstrap\nPermitRootLogin no\n' >"${lock_file}"
+    chmod 0644 "${lock_file}"
+  fi
+  if [ "${EMIT_RUNNER_FALLBACK}" = "1" ]; then
+    local tpl="${ROOT_PREFIX}/etc/ops-11x/single-host-runner.compose.yml.template"
+    local fb_dir="${ROOT_PREFIX}/etc/ops-11x/runner-fallback"
+    local fb_out="${fb_dir}/${APP_SLUG}.compose.yml"
+    [ -f "${tpl}" ] || fail_err 1 "OPS-INIT-FALLBACK" "Missing single-host runner template"
+    install -d -m 0750 "${fb_dir}"
+    assert_no_symlink "${fb_out}"
+    sed "s|\${OPS11X_APP_SLUG:?required}|${APP_SLUG}|g" "${tpl}" >"${fb_out}"
+    chmod 0640 "${fb_out}"
+  fi
+}
+
+main() {
+  parse_args "$@"
+  validate_inputs
+  register_app_env
+  install_deploy_key
+  install_secrets
+  apply_optional_hardening
+  emit_out "PASS" 0 "OPS-INIT-000" "Configured app ${APP_SLUG}"
+}
+
+main "$@"

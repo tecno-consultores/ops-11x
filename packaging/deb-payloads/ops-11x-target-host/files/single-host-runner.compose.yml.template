@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-097: Optional single-host NAT containerized runner fallback (preserves Conflicts: gitlab-runner).
+# Zero host daemon socket mount; deploys strictly to ops-deploy@host-gateway via ops-11x-deploy-gate.
+services:
+  ops11x-single-host-runner:
+    image: "sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d"
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 128
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    environment:
+      OPS11X_DEPLOY_TARGET: "ops-deploy@host.docker.internal"
+      OPS11X_APP_SLUG: "${OPS11X_APP_SLUG:?required}"
+      OPS11X_DEPLOY_KEY_FILE: "/run/secrets/ops11x_deploy_key"
+      OPS11X_KNOWN_HOSTS_FILE: "/run/secrets/ops11x_known_hosts"
+    volumes:
+      - /etc/ops-11x/runner-fallback/deploy_key:/run/secrets/ops11x_deploy_key:ro
+      - /etc/ops-11x/runner-fallback/known_hosts:/run/secrets/ops11x_known_hosts:ro
+    networks:
+      - runner_egress
+
+networks:
+  runner_egress:
+    driver: bridge

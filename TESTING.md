@@ -26,7 +26,7 @@
 | `engine/` | Python `>= 3.12` pure stdlib (Docker `3.15`; `dependencies = []`) | `ruff` (`py312`), `mypy --strict` (`3.12`, incl. `tests/engine/`, `mutmut_gates.py`, `run-bash-kcov.py`), Radon `CC <= 5`, `pytest` `>= 95%` branch/diff coverage (`COVERAGE_FILE=/tmp/.coverage`), tiered `mutmut` (`10/27` PR + `27/27` nightly, `MSI >= 80%`). |
 | `mcp-server/` | TypeScript / Node (`@sinfallas/mcp-ops-11x`) | `tsc --noEmit` strict, `.npmrc` `ignore-scripts=true`, `node --test --experimental-test-coverage` (`>= 95%` line/function/branch coverage), SDK `InMemoryTransport` contract tests (`QA-CONTRACT-SDK-01`), dual CLI/MCP `TTY` anti-hang (`QA-CLI-TTY-01`). |
 | `packaging/deb-payloads/` & `scripts/` | Bash (manual Launchpad.net payloads & host drills) | `shellcheck -x`, `shfmt`, BATS unit & integration suites + rootless `kcov >= 95%`, `MANIFEST.json` contract validation (`Conflicts: gitlab-runner`), executable bit `100755` (`QA-GIT-MODE-01`), real disposable PG17 `--internal` DR drill. |
-| `blueprints/`, `docker/` & `schemas/` | OpenTofu, OPA Rego v1, Ansible, GitLab CI, Compose, Dockerfile, JSON Schema | `trivy config` / `trivy image` (`0` HIGH/CRITICAL), fail-closed Rego v1 OPA/Conftest policies across all `tfplan-*.json` fixtures, `tofu fmt` (`5/5`) + offline `tofu validate` (`2/5`; `aws`/`azure`/`proxmox` under `QA_OFFLINE=0`), JSON Schema validation, zero `:latest` images, zero `0.0.0.0` DB exposure. |
+| `blueprints/`, `docker/` & `schemas/` | Cloud OpenTofu (AWS/Azure), OPA Rego v1, GitLab CI, GitHub Actions CD, Compose, Dockerfile, JSON Schema | `trivy config` / `trivy image` (`0` HIGH/CRITICAL), fail-closed Rego v1 OPA/Conftest policies across all `tfplan-*.json` fixtures, `tofu fmt` (`4/4` cloud+inventory) + offline `tofu validate` (`2/4`; `aws`/`azure` under `QA_OFFLINE=0`), SHA-40 pinned GitHub Actions, JSON Schema validation (`"2.0"`/`"1.0"`), zero `:latest` images, zero `0.0.0.0` DB exposure (Ansible/Semaphore & `bpg/proxmox` retired in `v2.0.0`). |
 | `architecture/` | FINOS CALM | `validate_calm_architecture` against `architecture/ops-11x.calm.json`. |
 | `docs/specs/features/` | SDD / EARS | `scripts/check_governance.py` and pinned `@sinfallas/mcp-qa-11x@3.23.2` enforcing `REQ-NNN` traceability (`file:L<line>` + literal `REQ-NNN` in tests) with zero non-`PASS` `MUST` items before production code certification. |
 
@@ -34,7 +34,7 @@
 
 ## 3. Embedded Offline Trimodal Lab (`tests/lab/`)
 
-Active across `v0.1.0`–`v1.0.0`, `tests/lab/` validates every security invariant offline over a Docker `internal: true` network (host-orchestrated via `scripts/run-ops-lab.sh`):
+Active across `v0.1.0`–`v2.0.0`, `tests/lab/` validates every security invariant offline over a Docker `internal: true` network (host-orchestrated via `scripts/run-ops-lab.sh`):
 
 1. **Virgin:** Minimal valid `ssh_existing` topology without optional QA-11X attestation (`require_qa11x_verdict: false`).
 2. **Nominal (`nominal/`, `nominal-proxmox-zot/`, `nominal-observability-greenmask/`, `nominal-k8s-ai-gateway/`, `dogfood-qa-11x-hub/`):** Hardened topologies covering Traefik RO socket-proxy + TLS/OSHP, Restic encrypted backup policy, `N-1` `@sha256:` digest, canonical `pr_verdict_attestation.json` v1 (`APTO PARA MERGE`, `worktree_clean: true`, real `attestation_sha256`), certified `fleet.lock.json` v1.0 (`certified: true` + `.sha256`), Proxmox + Zot, `observability-lite` (`928 MiB`, `0` `docker.sock`) + `Greenmask` masked SQL (`0` PII), and `k8s-helm` (`Pod Security restricted` + manual GitOps) + sovereign `ai-gateway` (`Ollama`+`Bifrost`).

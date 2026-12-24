@@ -37,10 +37,11 @@ _ROOT_KEYS = frozenset(
         "nodes",
     }
 )
+_SUPPORTED_SCHEMA_VERSIONS = frozenset({"1.0", "2.0"})
 _ENVIRONMENTS = frozenset({"development", "staging", "production", "lab"})
 _ALL_PROVIDERS = frozenset({"ssh_existing", "proxmox", "aws", "azure"})
 _PROVISIONED_PROVIDERS = frozenset({"proxmox", "aws", "azure"})
-_ALL_PROFILES = frozenset({"gitlab_registry", "zot", "zero_registry_zstd"})
+_ALL_PROFILES = frozenset({"gitlab_registry", "ghcr", "zot", "zero_registry_zstd"})
 _PROXY_ENGINES = frozenset({"traefik", "nginx"})
 _TLS_MODES = frozenset({"letsencrypt", "corporate_ca", "internal"})
 _NODE_ROLES = frozenset(
@@ -167,8 +168,8 @@ def _validate_deploy_trigger(raw_trigger: Any) -> None:
 
 
 def _validate_root_scalars(data: dict[str, Any]) -> None:
-    if data.get("schema_version") != "1.0":
-        raise TopologyValidationError("schema_version must equal '1.0'")
+    if data.get("schema_version") not in _SUPPORTED_SCHEMA_VERSIONS:
+        raise TopologyValidationError("schema_version must be '1.0' or '2.0'")
     client = data.get("client")
     if not isinstance(client, str) or not _SLUG_RE.fullmatch(client):
         raise TopologyValidationError("client must be a lowercase slug (2..63 chars)")

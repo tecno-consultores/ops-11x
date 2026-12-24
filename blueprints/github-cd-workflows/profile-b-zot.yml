@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-099: Profile B (GitHub Actions) — Immutable @sha256 build & push to sovereign Zot OCI registry.
+name: ops-11x-profile-b-zot
+
+on:
+  workflow_call:
+    inputs:
+      zot_registry_host:
+        required: true
+        type: string
+      image_repo:
+        required: true
+        type: string
+      runner_label:
+        required: false
+        type: string
+        default: "ubuntu-24.04"
+      dockerfile:
+        required: false
+        type: string
+        default: "Dockerfile"
+      context:
+        required: false
+        type: string
+        default: "."
+    secrets:
+      ZOT_USERNAME:
+        required: true
+      ZOT_PASSWORD:
+        required: true
+    outputs:
+      image_digest:
+        description: "Immutable sha256:<64-hex> digest published to Zot"
+        value: ${{ jobs.build_zot.outputs.image_digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  build_zot:
+    name: Build & Push Immutable Image (Zot @sha256)
+    runs-on: ${{ inputs.runner_label }}
+    timeout-minutes: 20
+    outputs:
+      image_digest: ${{ steps.build.outputs.image_digest }}
+    env:
+      DOCKER_BUILDKIT: "1"
+      OPS11X_ARTIFACT_PROFILE: "zot"
+      ZOT_HOST: ${{ inputs.zot_registry_host }}
+      IMAGE_REPO: ${{ inputs.image_repo }}
+      DOCKERFILE_PATH: ${{ inputs.dockerfile }}
+      BUILD_CONTEXT: ${{ inputs.context }}
+      COMMIT_SHA: ${{ github.sha }}
+    steps:
+      - name: Checkout repository (zero persisted credentials)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Authenticate to private Zot registry
+        env:
+          ZOT_USER: ${{ secrets.ZOT_USERNAME }}
+          ZOT_PASS: ${{ secrets.ZOT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${ZOT_HOST}" =~ ^[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]]; then
+            printf 'BLOCKED: invalid zot_registry_host\n' >&2
+            exit 1
+          fi
+          printf '%s\n' "${ZOT_PASS}" | docker login "${ZOT_HOST}" -u "${ZOT_USER}" --password-stdin
+
+      - name: Build and push immutable @sha256 image to Zot
+        id: build
+        run: |
+          set -euo pipefail
+          if [[ ! "${IMAGE_REPO}" =~ ^[a-z0-9._/-]+$ ]]; then
+            printf 'BLOCKED: invalid image_repo\n' >&2
+            exit 1
+          fi
+          full_ref="${ZOT_HOST}/${IMAGE_REPO}"
+          docker buildx build \
+            --file "${DOCKERFILE_PATH}" \
+            --tag "${full_ref}:${COMMIT_SHA::12}" \
+            --metadata-file build-metadata.json \
+            --push \
+            "${BUILD_CONTEXT}"
+          digest="$(sed -nE 's/.*"containerimage\.digest"[[:space:]]*:[[:space:]]*"(sha256:[a-f0-9]{64})".*/\1/p' build-metadata.json | head -n 1)"
+          if [[ ! "${digest}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            printf 'BLOCKED: failed to extract immutable sha256 digest\n' >&2
+            exit 1
+          fi
+          printf 'image_digest=%s\n' "${digest}" >> "${GITHUB_OUTPUT}"

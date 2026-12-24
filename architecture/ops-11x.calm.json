@@ -4,7 +4,7 @@
     {
       "qa-11x": {
         "standard": "QA-11X v3.24",
-        "version": "1.1.2",
+        "version": "2.0.0",
         "project": "ops-11x",
         "tier": "enterprise",
         "owner": "Tecno Consultores"
@@ -13,43 +13,43 @@
   ],
   "unique-id": "ops-11x-architecture",
   "name": "ops-11x Sovereign Infrastructure & Secure Delivery Architecture (FINOS CALM)",
-  "description": "Declarative trust-boundary architecture for tecno-consultores/ops-11x separating untrusted app repositories from isolated build runners, manual deployment gates, Semaphore Vault / SSH forced-command custody, and hardened production target hosts.",
+  "description": "Declarative trust-boundary architecture for tecno-consultores/ops-11x v2.0.0 separating untrusted app repositories (GitLab CI & GitHub Actions) from 1-LXC LAN Runner Hubs, manual SSH forced-command deploy gates, cloud-only OpenTofu (AWS/Azure), Proxmox REST MCP, Launchpad .deb target hosts, and read-only verify-deploy.",
   "nodes": [
     {
       "unique-id": "gitlab-app-repo",
       "node-type": "system",
-      "name": "GitLab App Repository",
-      "description": "Developer-writable application repository consuming protected ops-11x-templates via include: with zero SSH keys or production credentials."
+      "name": "Application Repository (GitLab CI / GitHub Actions)",
+      "description": "Developer-writable application repository running standalone or included ops-11x CD workflows (GHCR/GitLab/Zot/zstd) with zero direct production shell access."
     },
     {
       "unique-id": "gitlab-ops-control-repos",
       "node-type": "system",
       "name": "Protected ops-11x-templates & Client Ops Repository",
-      "description": "Read-only CI/CD component group (ops-11x-templates) and Ops-only central repository (<client>-ops) storing Ansible inventories, SOPS+age encrypted secrets, and GitLab Managed State."
+      "description": "Read-only CI/CD template group and Ops-only central repository (<client>-ops) storing client-topology.yaml (v2.0), SOPS+age encrypted secrets, and Cloud OpenTofu state."
     },
     {
       "unique-id": "isolated-runner-node",
       "node-type": "service",
-      "name": "Isolated Runner Host (ops-11x-runner-host)",
-      "description": "Dedicated runner VM/LXC executing GitLab Docker executor with BuildKit cache and zstd packaging; zero shell executor and zero /var/run/docker.sock mounts in build jobs."
+      "name": "Dual-Forge LAN Runner Hub (ops-11x-runner-host)",
+      "description": "Dedicated 1-LXC LAN Runner Hub (outbound HTTPS 443 only, zero inbound ports) running GitLab Docker executor (--token glrt-...) and ephemeral GitHub Actions self-hosted runners with zero /var/run/docker.sock mounts."
     },
     {
       "unique-id": "ops-11x-mcp-engine",
       "node-type": "service",
-      "name": "ops-11x Read-Only MCP Server & Python 3.15 Engine",
-      "description": "Offline verification engine (@sinfallas/mcp-ops-11x + pure Python 3.15 stdlib) performing topology inspection, SARIF 2.1.0 hardening audits, deploy gate evaluation, and deterministic runbook generation with zero live mutation capability."
+      "name": "ops-11x Read-Only MCP Server (9 Tools) & Python 3.15 Engine",
+      "description": "Offline/RO verification engine (@sinfallas/mcp-ops-11x v2.0.0 + pure Python 3.15 stdlib) performing topology inspection, SARIF 2.1.0 hardening audits, deploy gate evaluation, runbook generation, and verify_live_deployment with zero embedded SSH or live tofu apply."
     },
     {
       "unique-id": "deploy-gate-control",
       "node-type": "service",
-      "name": "Manual Deploy Gate & Semaphore Control Plane",
-      "description": "Protected-branch when: manual trigger invoking Semaphore API (Vault-custodied SSH/SOPS keys) or restricted SSH forced-command ops-11x-deploy-gate accepting strictly deploy|rollback <app> <sha256>."
+      "name": "Manual Deploy Gate & SSH Forced-Command Control Plane",
+      "description": "Protected-branch manual / environment: production gate invoking restricted SSH forced-command ops-11x-deploy-gate accepting strictly deploy|rollback <app> <sha256>."
     },
     {
       "unique-id": "target-host-proxy",
       "node-type": "service",
-      "name": "Target Host Reverse Proxy (Traefik / Optional Nginx)",
-      "description": "Hardened production host (ops-11x-target-host, Conflicts: gitlab-runner) exposing only TLS + OSHP endpoints via Traefik (read-only socket-proxy POST=0 or per-app file provider) or optional Nginx."
+      "name": "Target Host Reverse Proxy & Hardened Role (ops-11x-target-host)",
+      "description": "Hardened Ubuntu 24.04/26.04 target host (ops-11x-target-host 2.0.0-1, Conflicts: gitlab-runner, CIS SSH/sysctl drop-ins, ops-11x-host-init) exposing only TLS + OSHP endpoints."
     },
     {
       "unique-id": "target-host-app",
@@ -72,8 +72,8 @@
     {
       "unique-id": "opentofu-iac-layer",
       "node-type": "system",
-      "name": "Unified OpenTofu Provisioning Layer (Proxmox/AWS/Azure/ssh_existing)",
-      "description": "Declarative OpenTofu >= 1.8 modules with GitLab Managed Terraform State, OPA policies, prevent_destroy stateful guards, and unified Ansible inventory output."
+      "name": "Cloud-Only OpenTofu Provisioning Layer (AWS/Azure + DEB822 cloud-init)",
+      "description": "Declarative OpenTofu >= 1.8 modules strictly for official cloud providers (AWS, Azure) + ssh_existing, OPA Rego policies, prevent_destroy stateful guards, and native DEB822 ppa:sinfallas/stuff cloud-init; on-prem Proxmox delegates to @sinfallas/mcp-proxmox-rest v2.2.0."
     },
     {
       "unique-id": "zot-oci-registry",
@@ -97,7 +97,7 @@
       "unique-id": "greenmask-anonymizer",
       "node-type": "service",
       "name": "Greenmask Prod -> Staging PII Anonymizer",
-      "description": "Manual Semaphore workflow running Apache-2.0 Greenmask read-only against production with SOPS+age hash seed, zero PostgreSQL server extensions, referential subsetting, and pre-restore OPS-PII-002 leak verification."
+      "description": "Operator-triggered Apache-2.0 Greenmask workflow running read-only against production with SOPS+age hash seed, zero PostgreSQL server extensions, referential subsetting, and pre-restore OPS-PII-002 leak verification."
     },
     {
       "unique-id": "k8s-helm-gitops",
@@ -424,14 +424,14 @@
     },
     "ops-zero-cleartext-secrets-01": {
       "enabled": true,
-      "description": "Zero cleartext .env or private keys in Git or logs; use SOPS + age in Git, Semaphore Vault for execution keys, and SEC-06 redaction on SARIF 2.1.0 exports.",
+      "description": "Zero cleartext .env or private keys in Git or logs; use SOPS + age in Git, 0600 host secrets outside Git via ops-11x-host-init, and SEC-06 redaction on SARIF 2.1.0 exports.",
       "requirements": [
         {
           "requirement-url": "https://calm.finos.org/release/1.2/meta/control-requirement.json",
           "config": {
             "control-id": "OPS-ZERO-CLEARTEXT-SECRETS-01",
             "name": "Zero Cleartext Secrets & SEC-06 SARIF Redaction",
-            "description": "Enforce SOPS+age encryption, Vault key custody, and SEC-06 redaction across exported SARIF artifacts."
+            "description": "Enforce SOPS+age encryption, 0600 out-of-Git host secret custody, and SEC-06 redaction across exported SARIF artifacts."
           }
         }
       ],

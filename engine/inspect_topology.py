@@ -122,6 +122,14 @@ def _find_calm_models(workspace: Path) -> list[str]:
     )
 
 
+def _resolve_provisioner(provider: str) -> str:
+    if provider == "proxmox":
+        return "mcp-proxmox-rest"
+    if provider in ("aws", "azure"):
+        return "opentofu"
+    return "ssh_existing"
+
+
 def inspect_workspace_topology(
     workspace: Path, topology_path: Path | None = None
 ) -> dict[str, Any]:
@@ -137,9 +145,11 @@ def inspect_workspace_topology(
         workspace.rglob("*.sops.yaml")
     )
     return {
+        "schema_version": topology["schema_version"],
         "client": topology["client"],
         "environment": topology["environment"],
         "provider": topology["provider"],
+        "provisioner": _resolve_provisioner(str(topology["provider"])),
         "artifact_profile": topology["artifact_delivery"]["profile"],
         "require_qa11x_verdict": topology["artifact_delivery"]["require_qa11x_verdict"],
         "proxy_engine": topology["proxy"]["engine"],

@@ -58,7 +58,7 @@ def test_req_027_req_028_unified_opentofu_modules_and_inventory_parity() -> None
     assert 'output "ansible_hosts_json"' in inv_out
     assert "[ops11x_targets:children]" in inv_out
 
-    for provider in ("proxmox", "aws", "azure", "ssh_existing"):
+    for provider in ("aws", "azure", "ssh_existing"):
         mod_dir = tf_root / "modules" / provider
         versions = (mod_dir / "versions.tf").read_text(encoding="utf-8")
         main_tf = (mod_dir / "main.tf").read_text(encoding="utf-8")
@@ -69,23 +69,20 @@ def test_req_027_req_028_unified_opentofu_modules_and_inventory_parity() -> None
         assert 'output "ansible_hosts_json"' in outputs
         assert '"latest"' not in main_tf
 
-    pve_main = (tf_root / "modules/proxmox/main.tf").read_text(encoding="utf-8")
-    assert "bpg/proxmox" in (tf_root / "modules/proxmox/versions.tf").read_text(
-        encoding="utf-8"
-    )
-    assert "initialization {" in pve_main
-    assert "prevent_destroy = true" in pve_main
+    assert not (tf_root / "modules/proxmox").exists()
 
     aws_main = (tf_root / "modules/aws/main.tf").read_text(encoding="utf-8")
     assert 'http_tokens                 = "required"' in aws_main
     assert "encrypted             = true" in aws_main
     assert "prevent_destroy = true" in aws_main
+    assert "cloud-init-deb822-myapt.yaml.tftpl" in aws_main
 
     az_main = (tf_root / "modules/azure/main.tf").read_text(encoding="utf-8")
     assert "disable_password_authentication = true" in az_main
     assert '"DenyAllInbound"' in az_main
     assert "azurerm_network_interface_security_group_association" in az_main
     assert "prevent_destroy = true" in az_main
+    assert "cloud-init-deb822-myapt.yaml.tftpl" in az_main
 
 
 def test_req_029_req_030_gitlab_tf_backend_opa_policies_and_mock_provider_tests() -> (
@@ -106,7 +103,7 @@ def test_req_029_req_030_gitlab_tf_backend_opa_policies_and_mock_provider_tests(
         assert "import rego.v1" in text
         assert "deny contains msg if" in text
 
-    for provider in ("proxmox", "aws", "azure", "ssh_existing"):
+    for provider in ("aws", "azure", "ssh_existing"):
         test_hcl = (tf_root / "tests" / f"{provider}.tftest.hcl").read_text(
             encoding="utf-8"
         )
@@ -116,28 +113,16 @@ def test_req_029_req_030_gitlab_tf_backend_opa_policies_and_mock_provider_tests(
 
 
 def test_req_031_req_032_zot_ansible_role_and_gitlab_profile_b() -> None:
-    """REQ-031 & REQ-032: Hardened Zot Ansible role, site.yml wiring, and GitLab CD Profile B."""
-    zot_dir = REPO_ROOT / "blueprints/ansible-semaphore/roles/zot_registry"
-    defaults = (zot_dir / "defaults/main.yml").read_text(encoding="utf-8")
-    compose = (zot_dir / "templates/zot-compose.yml.j2").read_text(encoding="utf-8")
-    cfg = (zot_dir / "templates/zot-config.json.j2").read_text(encoding="utf-8")
-    site = (REPO_ROOT / "blueprints/ansible-semaphore/site.yml").read_text(
-        encoding="utf-8"
-    )
-
-    assert "@sha256:" in defaults
-    assert "read_only: true" in compose
-    assert "- ALL" in compose
-    assert "no-new-privileges:true" in compose
-    assert '"gc": true' in cfg
-    assert '"retention"' in cfg
-    assert "htpasswd" in cfg
-    assert "zot_registry" in site
-
+    """REQ-031 & REQ-032 (v2.0.0): GitLab & GitHub CD Profile B Zot blueprints (Ansible removed)."""
+    assert not (REPO_ROOT / "blueprints/ansible-semaphore").exists()
     prof_b = (
         REPO_ROOT / "blueprints/gitlab-cd-components/profile-b-zot-registry.yml"
     ).read_text(encoding="utf-8")
     assert "moby/buildkit@sha256:" in prof_b
+    gh_zot = (REPO_ROOT / "blueprints/github-cd-workflows/profile-b-zot.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "OPS11X_ARTIFACT_PROFILE" in gh_zot
     assert "OPS11X_ZOT_REGISTRY_HOST" in prof_b
     assert "/var/run/docker.sock" not in prof_b
     assert "python3" not in prof_b
@@ -190,10 +175,11 @@ def test_req_044_base_ops_11x_dockerfile_and_compose_opt_in_profile() -> None:
         "SQUAWK_VERSION",
         "GITLEAKS_VERSION",
         "GREENMASK_VERSION",
-        "ANSIBLE_CORE_VERSION",
-        "ANSIBLE_LINT_VERSION",
+        "OPS11X_VERSION",
     ):
         assert tool in dockerfile
+    assert "ANSIBLE_CORE_VERSION" not in dockerfile
+    assert "ANSIBLE_LINT_VERSION" not in dockerfile
     assert "USER 10001:10001" in dockerfile
     assert "HEALTHCHECK" in dockerfile
     assert "sha256sum -c -" in dockerfile

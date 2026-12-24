@@ -204,41 +204,13 @@ def test_req047_rejects_invalid_observability_or_anonymization(
 
 
 def test_req048_req049_greenmask_role_and_manual_script() -> None:
-    """REQ-048, REQ-049: Greenmask Ansible role ships 0-extension YAML & fail-closed RO runner."""
-    role = REPO_ROOT / "blueprints/ansible-semaphore/roles/pg_anonymize"
-    defaults = (role / "defaults/main.yml").read_text(encoding="utf-8")
-    tasks = (role / "tasks/main.yml").read_text(encoding="utf-8")
-    cfg = (role / "templates/greenmask.yaml.j2").read_text(encoding="utf-8")
-    script = (role / "templates/greenmask-prod-to-staging.sh.j2").read_text(
-        encoding="utf-8"
-    )
-    site = (REPO_ROOT / "blueprints/ansible-semaphore/site.yml").read_text(
-        encoding="utf-8"
-    )
-
-    assert "greenmask_target_env" in defaults
-    assert "no_log: true" in tasks
-    assert "greenmask_pii_verifier_bin is regex" in tasks
-    assert "/usr/local/lib/ops-11x" in tasks
-    assert "${GREENMASK_SOPS_HASH_SEED}" in cfg
-    assert "${DUMP_PG_DUMP_OPTIONS_DBNAME}" in cfg
-    assert "RandomEmail" in cfg
-    assert "NoiseEmail" not in cfg
-    assert "subset_conds" in cfg
-    assert "pg_anon" not in cfg
-    assert 'PGOPTIONS="-c default_transaction_read_only=on"' in script
-    assert "trap cleanup EXIT" in script
-    assert "umask 077" in script
-    assert "load_strict_env_file" in script
-    assert "source " not in script
-    assert "require_tls_sslmode" in script
-    assert "unset PGHOST PGHOSTADDR" in script
-    assert "reject_ambiguous_dsn" in script
-    assert "hosts_share_resolved_ip" in script
-    assert 'case "${TARGET_ENV}" in' in script
-    assert "restore latest --file" in script
-    assert "--exit-on-error" in script
-    assert "role: pg_anonymize" in site
+    """REQ-048, REQ-049 (v2.0.0 ADR-0002): Ansible retired; Greenmask lab & PII rules active."""
+    assert not (REPO_ROOT / "blueprints/ansible-semaphore").exists()
+    gm = (
+        REPO_ROOT / "tests/lab/nominal-observability-greenmask/greenmask.yaml"
+    ).read_text(encoding="utf-8")
+    assert "Hash" in gm
+    assert "pg_anon" not in gm
 
 
 def test_req050_req051_req052_observability_lite_and_day2_roles() -> None:
@@ -280,31 +252,7 @@ def test_req050_req051_req052_observability_lite_and_day2_roles() -> None:
     assert "SENTRY_DSN" in readme
     assert "/metrics" in readme
     assert (obs_dir / "prometheus-scrape.yml.template").is_file()
-
-    cs_role = REPO_ROOT / "blueprints/ansible-semaphore/roles/crowdsec_traefik"
-    cs_compose = (cs_role / "templates/crowdsec-traefik-compose.yml.j2").read_text(
-        encoding="utf-8"
-    )
-    assert "/var/run/docker.sock" not in cs_compose
-    assert "/var/log/traefik/access.log:ro" in cs_compose
-    assert "/var/log/auth.log:ro" in cs_compose
-    assert "no_log: true" in (cs_role / "tasks/main.yml").read_text(encoding="utf-8")
-
-    bz_role = REPO_ROOT / "blueprints/ansible-semaphore/roles/beszel_agent"
-    bz_tasks = (bz_role / "tasks/main.yml").read_text(encoding="utf-8")
-    bz_compose = (bz_role / "templates/beszel-agent-compose.yml.j2").read_text(
-        encoding="utf-8"
-    )
-    assert "beszel_agent_bind_ip | trim | length > 0" in bz_tasks
-    assert "beszel_agent_bind_ip | trim not in" in bz_tasks
-    assert "hub.pub" in bz_compose
-    assert "/var/run/docker.sock" not in bz_compose
-
-    site = (REPO_ROOT / "blueprints/ansible-semaphore/site.yml").read_text(
-        encoding="utf-8"
-    )
-    assert "role: crowdsec_traefik" in site
-    assert "role: beszel_agent" in site
+    assert not (REPO_ROOT / "blueprints/ansible-semaphore").exists()
 
 
 def test_req053_req054_ops_pii_001_greenmask_secret_guard(tmp_path: Path) -> None:
@@ -563,7 +511,7 @@ def test_req057_req058_m3_lab_calm_skill_and_makefile() -> None:
     assert (
         REPO_ROOT / "docs/specs/features/v030-greenmask-and-observability-lite.spec.md"
     ).is_file()
-    assert "greenmask-rendered.sh" in makefile
+    assert "ops-11x-host-init" in makefile
 
 
 def test_req054_req055_adversarial_bypasses_and_distinct_lines(tmp_path: Path) -> None:

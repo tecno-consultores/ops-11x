@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-098: Dual-forge LAN Runner Hub registration helper (GitLab --token glrt-... & GitHub Actions).
+set -euo pipefail
+
+readonly ROOT_PREFIX="${OPS11X_ROOT_PREFIX:-}"
+readonly RUNNER_BIN="${OPS11X_GITLAB_RUNNER_BIN:-gitlab-runner}"
+readonly SLUG_RE='^[a-z0-9][a-z0-9-]{1,62}$'
+readonly HTTPS_RE='^https://[A-Za-z0-9._:/-]+$'
+
+FORGE=""
+FORGE_URL=""
+TOKEN_FILE=""
+CLIENT_SLUG="client"
+DRY_RUN=1
+JSON_MODE=0
+
+usage() {
+  cat <<'EOF'
+Usage: ops-11x-runner-register --forge gitlab|github --url <https://...> --token-file <path> [options]
+
+Options:
+  --forge gitlab|github   Target forge (GitLab Docker executor or GitHub Actions LAN Runner Hub)
+  --url <https://...>     Forge URL or GitHub repository/org URL
+  --token-file <path>     File holding glrt-... (GitLab) or runner token (never pass token in argv)
+  --client <slug>         Lowercase client slug for scoped tags (<client>-lan)
+  --apply                 Execute registration / write 0600 github-runner.env (default: dry-run)
+  --json                  Emit compact minified JSON output
+  --help, -h              Show this help text
+EOF
+}
+
+emit_out() {
+  local status="$1"
+  local code="$2"
+  local diag="$3"
+  local detail="$4"
+  if [ "${JSON_MODE}" = "1" ]; then
+    printf '{"schema_version":"1.0.0","command":"ops-11x-runner-register","status":"%s","exit_code":%s,"diagnostic_code":"%s","forge":"%s","dry_run":%s,"detail":"%s"}\n' \
+      "${status}" "${code}" "${diag}" "${FORGE}" "$([ "${DRY_RUN}" = "1" ] && echo "true" || echo "false")" "${detail}"
+  else
+    printf '[%s] ops-11x-runner-register (%s): %s\n' "${status}" "${diag}" "${detail}"
+  fi
+}
+
+fail_err() {
+  local code="$1"
+  local diag="$2"
+  local msg="$3"
+  emit_out "ERROR" "${code}" "${diag}" "${msg}" >&2
+  exit "${code}"
+}
+
+parse_args() {
+  if [ "$#" -eq 0 ]; then
+    usage
+    exit 0
+  fi
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --registration-token*)
+        fail_err 2 "OPS-RUNNER-LEGACY" "Deprecated --registration-token is forbidden; use --token-file with glrt-..."
+        ;;
+      --forge)
+        [ "$#" -ge 2 ] || fail_err 2 "OPS-CLI-001" "Missing value for --forge"
+        FORGE="$2"
+        shift 2
+        ;;
+      --url)
+        [ "$#" -ge 2 ] || fail_err 2 "OPS-CLI-001" "Missing value for --url"
+        FORGE_URL="$2"
+        shift 2
+        ;;
+      --token-file)
+        [ "$#" -ge 2 ] || fail_err 2 "OPS-CLI-001" "Missing value for --token-file"
+        TOKEN_FILE="$2"
+        shift 2
+        ;;
+      --client)
+        [ "$#" -ge 2 ] || fail_err 2 "OPS-CLI-001" "Missing value for --client"
+        CLIENT_SLUG="$2"
+        shift 2
+        ;;
+      --apply)
+        DRY_RUN=0
+        shift
+        ;;
+      --json)
+        JSON_MODE=1
+        shift
+        ;;
+      --help | -h)
+        usage
+        exit 0
+        ;;
+      *)
+        fail_err 2 "OPS-CLI-001" "Unknown flag: $1"
+        ;;
+    esac
+  done
+}
+
+validate_inputs() {
+  if [ "${FORGE}" != "gitlab" ] && [ "${FORGE}" != "github" ]; then
+    fail_err 2 "OPS-RUNNER-001" "--forge must be gitlab or github"
+  fi
+  if [[ ! "${FORGE_URL}" =~ ${HTTPS_RE} ]]; then
+    fail_err 2 "OPS-RUNNER-002" "--url must be a valid https:// URL"
+  fi
+  if [[ ! "${CLIENT_SLUG}" =~ ${SLUG_RE} ]]; then
+    fail_err 2 "OPS-RUNNER-003" "--client must be a lowercase slug"
+  fi
+  if [ -z "${TOKEN_FILE}" ] || [ -L "${TOKEN_FILE}" ] || [ ! -f "${TOKEN_FILE}" ]; then
+    fail_err 1 "OPS-RUNNER-TOKEN" "Missing or symlinked --token-file"
+  fi
+}
+
+read_token() {
+  local tok=""
+  tok="$(tr -d '\r\n' <"${TOKEN_FILE}")"
+  if [ -z "${tok}" ]; then
+    fail_err 1 "OPS-RUNNER-TOKEN" "Empty token file"
+  fi
+  if [ "${FORGE}" = "gitlab" ] && [[ "${tok}" != glrt-* ]]; then
+    fail_err 1 "OPS-RUNNER-GLRT" "GitLab token must use modern glrt- runner authentication token prefix"
+  fi
+  printf '%s' "${tok}"
+}
+
+register_gitlab() {
+  local tok="$1"
+  if [ "${DRY_RUN}" = "1" ]; then
+    emit_out "PASS" 0 "OPS-RUNNER-DRY" "Would register GitLab Docker runner via --token (glrt-*) for ${CLIENT_SLUG}-lan"
+    return 0
+  fi
+  "${RUNNER_BIN}" register --non-interactive \
+    --executor docker \
+    --docker-image "sinfallas/base-ops-11x@sha256:c3e143310386beddc7fc923368b740a9dca31f93c7fca9b65788fd432ff9a3e8" \
+    --url "${FORGE_URL}" \
+    --token "${tok}" >/dev/null
+  emit_out "PASS" 0 "OPS-RUNNER-000" "Registered GitLab Docker runner for ${CLIENT_SLUG}-lan"
+}
+
+register_github() {
+  local tok="$1"
+  local runner_dir="${ROOT_PREFIX}/etc/ops-11x/runner"
+  local env_file="${runner_dir}/github-runner.env"
+  local compose_out="${runner_dir}/github-runner.compose.yml"
+  local compose_tpl="${runner_dir}/github-runner.compose.yml.template"
+  if [ "${DRY_RUN}" = "1" ]; then
+    emit_out "PASS" 0 "OPS-RUNNER-DRY" "Would configure GitHub Actions LAN Runner Hub (self-hosted,linux,x64,${CLIENT_SLUG}-lan)"
+    return 0
+  fi
+  install -d -m 0750 "${runner_dir}"
+  if [ -L "${env_file}" ] || [ -L "${compose_out}" ]; then
+    fail_err 1 "OPS-RUNNER-SYMLINK" "Refusing symlink under ${runner_dir}"
+  fi
+  umask 0077
+  cat >"${env_file}" <<EOF
+REPO_URL=${FORGE_URL}
+RUNNER_TOKEN=${tok}
+OPS11X_CLIENT_SLUG=${CLIENT_SLUG}
+RUNNER_LABELS=self-hosted,linux,x64,${CLIENT_SLUG}-lan
+RUNNER_EPHEMERAL=true
+EOF
+  chmod 0600 "${env_file}"
+  if [ -f "${compose_tpl}" ]; then
+    cp "${compose_tpl}" "${compose_out}"
+    chmod 0640 "${compose_out}"
+  fi
+  emit_out "PASS" 0 "OPS-RUNNER-000" "Configured GitHub Actions LAN Runner Hub for ${CLIENT_SLUG}-lan"
+}
+
+main() {
+  parse_args "$@"
+  validate_inputs
+  local tok=""
+  tok="$(read_token)"
+  if [ "${FORGE}" = "gitlab" ]; then
+    register_gitlab "${tok}"
+  else
+    register_github "${tok}"
+  fi
+}
+
+main "$@"

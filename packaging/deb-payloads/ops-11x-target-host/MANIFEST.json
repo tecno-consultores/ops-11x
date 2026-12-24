@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "package": "ops-11x-target-host",
-  "version": "1.1.0-1",
+  "version": "2.0.0-1",
   "section": "admin",
   "priority": "optional",
   "architecture": "all",
@@ -34,6 +34,22 @@
       "conffile": false
     },
     {
+      "source": "scripts/ops-11x-host-init",
+      "destination": "/usr/bin/ops-11x-host-init",
+      "mode": "0755",
+      "owner": "root",
+      "group": "root",
+      "conffile": false
+    },
+    {
+      "source": "scripts/ops-11x-restic-backup",
+      "destination": "/usr/local/lib/ops-11x/ops-11x-restic-backup",
+      "mode": "0755",
+      "owner": "root",
+      "group": "root",
+      "conffile": false
+    },
+    {
       "source": "files/authorized_keys.template",
       "destination": "/etc/ops-11x/authorized_keys.template",
       "mode": "0640",
@@ -42,8 +58,24 @@
       "conffile": true
     },
     {
+      "source": "files/10-ops-11x-cis.conf",
+      "destination": "/etc/ssh/sshd_config.d/10-ops-11x-cis.conf",
+      "mode": "0644",
+      "owner": "root",
+      "group": "root",
+      "conffile": true
+    },
+    {
       "source": "files/90-ops-11x-deploy-gate.conf",
       "destination": "/etc/ssh/sshd_config.d/90-ops-11x-deploy-gate.conf",
+      "mode": "0644",
+      "owner": "root",
+      "group": "root",
+      "conffile": true
+    },
+    {
+      "source": "files/99-ops-11x-cis.conf",
+      "destination": "/etc/sysctl.d/99-ops-11x-cis.conf",
       "mode": "0644",
       "owner": "root",
       "group": "root",
@@ -56,6 +88,30 @@
       "owner": "root",
       "group": "root",
       "conffile": true
+    },
+    {
+      "source": "files/single-host-runner.compose.yml.template",
+      "destination": "/etc/ops-11x/single-host-runner.compose.yml.template",
+      "mode": "0644",
+      "owner": "root",
+      "group": "root",
+      "conffile": true
+    },
+    {
+      "source": "files/ops-11x-restic-backup.service",
+      "destination": "/lib/systemd/system/ops-11x-restic-backup.service",
+      "mode": "0644",
+      "owner": "root",
+      "group": "root",
+      "conffile": false
+    },
+    {
+      "source": "files/ops-11x-restic-backup.timer",
+      "destination": "/lib/systemd/system/ops-11x-restic-backup.timer",
+      "mode": "0644",
+      "owner": "root",
+      "group": "root",
+      "conffile": false
     }
   ]
 }

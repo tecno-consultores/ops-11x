@@ -1,0 +1,27 @@
+#cloud-config
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-095: Native DEB822 Day-0 bootstrap for ppa:sinfallas/stuff (pure APT keyring, minimal deps).
+package_update: true
+package_upgrade: false
+packages:
+  - ca-certificates
+  - curl
+
+write_files:
+  - path: /etc/apt/sources.list.d/sinfallas-stuff.sources
+    owner: root:root
+    permissions: "0644"
+    content: |
+      Types: deb
+      URIs: https://ppa.launchpadcontent.net/sinfallas/stuff/ubuntu
+      Suites: ${ubuntu_codename}
+      Components: main
+      Signed-By: /etc/apt/keyrings/sinfallas-stuff.asc
+
+runcmd:
+  - install -d -m 0755 /etc/apt/keyrings
+  - curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x${ppa_key_fingerprint}" -o /etc/apt/keyrings/sinfallas-stuff.asc
+  - chmod 0644 /etc/apt/keyrings/sinfallas-stuff.asc
+  - apt-get update -qq
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends myapt midocker ops-11x-target-host

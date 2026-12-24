@@ -5,10 +5,10 @@
 
 > 🌐 **Idioma:** [🇬🇧 Read in English (Canonical)](README.md) · **Español (Espejo 1:1)**
 
-Dockerfile multi-etapa non-root endurecido que ensambla la caja de herramientas fijada 2026 de `ops-11x`:
+Dockerfile multi-etapa non-root endurecido que ensambla la caja de herramientas aligerada `v2.0.0` de `ops-11x` (cero Ansible/Semaphore):
 
-- **CLIs estáticos Go/Rust:** `opentofu`, `tflint`, `sops`, `age`, `conftest`, `trivy`, `restic`, `zstd`, `cosign`, `squawk`, `gitleaks` (MIT), `greenmask` (Apache-2.0)
-- **Virtualenv Python mínimo:** `ansible-core`, `ansible-lint`, `ops-11x` (CLI/motor `ops-11x` embebido en `PATH`, más colecciones pre-instaladas `community.general` y `community.docker`)
+- **CLIs estáticos Go/Rust (12):** `opentofu`, `tflint`, `sops`, `age`, `conftest`, `trivy`, `restic`, `zstd`, `cosign`, `squawk`, `gitleaks` (MIT), `greenmask` (Apache-2.0)
+- **Virtualenv Python mínimo (1):** CLI/motor `ops-11x` embebido directamente en `PATH` (`uv sync --frozen`, cero `ansible-core`/`ansible-lint`/colecciones)
 - **Perfil de Seguridad:** Imagen base fijada por `@sha256:`, `UID/GID 10001`, `HOME=/tmp`, cero secretos, compatible con `--read-only --cap-drop=ALL --security-opt=no-new-privileges:true --network none`.
 
 ## Uso
@@ -21,10 +21,10 @@ docker compose --profile ops-tools -f docker-compose.qa.yml run --rm -T qa-ops-t
 
 ## Laboratorio Offline de Imagen (`make qa-lab-image`)
 
-Verifica el contrato de la imagen offline (`--network none`, non-root `UID != 0`, `0` `/var/run/docker.sock`, `Trivy` `0` HIGH/CRITICAL y los `15` binarios embebidos incluyendo `ops-11x`):
+Verifica el contrato de la imagen offline (`--network none`, non-root `UID != 0`, `0` `/var/run/docker.sock`, `Trivy` `0` HIGH/CRITICAL y los `13` binarios embebidos incluyendo `ops-11x`):
 
 ```bash
 make qa-lab-image
 # O con salida JSON determinista para agentes IA:
-./scripts/run-image-lab.sh --image sinfallas/base-ops-11x:1.1.0 --json
+./scripts/run-image-lab.sh --image sinfallas/base-ops-11x:2.0.0 --json
 ```

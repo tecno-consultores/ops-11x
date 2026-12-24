@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-097: Optional encrypted Restic backup wrapper (OPS-BACKUP-BEFORE-MUTATE-01).
+set -euo pipefail
+
+readonly ROOT_PREFIX="${OPS11X_ROOT_PREFIX:-}"
+readonly RESTIC_ENV="${OPS11X_RESTIC_ENV:-${ROOT_PREFIX}/etc/ops-11x/restic.env}"
+readonly RESTIC_BIN="${OPS11X_RESTIC_BIN:-restic}"
+readonly PG_DUMP_BIN="${OPS11X_PG_DUMP_BIN:-pg_dump}"
+readonly RECEIPT_PATH="${OPS11X_BACKUP_RECEIPT:-${ROOT_PREFIX}/var/lib/ops-11x/last-restic-backup.json}"
+JSON_MODE=0
+DRY_RUN=0
+
+usage() {
+  cat <<'EOF'
+Usage: ops-11x-restic-backup [--dry-run] [--json] [--help]
+
+Runs an encrypted Restic backup (+ optional pg_dump) configured via /etc/ops-11x/restic.env
+and writes a machine-readable JSON receipt for `ops-11x verify-deploy`.
+EOF
+}
+
+emit_msg() {
+  local status="$1"
+  local code="$2"
+  local detail="$3"
+  if [ "${JSON_MODE}" = "1" ]; then
+    printf '{"schema_version":"1.0.0","command":"ops-11x-restic-backup","status":"%s","exit_code":%s,"detail":"%s"}\n' \
+      "${status}" "${code}" "${detail}"
+  else
+    printf '[%s] ops-11x-restic-backup: %s\n' "${status}" "${detail}"
+  fi
+}
+
+parse_args() {
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --json)
+        JSON_MODE=1
+        shift
+        ;;
+      --dry-run)
+        DRY_RUN=1
+        shift
+        ;;
+      --help | -h)
+        usage
+        exit 0
+        ;;
+      *)
+        emit_msg "ERROR" 2 "Unknown argument: $1" >&2
+        exit 2
+        ;;
+    esac
+  done
+}
+
+load_restic_env() {
+  if [ -L "${RESTIC_ENV}" ] || [ ! -f "${RESTIC_ENV}" ]; then
+    emit_msg "FAIL" 1 "Missing or symlinked restic env: ${RESTIC_ENV}" >&2
+    exit 1
+  fi
+  local line="" key="" val=""
+  while IFS= read -r line || [ -n "${line}" ]; do
+    [[ -z "${line}" || "${line}" =~ ^[[:space:]]*# ]] && continue
+    if [[ "${line}" =~ ^([A-Z0-9_]+)=(.*)$ ]]; then
+      key="${BASH_REMATCH[1]}"
+      val="${BASH_REMATCH[2]}"
+      case "${key}" in
+        RESTIC_REPOSITORY | RESTIC_PASSWORD_FILE | OPS11X_BACKUP_PATHS | OPS11X_PG_DUMP_URI)
+          export "${key}=${val}"
+          ;;
+      esac
+    fi
+  done <"${RESTIC_ENV}"
+  if [ -z "${RESTIC_REPOSITORY:-}" ] || [ -z "${RESTIC_PASSWORD_FILE:-}" ] || [ -z "${OPS11X_BACKUP_PATHS:-}" ]; then
+    emit_msg "FAIL" 1 "RESTIC_REPOSITORY, RESTIC_PASSWORD_FILE, and OPS11X_BACKUP_PATHS are required" >&2
+    exit 1
+  fi
+}
+
+run_backup() {
+  local ts=""
+  ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  local dump_dir=""
+  dump_dir="$(mktemp -d "${TMPDIR:-/tmp}/ops11x-restic.XXXXXX")"
+  # shellcheck disable=SC2064
+  trap "rm -rf '${dump_dir}'" EXIT INT TERM
+
+  local -a paths=()
+  IFS=':' read -r -a paths <<<"${OPS11X_BACKUP_PATHS}"
+  if [ -n "${OPS11X_PG_DUMP_URI:-}" ]; then
+    if [ "${DRY_RUN}" = "0" ]; then
+      "${PG_DUMP_BIN}" --format=custom --file="${dump_dir}/logical.dump" "${OPS11X_PG_DUMP_URI}"
+    fi
+    paths+=("${dump_dir}")
+  fi
+
+  if [ "${DRY_RUN}" = "0" ]; then
+    "${RESTIC_BIN}" backup --tag ops-11x "${paths[@]}" >/dev/null
+    "${RESTIC_BIN}" forget --tag ops-11x --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune >/dev/null
+  fi
+
+  mkdir -p "$(dirname "${RECEIPT_PATH}")"
+  if [ -L "${RECEIPT_PATH}" ]; then
+    emit_msg "FAIL" 1 "Refusing symlink receipt path" >&2
+    exit 1
+  fi
+  printf '{"schema_version":"1.0.0","engine":"restic","status":"VERIFIED","verified_at_utc":"%s","dry_run":%s}\n' \
+    "${ts}" "$([ "${DRY_RUN}" = "1" ] && echo "true" || echo "false")" >"${RECEIPT_PATH}"
+  chmod 0640 "${RECEIPT_PATH}"
+  emit_msg "PASS" 0 "Backup receipt written to ${RECEIPT_PATH}"
+}
+
+main() {
+  parse_args "$@"
+  load_restic_env
+  run_backup
+}
+
+main "$@"

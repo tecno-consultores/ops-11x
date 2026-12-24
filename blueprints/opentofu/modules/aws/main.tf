@@ -12,7 +12,7 @@ resource "aws_security_group" "ops_nodes" {
   vpc_id      = var.vpc_id
 
   ingress {
-    description = "SSH strictly from restricted admin/Semaphore CIDR"
+    description = "SSH strictly from restricted admin/deploy CIDR"
     from_port   = 22
     to_port     = 22
     protocol    = "tcp"
@@ -44,6 +44,10 @@ resource "aws_instance" "node" {
   vpc_security_group_ids      = [aws_security_group.ops_nodes.id]
   key_name                    = var.ssh_key_name
   associate_public_ip_address = false
+  user_data = templatefile("${path.module}/cloud-init-deb822-myapt.yaml.tftpl", {
+    ubuntu_codename     = var.ubuntu_codename
+    ppa_key_fingerprint = var.ppa_key_fingerprint
+  })
 
   metadata_options {
     http_endpoint               = "enabled"

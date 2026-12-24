@@ -113,7 +113,6 @@ def test_h02_boundaries_json_matches_canonical_schema_and_live_code_dirs() -> No
 def test_h03_synced_docker_digests_across_blueprints_scripts_and_ci() -> None:
     """H-03: Zero obsolete af07117b or base-bash-qa:latest references remain."""
     checked_files = (
-        "blueprints/gitlab-cd-components/deploy-semaphore-manual.yml",
         "blueprints/gitlab-cd-components/ops-11x-qa-gate.yml",
         "blueprints/gitlab-cd-components/deploy-ssh-forced-command.yml",
         "scripts/generar-sbom-cyclonedx.sh",
@@ -246,8 +245,6 @@ def test_step23_h04_zero_synthetic_placeholder_digests() -> None:
     for rel_path in (
         "blueprints/observability-lite/docker-compose.obs.yml",
         "blueprints/ai-gateway/docker-compose.ai.yml",
-        "blueprints/ansible-semaphore/roles/ai_gateway/defaults/main.yml",
-        "blueprints/ansible-semaphore/roles/crowdsec_traefik/defaults/main.yml",
         "tests/lab/nominal-observability-greenmask/docker-compose.obs.yml",
         "tests/lab/nominal-k8s-ai-gateway/docker-compose.ai.yml",
         "tests/lab/degraded/docker-compose.obs-bad.yml",

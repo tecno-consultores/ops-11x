@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Tecno Consultores
 # OPS-RULE-ZERO / Mandato 2: Dedicated offline lab for sinfallas/base-ops-11x tool image.
 # Verifies Dockerfile + fleet-manifest-entry.json, Trivy 0 HIGH/CRITICAL, non-root UID != 0,
-# 0 /var/run/docker.sock, --network none, and all 15 embedded tool binaries (14 IaC/Sec + ops-11x).
+# 0 /var/run/docker.sock, --network none, and all 13 embedded tool binaries (12 IaC/Sec + ops-11x; zero Ansible).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,7 +13,7 @@ readonly REPO_ROOT
 readonly DOCKER_BIN="${OPS11X_DOCKER_BIN:-docker}"
 export QA_MAX_CONCURRENT_CONTAINERS=1
 
-IMAGE_REF="${OPS11X_IMAGE:-sinfallas/base-ops-11x:1.1.0}"
+IMAGE_REF="${OPS11X_IMAGE:-sinfallas/base-ops-11x:2.0.0}"
 TRIVY_IMAGE="${OPS11X_TRIVY_IMAGE:-}"
 JSON_MODE=0
 DRY_RUN=0
@@ -21,9 +21,9 @@ SKIP_TRIVY=0
 TRIVY_STATUS="SKIPPED"
 TRIVY_OK="false"
 
-readonly REQUIRED_BINARIES_COUNT=15
+readonly REQUIRED_BINARIES_COUNT=13
 # shellcheck disable=SC2016
-readonly RUNTIME_PROBE_CMD='set -euo pipefail; test "$(id -u)" != "0" && test ! -e /var/run/docker.sock && sha256sum -c /opt/ops11x/bin.sha256sums >/dev/null && tofu version >/dev/null && tflint --version >/dev/null && sops --version >/dev/null && age --version >/dev/null && conftest --version >/dev/null && trivy --version >/dev/null && restic version >/dev/null && zstd --version >/dev/null && cosign version >/dev/null && squawk --version >/dev/null && gitleaks version >/dev/null && greenmask --version >/dev/null && ansible-playbook --version >/dev/null && ansible-lint --version >/dev/null && ops-11x version --json >/dev/null && grep -q "\"schema_version\"" /opt/ops11x/tool-versions.json'
+readonly RUNTIME_PROBE_CMD='set -euo pipefail; test "$(id -u)" != "0" && test ! -e /var/run/docker.sock && sha256sum -c /opt/ops11x/bin.sha256sums >/dev/null && tofu version >/dev/null && tflint --version >/dev/null && sops --version >/dev/null && age --version >/dev/null && conftest --version >/dev/null && trivy --version >/dev/null && restic version >/dev/null && zstd --version >/dev/null && cosign version >/dev/null && squawk --version >/dev/null && gitleaks version >/dev/null && greenmask --version >/dev/null && ops-11x version --json >/dev/null && grep -q "\"schema_version\"" /opt/ops11x/tool-versions.json'
 
 usage() {
   cat <<'EOF'
@@ -31,10 +31,10 @@ Usage: run-image-lab.sh [--image <ref>] [--dry-run] [--skip-trivy] [--json] [--h
 
 Offline verification lab for sinfallas/base-ops-11x (--network none, non-root,
 --read-only, --cap-drop=ALL, 0 /var/run/docker.sock, Trivy 0 HIGH/CRITICAL,
-bin.sha256sums integrity, and 15 embedded binaries).
+bin.sha256sums integrity, and 13 embedded binaries).
 
 Exit codes (QA-CLI-DUAL-UX-01):
-  0   PASS (Dockerfile, manifest, Trivy, and 15/15 runtime probes verified)
+  0   PASS (Dockerfile, manifest, Trivy, and 13/13 runtime probes verified)
   1   FAIL (security contract, Trivy HIGH/CRITICAL, root UID, or binary probe failed)
   2   CLI usage error (OPS-CLI-001; run with --help)
   20  NOT_APPLICABLE (OPS-IMG-NA-001; static checks passed, image absent in local offline cache)
@@ -230,7 +230,7 @@ run_image_runtime_probes() {
     --entrypoint bash \
     "${IMAGE_REF}" -c "${RUNTIME_PROBE_CMD}" >/dev/null 2>&1; then
     emit_result "FAIL" 1 "OPS-IMG-LAB-001" "${TRIVY_OK}" "false" \
-      "Verify all 15 embedded binaries, bin.sha256sums, non-root UID, 0 docker.sock, and /opt/ops11x/tool-versions.json in ${IMAGE_REF}." >&2
+      "Verify all 13 embedded binaries, bin.sha256sums, non-root UID, 0 docker.sock, and /opt/ops11x/tool-versions.json in ${IMAGE_REF}." >&2
     exit 1
   fi
 }

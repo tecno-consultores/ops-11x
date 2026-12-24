@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-099 / OPS-DEPLOY-GATE-01: Manual-gated production SSH forced-command deploy workflow.
+# Supports both public cloud targets (ubuntu-latest) and on-prem Proxmox NAT targets via
+# 1-LXC LAN Runner Hub (use runs_on_mode=lan_self_hosted + lan_runner_label=<client>-lan).
+name: ops-11x-deploy-ssh-forced-command
+
+on:
+  workflow_call:
+    inputs:
+      app_slug:
+        required: true
+        type: string
+      image_digest:
+        required: true
+        type: string
+      target_host:
+        required: true
+        type: string
+      ssh_port:
+        required: false
+        type: string
+        default: "22"
+      runs_on_mode:
+        required: false
+        type: string
+        default: "cloud_hosted"
+      lan_runner_label:
+        required: false
+        type: string
+        default: "client-lan"
+    secrets:
+      OPS11X_DEPLOY_SSH_KEY:
+        required: true
+      OPS11X_KNOWN_HOSTS:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy_cloud:
+    name: Deploy via SSH Forced-Command (Cloud ubuntu-latest)
+    if: ${{ inputs.runs_on_mode == 'cloud_hosted' }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    env:
+      OPS11X_APP_SLUG: ${{ inputs.app_slug }}
+      OPS11X_IMAGE_DIGEST: ${{ inputs.image_digest }}
+      OPS11X_TARGET_HOST: ${{ inputs.target_host }}
+      OPS11X_SSH_PORT: ${{ inputs.ssh_port }}
+      OPS11X_DEPLOY_SSH_KEY: ${{ secrets.OPS11X_DEPLOY_SSH_KEY }}
+      OPS11X_KNOWN_HOSTS: ${{ secrets.OPS11X_KNOWN_HOSTS }}
+    steps:
+      - name: Validate inputs and invoke ops-11x-deploy-gate over pinned SSH
+        run: |
+          set -euo pipefail
+          if [[ ! "${OPS11X_IMAGE_DIGEST}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            printf 'BLOCKED: invalid image digest format\n' >&2
+            exit 1
+          fi
+          if [[ ! "${OPS11X_APP_SLUG}" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]]; then
+            printf 'BLOCKED: invalid app slug format\n' >&2
+            exit 1
+          fi
+          if [[ ! "${OPS11X_TARGET_HOST}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            printf 'BLOCKED: invalid target host format\n' >&2
+            exit 1
+          fi
+          if [[ ! "${OPS11X_SSH_PORT}" =~ ^[0-9]{1,5}$ ]] || [ "${OPS11X_SSH_PORT}" -lt 1 ] || [ "${OPS11X_SSH_PORT}" -gt 65535 ]; then
+            printf 'BLOCKED: invalid SSH port\n' >&2
+            exit 1
+          fi
+          tmp_ssh="$(mktemp -d)"
+          trap 'rm -rf "${tmp_ssh}"' EXIT INT TERM
+          chmod 0700 "${tmp_ssh}"
+          umask 0077
+          printf '%s\n' "${OPS11X_DEPLOY_SSH_KEY}" > "${tmp_ssh}/id_deploy"
+          printf '%s\n' "${OPS11X_KNOWN_HOSTS}" > "${tmp_ssh}/known_hosts"
+          ssh -i "${tmp_ssh}/id_deploy" \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="${tmp_ssh}/known_hosts" \
+            -p "${OPS11X_SSH_PORT}" \
+            "ops-deploy@${OPS11X_TARGET_HOST}" \
+            "deploy ${OPS11X_APP_SLUG} ${OPS11X_IMAGE_DIGEST}"
+
+  deploy_lan_runner_hub:
+    name: Deploy via SSH Forced-Command (On-Prem Self-Hosted LAN Runner Hub)
+    if: ${{ inputs.runs_on_mode == 'lan_self_hosted' }}
+    runs-on: [self-hosted, "${{ inputs.lan_runner_label }}"]
+    environment: production
+    timeout-minutes: 10
+    env:
+      OPS11X_APP_SLUG: ${{ inputs.app_slug }}
+      OPS11X_IMAGE_DIGEST: ${{ inputs.image_digest }}
+      OPS11X_TARGET_HOST: ${{ inputs.target_host }}
+      OPS11X_SSH_PORT: ${{ inputs.ssh_port }}
+      OPS11X_DEPLOY_SSH_KEY: ${{ secrets.OPS11X_DEPLOY_SSH_KEY }}
+      OPS11X_KNOWN_HOSTS: ${{ secrets.OPS11X_KNOWN_HOSTS }}
+    steps:
+      - name: Validate inputs and invoke LAN ops-11x-deploy-gate over pinned SSH
+        run: |
+          set -euo pipefail
+          if [[ ! "${OPS11X_IMAGE_DIGEST}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            printf 'BLOCKED: invalid image digest format\n' >&2
+            exit 1
+          fi
+          if [[ ! "${OPS11X_APP_SLUG}" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]]; then
+            printf 'BLOCKED: invalid app slug format\n' >&2
+            exit 1
+          fi
+          if [[ ! "${OPS11X_TARGET_HOST}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            printf 'BLOCKED: invalid target host format\n' >&2
+            exit 1
+          fi
+          if [[ ! "${OPS11X_SSH_PORT}" =~ ^[0-9]{1,5}$ ]] || [ "${OPS11X_SSH_PORT}" -lt 1 ] || [ "${OPS11X_SSH_PORT}" -gt 65535 ]; then
+            printf 'BLOCKED: invalid SSH port\n' >&2
+            exit 1
+          fi
+          tmp_ssh="$(mktemp -d)"
+          trap 'rm -rf "${tmp_ssh}"' EXIT INT TERM
+          chmod 0700 "${tmp_ssh}"
+          umask 0077
+          printf '%s\n' "${OPS11X_DEPLOY_SSH_KEY}" > "${tmp_ssh}/id_deploy"
+          printf '%s\n' "${OPS11X_KNOWN_HOSTS}" > "${tmp_ssh}/known_hosts"
+          ssh -i "${tmp_ssh}/id_deploy" \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="${tmp_ssh}/known_hosts" \
+            -p "${OPS11X_SSH_PORT}" \
+            "ops-deploy@${OPS11X_TARGET_HOST}" \
+            "deploy ${OPS11X_APP_SLUG} ${OPS11X_IMAGE_DIGEST}"

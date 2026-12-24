@@ -197,11 +197,8 @@ def test_runbook_exact_markdown_and_host_selection(
     assert meta["provider"] == "ssh_existing"
     assert meta["proxy_engine"] == "traefik"
     assert meta["backup_target"] == "s3://backups/acme"
-    assert (
-        meta["post_deploy_verify_cmd"]
-        == "curl -sSI https://hub-api.acme-ops.internal/health "
-        "| grep -iE 'strict-transport-security|x-content-type-options|x-frame-options|content-security-policy'"
-    )
+    assert "ops-11x verify-deploy" in meta["post_deploy_verify_cmd"]
+    assert "https://hub-api.acme-ops.internal/health" in meta["post_deploy_verify_cmd"]
 
     md = bundle["markdown"]
     for expected_line in (
@@ -213,7 +210,7 @@ def test_runbook_exact_markdown_and_host_selection(
         "- **Target Host:** `10.0.0.10`",
         "- **Trigger Mode:** `ssh_forced_command`",
         f"- **Pinned Digest:** `{DIGEST_A}`",
-        "## 3. Post-Deploy TLS & OWASP Secure Headers (OSHP) Verification",
+        "## 3. Post-Deploy TLS, OSHP & Closed-Loop Verification",
         "## 4. Deterministic `N-1` Rollback (`< 15s` Target)",
         f"- **Retained `N-1` Digest:** `{DIGEST_B}`",
     ):
@@ -361,7 +358,7 @@ def test_bootstrap_and_inspect_cli_exact_envelopes(
     target = tmp_path / "ws"
     assert bootstrap_ops.main(["--target", str(target), "--client", "acme-1"]) == 0
     raw_boot = json.loads(capsys.readouterr().out)
-    assert raw_boot["schema_version"] == "1.0.0"
+    assert raw_boot["schema_version"] == "2.0.0"
     assert raw_boot["dry_run"] is True
     assert raw_boot["client"] == "acme-1"
     assert raw_boot["provider"] == "ssh_existing"

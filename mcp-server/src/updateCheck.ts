@@ -6,7 +6,7 @@ import { promises as dnsPromises } from "node:dns";
 import { isIP, isIPv4, isIPv6 } from "node:net";
 
 export const PACKAGE_NAME = "@sinfallas/mcp-ops-11x";
-export const PACKAGE_VERSION = "1.2.0";
+export const PACKAGE_VERSION = "2.0.0";
 export const PYPI_PACKAGE_NAME = "ops-11x";
 
 export const NPM_REGISTRY_ORIGIN = "https://registry.npmjs.org";

@@ -1,15 +1,23 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# Post-install payload helper for ops-11x-runner-host (manual Launchpad.net .deb).
+# Post-install payload helper for ops-11x-runner-host (manual Launchpad.net .deb v2.0.0).
 set -euo pipefail
 
 readonly ROOT_PREFIX="${OPS11X_ROOT_PREFIX:-}"
 
 configure_runner_host() {
   install -d -m 0750 "${ROOT_PREFIX}/etc/ops-11x/runner"
-  if [ -f "${ROOT_PREFIX}/etc/ops-11x/runner/config.toml.template" ]; then
-    chmod 0640 "${ROOT_PREFIX}/etc/ops-11x/runner/config.toml.template"
+  local tpl=""
+  for tpl in \
+    "${ROOT_PREFIX}/etc/ops-11x/runner/config.toml.template" \
+    "${ROOT_PREFIX}/etc/ops-11x/runner/github-runner.compose.yml.template"; do
+    if [ -f "${tpl}" ]; then
+      chmod 0640 "${tpl}"
+    fi
+  done
+  if [ -f "${ROOT_PREFIX}/usr/bin/ops-11x-runner-register" ]; then
+    chmod 0755 "${ROOT_PREFIX}/usr/bin/ops-11x-runner-register"
   fi
 }
 

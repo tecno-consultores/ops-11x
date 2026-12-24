@@ -11,6 +11,6 @@
 
 | Milestone | Name | Specification / Blueprint | Status | Progress |
 | :--- | :--- | :--- | :---: | :---: |
-| `v1.1.1` | Base Image Hardening (`base-python-uv` Debian 13.8 CVEs, Go binaries & `linux/arm64`) | Follow-up to `SPEC-V110-AUDIT-HARDENING` (`REQ-080` real `trivy image --input` baseline) | Planned | `0%` |
+| `v2.0.1` | Slim Base Image Multi-Arch Release (`sinfallas/base-ops-11x:2.0.0` `linux/amd64` + `linux/arm64` & `ops-11x==2.0.0` wheel rotation) | Post-publish digest rotation via `qa-11x-fleet-sync` following `SPEC-V200-SIMPLIFIED-HYBRID-STACK` | Planned | `0%` |
 
-> *All `v0.1.0`–`v1.1.0` roadmap milestones have graduated into [`CHANGELOG.md`](CHANGELOG.md), and frozen contracts are tracked in [`CONTRACTS.md`](CONTRACTS.md).*
+> *All `v0.1.0`–`v2.0.0` roadmap milestones have graduated into [`CHANGELOG.md`](CHANGELOG.md), and frozen contracts are tracked in [`CONTRACTS.md`](CONTRACTS.md).*

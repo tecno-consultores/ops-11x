@@ -12,7 +12,7 @@ La seguridad es una invariante constitucional de `tecno-consultores/ops-11x`, no
 ## 1. Garantías Constitucionales de Seguridad
 
 1. **`OPS-RULE-ZERO`:** Todas las auditorías, linters, verificaciones de payloads para Launchpad.net y verificaciones del laboratorio corren en contenedores Docker Linux efímeros non-root serializados (`--rm --restart=no --cap-drop=ALL --network none`, `QA_MAX_CONCURRENT_CONTAINERS=1`). `/var/run/docker.sock` NUNCA se monta dentro de contenedores del agente o de compilación CI.
-2. **`OPS-DEPLOY-GATE-01`:** `@sinfallas/mcp-ops-11x` expone el techo congelado de `8/8` tools (`7` solo lectura/plan/gate + `1` scaffold local opt-in `bootstrap_or_merge_ops` que exige `dry_run=true` por defecto, `confirm_local_write=true`, cero sobrescrituras y `OPS11X_WORKSPACE_ROOTS`). Ni el servidor MCP ni ningún agente IA ejecuta SSH en vivo, `ansible-playbook`, `tofu apply` ni mutaciones remotas de contenedores.
+2. **`OPS-DEPLOY-GATE-01`:** `@sinfallas/mcp-ops-11x` expone el techo congelado de `9/9` tools (`8` solo lectura/plan/gate/verify incl. `verify_live_deployment` + `1` scaffold local opt-in `bootstrap_or_merge_ops` que exige `dry_run=true` por defecto, `confirm_local_write=true`, cero sobrescrituras y `OPS11X_WORKSPACE_ROOTS`). Ni el servidor MCP ni ningún agente IA ejecuta SSH en vivo, `tofu apply` ni mutaciones remotas de contenedores.
 3. **`OPS-BACKUP-BEFORE-MUTATE-01`:** Los despliegues con estado fallan de forma segura (*fail-closed*) en `evaluate_deploy_gate` (`backup_verified=False` por defecto) sin política verificada de respaldo cifrado `Restic` + dumps lógicos consistentes y digest `@sha256:` `N-1` retenido para rollback (`< 15s`).
 4. **`OPS-ZERO-CLEARTEXT-SECRETS-01`:** Cero archivos `.env`, llaves privadas o tokens de API en repositorios Git o logs de CI. Los secretos declarativos se cifran con `SOPS + age`; las llaves HMAC se leen únicamente desde archivos `0600` (`--hmac-key-file`/`--fleet-hmac-key-file`, nunca por flags de línea de comandos) y `OPS11X_REQUIRE_HMAC=1` falla cerrado sin ellas; los bundles Cosign delegan en `cosign verify-blob` cuando hay llave/identidad configurada (el modo offline stdlib sin `cosign` solo realiza validación estructural + SHA-256). Las llaves SSH de ejecución residen exclusivamente en Semaphore Vault (o SSH forced-command restringido `ops-11x-deploy-gate` que acepta únicamente `deploy|rollback <app> <sha256>`).
 5. **`OPS-ZERO-EXPOSURE-01`:** Las bases de datos (`PostgreSQL 17`, `KeyDB`, MySQL) y sockets administrativos nunca escuchan en `0.0.0.0`. Las bases de datos productivas corren en redes Docker `internal: true` detrás de `Traefik` endurecido (socket-proxy Docker solo lectura `POST=0` o file provider por app) o `Nginx` opcional con TLS + cabeceras OWASP Secure Headers (OSHP) y firewall deny-by-default.
@@ -32,9 +32,9 @@ Todos los reportes SARIF 2.1.0 exportados por `ops-11x` (para anotaciones locale
 
 | Versión | Soporte de Seguridad |
 | :--- | :---: |
-| `v1.1.x` (actual) | Activo |
-| `v1.0.x` | Correcciones de seguridad vía actualización a `v1.1.x` |
-| `v0.1.x`–`v0.3.x` | Correcciones de seguridad vía actualización a `v1.1.x` |
+| `v2.0.x` (actual) | Activo |
+| `v1.1.x`–`v1.2.x` | Correcciones de seguridad vía actualización a `v2.0.x` |
+| `v0.1.x`–`v1.0.x` | Correcciones de seguridad vía actualización a `v2.0.x` |
 
 ---
 

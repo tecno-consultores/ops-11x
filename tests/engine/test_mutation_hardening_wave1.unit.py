@@ -599,7 +599,7 @@ def test_topology_root_and_section_validation_errors() -> None:
         validate_topology_dict(extra)
 
     cases: list[tuple[Any, str]] = [
-        ({"schema_version": "2.0"}, "schema_version must equal '1.0'"),
+        ({"schema_version": "3.0"}, "schema_version must be '1.0' or '2.0'"),
         ({"client": "A"}, "client must be a lowercase slug"),
         ({"client": 123}, "client must be a lowercase slug"),
         ({"environment": "mars"}, "environment must be one of"),

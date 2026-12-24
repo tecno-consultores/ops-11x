@@ -44,8 +44,8 @@ Los cuatro proveedores bajo `blueprints/opentofu/modules/` consumen el mismo con
 
 ## 3. Payloads `.deb` Manuales en Launchpad.net y Frontera GitLab de 3 Capas
 
-- Instala los paquetes `.deb` precompilados en **Ubuntu 24.04 LTS (`noble`)** y **Ubuntu 26.04 LTS (`resolute`)** mediante el PPA oficial de Launchpad (`sudo add-apt-repository ppa:sinfallas/stuff && sudo apt update && sudo apt install ops-11x-target-host` o `ops-11x-runner-host`), o ensambla `packaging/deb-payloads/ops-11x-target-host/` (`Conflicts: gitlab-runner`, forced-command `ops-11x-deploy-gate`) y `packaging/deb-payloads/ops-11x-runner-host/` (Docker executor aislado + BuildKit + `zstd`) manualmente para Debian 12 siguiendo el `MANIFEST.json` de cada rol.
-- Aplica separación GitLab en 3 capas: (1) grupo `ops-11x-templates` solo lectura fijado por ref/SHA (`OPS-GL-002`), (2) repo central `<cliente>-ops` exclusivo de Ops con secretos `SOPS + age`, (3) repos de aplicación usando solo `include:` + `when: manual` protegido (`OPS-GL-003`/`OPS-GL-004`).
+- Instala los paquetes `.deb` precompilados (`2.0.0-1`) en **Ubuntu 24.04 LTS (`noble`)** y **Ubuntu 26.04 LTS (`resolute`)** mediante el PPA oficial de Launchpad (`ppa:sinfallas/stuff`) usando **DEB822 nativo** (`/etc/apt/sources.list.d/sinfallas-stuff.sources` + `/etc/apt/keyrings/sinfallas-stuff.asc`, cero `software-properties-common`) → `apt-get install -y myapt midocker ops-11x-target-host` (o `ops-11x-runner-host` para un Hub Runner LAN 1-LXC dual-forge), o ensambla manualmente para Debian 12 siguiendo el `MANIFEST.json` de cada rol.
+- Aplica compuertas manuales dual-forge: GitLab CI (`standalone` o 3 capas `include:` con `when: manual` protegido, `OPS-GL-002..004`) y GitHub Actions (`blueprints/github-cd-workflows/` con acciones fijadas por SHA-40 y `environment: production`) apuntando al SSH forced-command restringido `ops-11x-deploy-gate`, seguido de verificación de solo lectura `ops-11x verify-deploy`.
 
 ---
 

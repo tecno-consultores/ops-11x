@@ -1,5 +1,0 @@
-# SPDX-License-Identifier: MIT
-# REQ-013: Weekly GitLab Container Registry Garbage Collection (Sundays 03:00 UTC)
-SHELL=/bin/bash
-PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-0 3 * * 0 root /usr/bin/gitlab-ctl registry-garbage-collect -m >> /var/log/ops-11x-registry-gc.log 2>&1

@@ -118,7 +118,7 @@ def test_mandate1_unified_cli_human_and_json_all_subcommands(
     assert ops_cli_main(["version", "--json"]) == EXIT_PASS
     ver_json = json.loads(capsys.readouterr().out)
     assert ver_json["diagnostic_code"] == "OPS-VER-000"
-    assert ver_json["result"]["mcp_tools_ceiling"] == 8
+    assert ver_json["result"]["mcp_tools_ceiling"] == 9
     assert ops_cli_main(["version"]) == EXIT_PASS
     assert "[PASS] ops-11x version (OPS-VER-000)" in capsys.readouterr().out
 

@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0.0",
+  "release": "v2.0.0",
+  "frozen_at_utc": "2026-12-24T00:00:00Z",
+  "previous_freeze": "contracts/v1.1.0-freeze.json",
+  "mcp_tools_ceiling": 9,
+  "mcp_tools": [
+    "analyze_plan_blast_radius",
+    "audit_infra_hardening",
+    "audit_live_drift",
+    "bootstrap_or_merge_ops",
+    "evaluate_deploy_gate",
+    "generate_release_runbook",
+    "inspect_infra_topology",
+    "verify_dr_backup_restore",
+    "verify_live_deployment"
+  ],
+  "mcp_tools_catalog_sha256": "8d63666791106ef0bed444a2aa3d1c4a271fbffc53dc104170eaff0f60776ef2",
+  "artifacts_sha256": {
+    "schemas/client-topology.schema.json": "91c987d8864eefc103829749d4a80d4c442b0a595293663fdb11f2fbd3dc824f",
+    "schemas/ops-deploy-verdict.schema.json": "615a9a30933c8f6aebea9dfec30b3648f864d5dfdcf07f1012173cb8aaa997ba",
+    "schemas/ops-blast-radius.schema.json": "6c34f6556667c4dfbb3456f6b7857acc035368eab80a84e6bb609cb43d6a1afe",
+    "schemas/ops-dr-report.schema.json": "bb113c70a24f4304f62fd70913a309abff106fc2f0a72e169f6ff5a08d5a51ab",
+    "docker/base-ops-11x/fleet-manifest-entry.json": "19883e344538b81287d3fb8e8363361ac7fc9c983b9f9c4e0716827d82a139ce",
+    "architecture/ops-11x.calm.json": "9d97ea3c1b49091c717af2904f9d820224f093cfbc66f76eac2eb07a8f1b7a03",
+    "mcp-server/src/server.ts": "545772e4808f5b5554875dbc0fa6d5d78c2dfe7182c7b98a2378c3c29b80fe20",
+    "engine/__init__.py": "bd7bcaac9f2214d292c80ffcb66ddcfa342e374a16067e60fa8b398ed1ff4c16"
+  }
+}

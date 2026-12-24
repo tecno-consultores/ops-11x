@@ -423,13 +423,18 @@ def test_req089_req090_req091_mutmut_gate_governance_and_freeze(tmp_path: Path) 
     assert errs
     assert "incomplete" in errs[0]
 
-    freeze_path = REPO_ROOT / "contracts/v1.1.0-freeze.json"
+    # Verify historical v1.0.0 & v1.1.0 freeze snapshots stay untouched alongside active v2.0.0
+    freeze_v11 = json.loads(
+        (REPO_ROOT / "contracts/v1.1.0-freeze.json").read_text(encoding="utf-8")
+    )
+    assert freeze_v11["release"] == "v1.1.0"
+    assert (REPO_ROOT / "contracts/v1.0.0-freeze.json").is_file()
+
+    freeze_path = REPO_ROOT / "contracts/v2.0.0-freeze.json"
     freeze = json.loads(freeze_path.read_text(encoding="utf-8"))
-    assert freeze["release"] == "v1.1.0"
+    assert freeze["release"] == "v2.0.0"
     for rel_path, expected_sha in freeze["artifacts_sha256"].items():
         actual = hashlib.sha256((REPO_ROOT / rel_path).read_bytes()).hexdigest()
-        assert actual == expected_sha, f"v1.1.0 freeze drift: {rel_path}"
+        assert actual == expected_sha, f"v2.0.0 freeze drift: {rel_path}"
 
-    # Verify v1.0.0-freeze.json stays untouched alongside v1.1.0
-    assert (REPO_ROOT / "contracts/v1.0.0-freeze.json").is_file()
     assert not (REPO_ROOT / "scripts/audit-edge.sh").exists()

@@ -19,11 +19,11 @@ JSON_MODE=0
 usage() {
   cat <<'EOF'
 Usage: run-ops-lab.sh [--json] [--help]
-Runs the host-orchestrated offline trimodal lab (8 scenarios + qa-11x-hub dogfooding)
+Runs the host-orchestrated offline trimodal lab (9 scenarios + qa-11x-hub dogfooding)
 on a Docker --internal network (non-root, --cap-drop=ALL, 0 docker.sock, 0 live mutations).
 
 Exit codes (QA-CLI-DUAL-UX-01):
-  0  PASS (all 8 trimodal lab scenarios verified)
+  0  PASS (all 9 trimodal lab scenarios verified)
   1  FAIL (lab assertion failed)
   2  CLI usage error (OPS-CLI-001; run with --help)
 EOF
@@ -449,6 +449,73 @@ with tempfile.TemporaryDirectory(prefix="ops11x-tok-econ-") as tok_tmp:
 assert Path("/app/llms.txt").stat().st_size <= 4096
 assert Path("/app/AGENTS.md").stat().st_size <= 8192
 
+# 9. Wave 3 Simplified Hybrid Stack (REQ-100 / REQ-101): dual-forge bootstrap + read-only verify-deploy
+with tempfile.TemporaryDirectory(prefix="ops11x-wave3-") as w3_tmp:
+    w3_dir = Path(w3_tmp) / "acme-lan"
+    boot_out = bootstrap_workspace(
+        w3_dir,
+        BootstrapOptions(
+            client="acme-lan",
+            provider="proxmox",
+            profile="ghcr",
+            forge="github_actions",
+            ci_mode="standalone",
+            dry_run=False,
+        ),
+    )
+    assert boot_out["provisioner"] == "mcp-proxmox-rest"
+    assert (w3_dir / ".github/workflows/ops-11x-deploy.yml").is_file()
+    assert not (w3_dir / "opentofu/backend-gitlab.tf").exists()
+    obs_file = w3_dir / "observed.json"
+    obs_file.write_text(
+        json.dumps(
+            {
+                "containers": [
+                    {
+                        "name": "acme-lan-app",
+                        "status": "running",
+                        "health": "healthy",
+                        "restart_count": 0,
+                        "image_digest": DIGEST_NOMINAL,
+                    }
+                ],
+                "rollback_digest": DIGEST_PREV,
+                "http": {
+                    "status_code": 200,
+                    "tls_version": "TLSv1.3",
+                    "cert_days_remaining": 30,
+                    "headers": {
+                        "Strict-Transport-Security": "max-age=63072000",
+                        "X-Content-Type-Options": "nosniff",
+                        "X-Frame-Options": "DENY",
+                    },
+                },
+                "listening_ports": [{"host": "127.0.0.1", "port": 5432}],
+                "backup_evidence": {
+                    "pbs_backup_coverage": {"covered": True, "status": "COVERED"}
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    rc_vd, vd_out = _capture_cli(
+        [
+            "verify-deploy",
+            "--topology",
+            str(w3_dir / "client-topology.yaml"),
+            "--app",
+            "acme-lan",
+            "--expected-digest",
+            DIGEST_NOMINAL,
+            "--observed-file",
+            str(obs_file),
+            "--json",
+        ]
+    )
+    assert rc_vd == 0, f"Expected verify-deploy PASS, got {rc_vd}: {vd_out}"
+    assert len(vd_out.encode("utf-8")) <= 2048
+    assert json.loads(vd_out)["result"]["verdict"] == "PASS"
+
 if os.environ.get("OPS11X_LAB_JSON") == "1":
     print(
         json.dumps(
@@ -458,7 +525,7 @@ if os.environ.get("OPS11X_LAB_JSON") == "1":
                 "status": "PASS",
                 "exit_code": 0,
                 "diagnostic_code": "OPS-LAB-000",
-                "scenarios_passed": 8,
+                "scenarios_passed": 9,
                 "live_mutations": 0,
             },
             separators=(",", ":"),
@@ -466,7 +533,7 @@ if os.environ.get("OPS11X_LAB_JSON") == "1":
         )
     )
 else:
-    print("✅ Trimodal offline lab (8 scenarios incl. OPS-AI-TOKEN-ECON-01) + qa-11x-hub dogfooding PASSED (0 live mutations)")
+    print("✅ Trimodal offline lab (9 scenarios incl. Wave 3 verify-deploy & OPS-AI-TOKEN-ECON-01) + qa-11x-hub dogfooding PASSED (0 live mutations)")
 PY
 }
 

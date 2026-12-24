@@ -56,4 +56,9 @@ run "azure_unified_inventory_and_ssh_only" {
     condition     = azurerm_managed_disk.stateful_data["app-prod-01"].public_network_access_enabled == false
     error_message = "Stateful Azure managed disk must disable public network access."
   }
+
+  assert {
+    condition     = strcontains(base64decode(azurerm_linux_virtual_machine.node["app-prod-01"].custom_data), "sinfallas-stuff.sources") && strcontains(base64decode(azurerm_linux_virtual_machine.node["app-prod-01"].custom_data), "myapt midocker ops-11x-target-host") && !strcontains(base64decode(azurerm_linux_virtual_machine.node["app-prod-01"].custom_data), "software-properties-common")
+    error_message = "Azure cloud-init must use native DEB822 ppa:sinfallas/stuff bootstrap without software-properties-common."
+  }
 }

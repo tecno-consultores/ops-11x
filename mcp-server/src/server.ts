@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Tecno Consultores
-// REQ-022, REQ-038, REQ-039 / OPS-DEPLOY-GATE-01: Minimalist 8-tool MCP server (7 RO/plan/gate + 1 opt-in local scaffold).
+// REQ-022, REQ-038, REQ-039, REQ-102 / OPS-DEPLOY-GATE-01: Minimalist 9-tool MCP server (8 RO/plan/gate/verify + 1 opt-in local scaffold).
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
@@ -17,9 +17,10 @@ export const OPS11X_MCP_TOOL_NAMES = [
   "analyze_plan_blast_radius",
   "verify_dr_backup_restore",
   "audit_live_drift",
+  "verify_live_deployment",
 ] as const;
 
-export const MAX_ALLOWED_MCP_TOOLS = 8;
+export const MAX_ALLOWED_MCP_TOOLS = 9;
 
 const RO_TOOL_ANNOTATIONS: ToolAnnotations = Object.freeze({
   readOnlyHint: true,
@@ -271,8 +272,10 @@ function registerBootstrapOpsTool(
             .enum(["ssh_existing", "proxmox", "aws", "azure"])
             .optional(),
           profile: z
-            .enum(["gitlab_registry", "zot", "zero_registry_zstd"])
+            .enum(["gitlab_registry", "ghcr", "zot", "zero_registry_zstd"])
             .optional(),
+          forge: z.enum(["gitlab_ci", "github_actions"]).optional(),
+          ci_mode: z.enum(["standalone", "include"]).optional(),
           dry_run: z.boolean().optional(),
           confirm_local_write: z.boolean().optional(),
           write_examples_on_conflict: z.boolean().optional(),
@@ -303,6 +306,10 @@ function registerBootstrapOpsTool(
           input.provider ?? "ssh_existing",
           "--profile",
           input.profile ?? "gitlab_registry",
+          "--forge",
+          input.forge ?? "gitlab_ci",
+          "--ci-mode",
+          input.ci_mode ?? "standalone",
         ];
         if (input.dry_run === false) {
           args.push("--apply");
@@ -467,12 +474,80 @@ function registerAuditLiveDriftTool(
   );
 }
 
+function registerVerifyLiveDeploymentTool(
+  server: McpServer,
+  runEngine: EngineExecutor,
+): void {
+  server.registerTool(
+    "verify_live_deployment",
+    {
+      description: "RO post-deploy check (health, TLS/OSHP, ports, backup).",
+      inputSchema: z
+        .object({
+          workspace_path: z.string().min(1),
+          topology_path: z.string().min(1),
+          app: z.string().min(2),
+          expected_digest: z.string().min(1),
+          health_url: z.string().min(1).optional(),
+          observed_file_path: z.string().min(1).optional(),
+          backup_evidence_path: z.string().min(1).optional(),
+          allow_live_ro: z.boolean().optional(),
+          timeout_seconds: z.number().positive().max(5).optional(),
+        })
+        .strict(),
+      annotations: RO_TOOL_ANNOTATIONS,
+    },
+    async (input) => {
+      try {
+        const ws = resolveSafeWorkspaceRoot(input.workspace_path);
+        const topo = resolveSafeWorkspaceFile(ws, input.topology_path);
+        const args = [
+          "--topology",
+          topo,
+          "--app",
+          input.app,
+          "--expected-digest",
+          input.expected_digest,
+        ];
+        if (input.health_url !== undefined) {
+          args.push("--health-url", input.health_url);
+        }
+        if (input.observed_file_path !== undefined) {
+          args.push(
+            "--observed-file",
+            resolveSafeWorkspaceFile(ws, input.observed_file_path),
+          );
+        }
+        if (input.backup_evidence_path !== undefined) {
+          args.push(
+            "--backup-evidence",
+            resolveSafeWorkspaceFile(ws, input.backup_evidence_path),
+          );
+        }
+        if (input.allow_live_ro === true) {
+          args.push("--allow-live-ro");
+        }
+        if (input.timeout_seconds !== undefined) {
+          args.push("--timeout", String(input.timeout_seconds));
+        }
+        const res = await runEngine("engine.verify_deploy", args);
+        return formatToolText(
+          res.stdout.trim() || res.stderr.trim(),
+          res.exitCode !== 0 && !res.stdout.trim(),
+        );
+      } catch (error) {
+        return handleError(error);
+      }
+    },
+  );
+}
+
 export function createOpsMcpServer(
   runEngine: EngineExecutor = createPythonEngineExecutor(),
 ): McpServer {
   const server = new McpServer({
     name: "@sinfallas/mcp-ops-11x",
-    version: "1.2.0",
+    version: "2.0.0",
   });
   registerInspectTopologyTool(server, runEngine);
   registerAuditHardeningTool(server, runEngine);
@@ -482,5 +557,6 @@ export function createOpsMcpServer(
   registerAnalyzeBlastRadiusTool(server, runEngine);
   registerVerifyDrRestoreTool(server, runEngine);
   registerAuditLiveDriftTool(server, runEngine);
+  registerVerifyLiveDeploymentTool(server, runEngine);
   return server;
 }

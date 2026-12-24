@@ -285,30 +285,7 @@ def test_req062_req063_ai_gateway_blueprints_and_role() -> None:
     assert "permissionsPolicy:" in route
     assert "OLLAMA_BASE_URL" in readme
     assert "BIFROST_BASE_URL" in readme
-
-    role = REPO_ROOT / "blueprints/ansible-semaphore/roles/ai_gateway"
-    tasks = (role / "tasks/main.yml").read_text(encoding="utf-8")
-    tmpl = (role / "templates/ai-gateway-compose.yml.j2").read_text(encoding="utf-8")
-    bifrost_tmpl = (role / "templates/bifrost-config.json.j2").read_text(
-        encoding="utf-8"
-    )
-    site = (REPO_ROOT / "blueprints/ansible-semaphore/site.yml").read_text(
-        encoding="utf-8"
-    )
-    assert "ai_gateway_engine in ['bifrost', 'none']" in tasks
-    assert "no_log: true" in tasks
-    assert "ai_gateway_bind_ip | trim not in" in tasks
-    assert "bifrost-config.json.j2" in tasks
-    assert "OLLAMA_MODELS:" in tmpl
-    assert "read_only: true" in tmpl
-    assert "ai_gateway_budget_usd_monthly" in bifrost_tmpl
-    assert "role: ai_gateway" in site
-    role_ai_hits = [
-        r
-        for r in audit_workspace(role)["runs"][0]["results"]
-        if r["ruleId"].startswith("OPS-AI-")
-    ]
-    assert role_ai_hits == []
+    assert not (REPO_ROOT / "blueprints/ansible-semaphore").exists()
 
 
 def test_req064_req065_ops_k8s_auditor_and_edge_cases(tmp_path: Path) -> None:
@@ -794,14 +771,14 @@ def test_req067_req068_req069_req070_fleet_freeze_guides_calm_and_lab() -> None:
         "squawk",
         "gitleaks",
         "greenmask",
-        "ansible-playbook",
-        "ansible-lint",
         "ops-11x",
     ):
         assert binary in probes_blob
+    assert "ansible-playbook" not in probes_blob
+    assert "ansible-lint" not in probes_blob
 
-    # REQ-068 / REQ-091: Frozen v1.0.0 contract SHA-256 checksums + engine.__version__ & truncated sha256 guard
-    assert engine.__version__ == "1.2.0"
+    # REQ-068 / REQ-091 / REQ-103: Historical v1.0.0 freeze preserved + live v2.0.0 contract freeze
+    assert engine.__version__ == "2.0.0"
     trunc_hits = scan_file_lines("c.yml", 'image: "nginx@sha256:short"\n')
     assert any(h.rule_id == "OPS-IMG-001" for h in trunc_hits)
     bad_roles_topo = _base_m4_topology()
@@ -811,13 +788,26 @@ def test_req067_req068_req069_req070_fleet_freeze_guides_calm_and_lab() -> None:
     ):
         validate_topology_dict(bad_roles_topo)
 
-    freeze = json.loads(
+    freeze_v1 = json.loads(
         (REPO_ROOT / "contracts/v1.0.0-freeze.json").read_text(encoding="utf-8")
     )
-    assert freeze["release"] == "v1.0.0"
-    assert freeze["mcp_tools_ceiling"] == 8
-    assert len(freeze["mcp_tools"]) == 8
-    assert "architecture/ops-11x.calm.json" in freeze["artifacts_sha256"]
+    assert freeze_v1["release"] == "v1.0.0"
+    assert freeze_v1["mcp_tools_ceiling"] == 8
+    assert len(freeze_v1["mcp_tools"]) == 8
+    assert "architecture/ops-11x.calm.json" in freeze_v1["artifacts_sha256"]
+    expected_v1_cat = hashlib.sha256(
+        json.dumps(sorted(freeze_v1["mcp_tools"]), separators=(",", ":")).encode(
+            "utf-8"
+        )
+    ).hexdigest()
+    assert freeze_v1["mcp_tools_catalog_sha256"] == expected_v1_cat
+
+    freeze = json.loads(
+        (REPO_ROOT / "contracts/v2.0.0-freeze.json").read_text(encoding="utf-8")
+    )
+    assert freeze["release"] == "v2.0.0"
+    assert freeze["mcp_tools_ceiling"] == 9
+    assert len(freeze["mcp_tools"]) == 9
     expected_catalog_sha = hashlib.sha256(
         json.dumps(sorted(freeze["mcp_tools"]), separators=(",", ":")).encode("utf-8")
     ).hexdigest()

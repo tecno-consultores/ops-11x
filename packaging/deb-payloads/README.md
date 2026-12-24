@@ -5,30 +5,40 @@
 
 > 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](README.es.md)
 
-`ops-11x` delivers verified scripts, hardened configuration files, permission tables, and package dependency declarations (`MANIFEST.json`) under `packaging/deb-payloads/` without shipping automated `.deb` builders or custom APT publishers. Pre-built signed `.deb` packages are published on Launchpad.net (`ppa:sinfallas/stuff`) for **Ubuntu 24.04 LTS (`noble`)** and **Ubuntu 26.04 LTS (`resolute`)**, and operators can also assemble `.deb` packages manually for **Debian Stable (`12`)** from each directory's `MANIFEST.json`.
+`ops-11x` delivers verified scripts, hardened configuration files, permission tables, and package dependency declarations (`MANIFEST.json`, `2.0.0-1`) under `packaging/deb-payloads/` without shipping automated `.deb` builders or custom APT publishers. Pre-built signed `.deb` packages are published on Launchpad.net (`ppa:sinfallas/stuff`) for **Ubuntu 24.04 LTS (`noble`)** and **Ubuntu 26.04 LTS (`resolute`)**, and operators can also assemble `.deb` packages manually for **Debian Stable (`12`)** from each directory's `MANIFEST.json`.
 
-## Official Launchpad PPA (`ppa:sinfallas/stuff`)
+## Official Launchpad PPA (`ppa:sinfallas/stuff`, Native DEB822 — Zero `software-properties-common`)
 
 - **PPA Archive:** [launchpad.net/~sinfallas/+archive/ubuntu/stuff](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff)
 - **Source Repositories:** [`ops-11x-target-host`](https://code.launchpad.net/~sinfallas/+git/ops-11x-target-host) · [`ops-11x-runner-host`](https://code.launchpad.net/~sinfallas/+git/ops-11x-runner-host)
 
 ```bash
-sudo add-apt-repository ppa:sinfallas/stuff
-sudo apt update
+# Native DEB822 bootstrap (zero software-properties-common, zero gnupg)
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x6CBDF4AC1D98F36A67068B77AF4A89A7FBBEBFF2" \
+  | sudo tee /etc/apt/keyrings/sinfallas-stuff.asc >/dev/null
+cat <<'EOF' | sudo tee /etc/apt/sources.list.d/sinfallas-stuff.sources >/dev/null
+Types: deb
+URIs: https://ppa.launchpadcontent.net/sinfallas/stuff/ubuntu
+Suites: noble
+Components: main
+Signed-By: /etc/apt/keyrings/sinfallas-stuff.asc
+EOF
+sudo apt-get update && sudo apt-get install -y --no-install-recommends myapt
 
 # Production target host (declares Conflicts: gitlab-runner)
-sudo apt install ops-11x-target-host
+sudo myapt install --update midocker ops-11x-target-host
 ops-11x-deploy-gate --status --json
 
-# Dedicated isolated build runner host
-sudo apt install ops-11x-runner-host
+# Dedicated 1-LXC LAN Runner Hub (GitLab Docker glrt-... + GitHub Actions)
+sudo myapt install --update midocker ops-11x-runner-host
 ```
 
 ## Roles Included
 
-| Payload Directory | Role | Conflicts | Key Contents |
+| Payload Directory | Role | Conflicts | Key Contents (`2.0.0-1`) |
 | :--- | :--- | :--- | :--- |
-| `ops-11x-target-host/` | Hardened production target host + SSH forced-command gate | `gitlab-runner` | `scripts/deploy-gate` (`0755`), `files/authorized_keys.template`, `files/90-ops-11x-deploy-gate.conf`, `files/daemon.json.ops11x`, `scripts/postinst.sh`, `MANIFEST.json` |
-| `ops-11x-runner-host/` | Isolated GitLab Docker-executor build runner (`BuildKit` + `zstd`) | None | `files/config.toml.template`, `scripts/postinst.sh`, `MANIFEST.json` |
+| `ops-11x-target-host/` | Hardened production target host + SSH forced-command gate + CIS baseline | `gitlab-runner` | `scripts/deploy-gate`, `scripts/ops-11x-host-init`, `scripts/ops-11x-restic-backup`, `files/10-ops-11x-cis.conf`, `files/90-ops-11x-deploy-gate.conf`, `files/99-ops-11x-cis.conf`, `files/daemon.json.ops11x`, `files/single-host-runner.compose.yml.template`, `files/ops-11x-restic-backup.{service,timer}`, `scripts/postinst.sh`, `MANIFEST.json` |
+| `ops-11x-runner-host/` | Dual-forge 1-LXC LAN Runner Hub (outbound HTTPS `443` only, zero `docker.sock`) | None | `files/config.toml.template` (`--token glrt-...`), `files/github-runner.compose.yml.template`, `files/ops-11x-github-runner.service`, `scripts/ops-11x-runner-register`, `scripts/postinst.sh`, `MANIFEST.json` |
 
-> **Single-host fallback note:** On single-server deployments, install `ops-11x-runner-host` and deploy `ops-11x-target-host/scripts/deploy-gate` + `files/90-ops-11x-deploy-gate.conf` individually without co-locating `ops-11x-target-host` (`Conflicts: gitlab-runner`).
+> **Single-host NAT fallback note:** Keep `ops-11x-target-host` installed (`Conflicts: gitlab-runner`) and run `ops-11x-host-init init-app --emit-runner-fallback` to deploy an isolated containerized runner calling `ops-deploy@host-gateway` via `ops-11x-deploy-gate` without installing the `gitlab-runner` `.deb`.

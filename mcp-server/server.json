@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.tecno-consultores/mcp-ops-11x",
   "title": "Ops-11X Sovereign Infrastructure MCP",
-  "description": "Read-only, plan & deploy-gate MCP for ops-11x: 8 frozen tools, SARIF 2.1.0, zero live mutation.",
-  "version": "1.2.0",
+  "description": "Read-only, plan, deploy-gate & verify-deploy MCP for ops-11x: 9 tools, SARIF 2.1.0, zero live mutation.",
+  "version": "2.0.0",
   "websiteUrl": "https://ops-11x.tecnoconsultores.net/",
   "repository": {
     "url": "https://github.com/tecno-consultores/ops-11x",
@@ -15,7 +15,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@sinfallas/mcp-ops-11x",
-      "version": "1.2.0",
+      "version": "2.0.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

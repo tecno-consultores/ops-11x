@@ -254,7 +254,7 @@ def test_req_002_validates_scalar_and_nested_constraints(tmp_path: Path) -> None
         load_topology(tmp_path / "missing.yaml")
 
     bad_cases = [
-        VALID_YAML.replace('schema_version: "1.0"', 'schema_version: "2.0"'),
+        VALID_YAML.replace('schema_version: "1.0"', 'schema_version: "3.0"'),
         VALID_YAML.replace('client: "acme-corp"', 'client: "INVALID_UPPER"'),
         VALID_YAML.replace('environment: "production"', 'environment: "mars"'),
         VALID_YAML.replace('profile: "gitlab_registry"', 'profile: "ftp"'),

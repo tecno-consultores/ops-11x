@@ -61,35 +61,11 @@ teardown() {
   grep -q ':/workspace:ro' "${REPO_ROOT}/scripts/generar-sbom-cyclonedx.sh"
 }
 
-@test "REQ-087: greenmask template rejects PGHOSTADDR in env file, shell metacharacters, and missing sslmode" {
-  local cfg_dir="${TMP_DIR}/gm"
-  mkdir -p "${cfg_dir}"
-  local rendered="${TMP_DIR}/gm-run.sh"
-  sed \
-    -e "s|{{ greenmask_config_dir }}|${cfg_dir}|g" \
-    -e "s|{{ greenmask_bin }}|/bin/true|g" \
-    -e "s|{{ greenmask_target_env }}|staging|g" \
-    -e "s|{{ greenmask_ops11x_root }}|${REPO_ROOT}|g" \
-    -e "s|{{ greenmask_pii_verifier_bin }}|/usr/bin/python3|g" \
-    -e "s|{{ greenmask_pii_verifier_module }}|engine.audit_hardening|g" \
-    "${REPO_ROOT}/blueprints/ansible-semaphore/roles/pg_anonymize/templates/greenmask-prod-to-staging.sh.j2" >"${rendered}"
-
-  printf 'PGHOSTADDR=10.0.0.1\n' >"${cfg_dir}/greenmask.env"
-  run bash "${rendered}"
-  [ "${status}" -eq 2 ]
-  [[ "${output}" == *"Disallowed key"* ]]
-
-  printf 'PROD_READONLY_DSN=$(id)\n' >"${cfg_dir}/greenmask.env"
-  run bash "${rendered}"
-  [ "${status}" -eq 2 ]
-  [[ "${output}" == *"Forbidden shell metacharacter"* ]]
-
-  cat >"${cfg_dir}/greenmask.env" <<'EOF'
-PROD_READONLY_DSN=postgresql://ro:pass@prod.invalid:5432/app
-STAGING_TARGET_DSN=postgresql://rw:pass@stg.invalid:5432/app
-GREENMASK_SOPS_HASH_SEED=seedvalue123456
-EOF
-  run bash "${rendered}"
-  [ "${status}" -eq 2 ]
-  [[ "${output}" == *"sslmode=require|verify-ca|verify-full"* ]]
+@test "REQ-087: Ansible/Semaphore retired in v2.0.0 and ops-11x-restic-backup enforces strict allowlisted env keys" {
+  [ ! -d "${REPO_ROOT}/blueprints/ansible-semaphore" ]
+  local env_file="${TMP_DIR}/restic.env"
+  printf 'PGHOSTADDR=10.0.0.1\n' >"${env_file}"
+  OPS11X_RESTIC_ENV="${env_file}" run bash "${REPO_ROOT}/packaging/deb-payloads/ops-11x-target-host/scripts/ops-11x-restic-backup" --dry-run
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"RESTIC_REPOSITORY"* ]]
 }

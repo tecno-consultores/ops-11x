@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-099: Profile C (GitHub Actions) — Zero-Registry BuildKit OCI tarball compressed with zstd + sha256.
+name: ops-11x-profile-c-zero-registry-zstd
+
+on:
+  workflow_call:
+    inputs:
+      app_slug:
+        required: true
+        type: string
+      dockerfile:
+        required: false
+        type: string
+        default: "Dockerfile"
+      context:
+        required: false
+        type: string
+        default: "."
+    outputs:
+      image_digest:
+        description: "Immutable sha256:<64-hex> digest of exported .tar.zst artifact"
+        value: ${{ jobs.build_zstd.outputs.image_digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  build_zstd:
+    name: Build Zero-Registry OCI Artifact (.tar.zst + sha256)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      image_digest: ${{ steps.build.outputs.image_digest }}
+    env:
+      DOCKER_BUILDKIT: "1"
+      OPS11X_ARTIFACT_PROFILE: "zero_registry_zstd"
+      APP_SLUG: ${{ inputs.app_slug }}
+      DOCKERFILE_PATH: ${{ inputs.dockerfile }}
+      BUILD_CONTEXT: ${{ inputs.context }}
+      COMMIT_SHA: ${{ github.sha }}
+    steps:
+      - name: Checkout repository (zero persisted credentials)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Build OCI archive compressed with zstd and record SHA-256
+        id: build
+        run: |
+          set -euo pipefail
+          if [[ ! "${APP_SLUG}" =~ ^[a-z0-9][a-z0-9-]{1,62}$ ]]; then
+            printf 'BLOCKED: invalid app_slug\n' >&2
+            exit 1
+          fi
+          mkdir -p dist
+          docker buildx build \
+            --file "${DOCKERFILE_PATH}" \
+            --output "type=oci,dest=dist/${APP_SLUG}.oci.tar" \
+            --metadata-file build-metadata.json \
+            "${BUILD_CONTEXT}"
+          zstd -T0 -19 --rm "dist/${APP_SLUG}.oci.tar" -o "dist/${APP_SLUG}-${COMMIT_SHA::12}.oci.tar.zst"
+          sha256sum "dist/${APP_SLUG}-${COMMIT_SHA::12}.oci.tar.zst" > "dist/${APP_SLUG}-${COMMIT_SHA::12}.oci.tar.zst.sha256"
+          raw_sha="$(awk '{print $1}' "dist/${APP_SLUG}-${COMMIT_SHA::12}.oci.tar.zst.sha256")"
+          digest="sha256:${raw_sha}"
+          if [[ ! "${digest}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            printf 'BLOCKED: invalid archive sha256 digest\n' >&2
+            exit 1
+          fi
+          printf 'image_digest=%s\n' "${digest}" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload zstd OCI artifact and checksum
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ops11x-${{ inputs.app_slug }}-oci-zstd
+          path: |
+            dist/*.oci.tar.zst
+            dist/*.oci.tar.zst.sha256
+          retention-days: 7

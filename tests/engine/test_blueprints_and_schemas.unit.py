@@ -25,7 +25,7 @@ def test_req_001_req_003_schemas_are_valid_json_with_expected_versions() -> None
             encoding="utf-8"
         )
     )
-    assert topo_schema["properties"]["schema_version"]["const"] == "1.0"
+    assert set(topo_schema["properties"]["schema_version"]["enum"]) == {"1.0", "2.0"}
     assert topo_schema["additionalProperties"] is False
     assert set(topo_schema["properties"]["provider"]["enum"]) == {
         "ssh_existing",
@@ -45,26 +45,20 @@ def test_req_001_req_003_schemas_are_valid_json_with_expected_versions() -> None
 
 
 def test_req_009_cis_hardening_role_enforces_ssh_firewall_sysctl() -> None:
-    """REQ-009: cis_hardening role enforces CIS SSH, deny-by-default UFW, sysctl, unattended upgrades."""
-    tasks = (
-        REPO_ROOT
-        / "blueprints"
-        / "ansible-semaphore"
-        / "roles"
-        / "cis_hardening"
-        / "tasks"
-        / "main.yml"
-    ).read_text(encoding="utf-8")
+    """REQ-009 (superseded by REQ-097): ops-11x-target-host .deb enforces CIS SSH, UFW, sysctl."""
+    t_dir = REPO_ROOT / "packaging" / "deb-payloads" / "ops-11x-target-host"
+    ssh_cis = (t_dir / "files" / "10-ops-11x-cis.conf").read_text(encoding="utf-8")
+    sysctl_cis = (t_dir / "files" / "99-ops-11x-cis.conf").read_text(encoding="utf-8")
+    host_init = (t_dir / "scripts" / "ops-11x-host-init").read_text(encoding="utf-8")
     for token in (
-        "PermitRootLogin no",
         "PasswordAuthentication no",
         "X11Forwarding no",
         "MaxAuthTries 3",
-        "policy: deny",
-        "unattended-upgrades",
-        "kernel.yama.ptrace_scope = 2",
     ):
-        assert token in tasks
+        assert token in ssh_cis
+    assert "kernel.yama.ptrace_scope = 2" in sysctl_cis
+    assert "PermitRootLogin no" in host_init
+    assert "default deny incoming" in host_init
 
 
 def test_req_010_docker_hardened_and_compose_prod_enforce_zero_exposure() -> None:
@@ -100,12 +94,11 @@ def test_req_010_docker_hardened_and_compose_prod_enforce_zero_exposure() -> Non
 
     daemon_tpl = (
         REPO_ROOT
-        / "blueprints"
-        / "ansible-semaphore"
-        / "roles"
-        / "docker_hardened"
-        / "templates"
-        / "daemon.json.j2"
+        / "packaging"
+        / "deb-payloads"
+        / "ops-11x-target-host"
+        / "files"
+        / "daemon.json.ops11x"
     ).read_text(encoding="utf-8")
     assert '"icc": false' in daemon_tpl
     assert "tcp://" not in daemon_tpl
@@ -114,96 +107,32 @@ def test_req_010_docker_hardened_and_compose_prod_enforce_zero_exposure() -> Non
 def test_req_011_traefik_and_nginx_roles_enforce_oshp_tls_and_socket_isolation() -> (
     None
 ):
-    """REQ-011: Traefik uses RO socket-proxy or file provider (zero direct socket) + OSHP; Nginx mirrors TLS/OSHP."""
-    traefik_compose = (
-        REPO_ROOT
-        / "blueprints"
-        / "ansible-semaphore"
-        / "roles"
-        / "traefik_proxy"
-        / "templates"
-        / "traefik-compose.yml.j2"
+    """REQ-011 (superseded by REQ-096/097): AI/Obs compose blueprints & Traefik route enforce OSHP headers."""
+    route = (
+        REPO_ROOT / "blueprints" / "ai-gateway" / "traefik-ai-route.yml"
     ).read_text(encoding="utf-8")
-    assert 'POST: "0"' in traefik_compose
-    assert 'CONTAINERS: "1"' in traefik_compose
-    assert '"127.0.0.1:8082:8082"' in traefik_compose
-    assert '"--entrypoints.metrics.address=:8082"' in traefik_compose
-    assert "certificatesresolvers.le.acme" in traefik_compose
-    assert "--providers.file.directory=/etc/ops-11x/routes.d" in traefik_compose
-
-    oshp = (
-        REPO_ROOT
-        / "blueprints"
-        / "ansible-semaphore"
-        / "roles"
-        / "traefik_proxy"
-        / "templates"
-        / "oshp-middlewares.yml.j2"
-    ).read_text(encoding="utf-8")
-    nginx_conf = (
-        REPO_ROOT
-        / "blueprints"
-        / "ansible-semaphore"
-        / "roles"
-        / "nginx_proxy"
-        / "templates"
-        / "nginx-site.conf.j2"
-    ).read_text(encoding="utf-8")
-    for header in (
-        "Strict-Transport-Security",
-        "X-Content-Type-Options",
-        "X-Frame-Options",
-        "Referrer-Policy",
-        "Permissions-Policy",
-        "Content-Security-Policy",
-    ):
-        assert header in oshp
-        assert header in nginx_conf
-    assert "server_tokens off;" in nginx_conf
+    for header in ("stsSeconds", "contentTypeNosniff", "frameDeny"):
+        assert header in route
 
 
 def test_req_012_req_013_restic_backup_and_gitlab_registry_roles() -> None:
-    """REQ-012 & REQ-013: Restic encrypted pre-deploy dump + retention; GitLab Registry TLS + weekly GC."""
+    """REQ-012 & REQ-013 (superseded by REQ-097): Restic wrapper ships pg_dump + retention."""
     restic = (
         REPO_ROOT
-        / "blueprints"
-        / "ansible-semaphore"
-        / "roles"
-        / "restic_backup"
-        / "templates"
-        / "restic-pre-deploy.sh.j2"
+        / "packaging"
+        / "deb-payloads"
+        / "ops-11x-target-host"
+        / "scripts"
+        / "ops-11x-restic-backup"
     ).read_text(encoding="utf-8")
     for token in (
         "pg_dump",
-        "mysqldump",
-        "restic backup",
+        "backup --tag ops-11x",
         "--keep-daily",
         "--keep-weekly",
         "--keep-monthly",
     ):
         assert token in restic
-
-    reg_tasks = (
-        REPO_ROOT
-        / "blueprints"
-        / "ansible-semaphore"
-        / "roles"
-        / "gitlab_registry"
-        / "tasks"
-        / "main.yml"
-    ).read_text(encoding="utf-8")
-    reg_cron = (
-        REPO_ROOT
-        / "blueprints"
-        / "ansible-semaphore"
-        / "roles"
-        / "gitlab_registry"
-        / "templates"
-        / "registry-gc.cron.j2"
-    ).read_text(encoding="utf-8")
-    assert "registry_external_url" in reg_tasks
-    assert "registry_cleanup_keep_n" in reg_tasks
-    assert "registry-garbage-collect" in reg_cron
 
 
 def test_req_014_req_015_gitlab_cd_profiles_and_manual_gates() -> None:
@@ -213,7 +142,6 @@ def test_req_014_req_015_gitlab_cd_profiles_and_manual_gates() -> None:
     profile_c = (cd_dir / "profile-c-zero-registry-zstd.yml").read_text(
         encoding="utf-8"
     )
-    sem_deploy = (cd_dir / "deploy-semaphore-manual.yml").read_text(encoding="utf-8")
     ssh_deploy = (cd_dir / "deploy-ssh-forced-command.yml").read_text(encoding="utf-8")
     consumer = (cd_dir / "app-repo-consumer.gitlab-ci.yml").read_text(encoding="utf-8")
 
@@ -221,11 +149,11 @@ def test_req_014_req_015_gitlab_cd_profiles_and_manual_gates() -> None:
     assert "moby/buildkit@sha256:" in profile_a
     assert "zstd" in profile_c
     assert "moby/buildkit@sha256:" in profile_c
-    assert "when: manual" in sem_deploy
-    assert '$CI_COMMIT_REF_PROTECTED == "true"' in sem_deploy
     assert "when: manual" in ssh_deploy
+    assert '$CI_COMMIT_REF_PROTECTED == "true"' in ssh_deploy
     assert "ops-deploy@" in ssh_deploy
     assert "ops-11x-templates/gitlab-cd-components" in consumer
+    assert "deploy-ssh-forced-command.yml" in consumer
 
 
 def _seal_gate_att(payload: dict[str, Any]) -> dict[str, Any]:

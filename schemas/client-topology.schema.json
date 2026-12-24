@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ops-11x.tecnoconsultores.net/schemas/client-topology.schema.json",
-  "title": "ops-11x Client Infrastructure Topology (v1.0)",
-  "description": "Declarative infrastructure topology decoupling client data from Ansible/Semaphore roles and OpenTofu providers. Zero cleartext secrets allowed (OPS-ZERO-CLEARTEXT-SECRETS-01).",
+  "title": "ops-11x Client Infrastructure Topology (v2.0)",
+  "description": "Declarative infrastructure topology decoupling client data from cloud OpenTofu providers, Proxmox REST MCP, Launchpad .deb roles, and dual-forge CD. Zero cleartext secrets allowed (OPS-ZERO-CLEARTEXT-SECRETS-01).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -18,8 +18,8 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "1.0",
-      "description": "Topology schema version matching the ratified ops-11x blueprint."
+      "enum": ["1.0", "2.0"],
+      "description": "Topology schema version ('2.0' canonical in v2.0.0; '1.0' retained for backward compatibility)."
     },
     "client": {
       "type": "string",
@@ -33,7 +33,7 @@
     "provider": {
       "type": "string",
       "enum": ["ssh_existing", "proxmox", "aws", "azure"],
-      "description": "Infrastructure provider adapter (ssh_existing, proxmox, aws, azure all active in v0.2.0)."
+      "description": "Infrastructure provider adapter (aws/azure via OpenTofu + DEB822 cloud-init; proxmox via @sinfallas/mcp-proxmox-rest v2.2.0; ssh_existing)."
     },
     "topology_mode": {
       "type": "string",
@@ -47,7 +47,8 @@
       "properties": {
         "mode": {
           "type": "string",
-          "enum": ["semaphore_api", "ssh_forced_command"]
+          "enum": ["ssh_forced_command", "semaphore_api"],
+          "default": "ssh_forced_command"
         },
         "protected_branch": {
           "type": "string",
@@ -67,8 +68,8 @@
       "properties": {
         "profile": {
           "type": "string",
-          "enum": ["gitlab_registry", "zot", "zero_registry_zstd"],
-          "description": "Image delivery profile (gitlab_registry, zot, and zero_registry_zstd all active in v0.2.0)."
+          "enum": ["gitlab_registry", "ghcr", "zot", "zero_registry_zstd"],
+          "description": "Immutable @sha256 image delivery profile (gitlab_registry, ghcr, zot, or zero_registry_zstd)."
         },
         "require_qa11x_verdict": {
           "type": "boolean",

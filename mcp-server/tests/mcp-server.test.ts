@@ -194,7 +194,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
 
     const listed = await client.listTools();
     const names = listed.tools.map((t) => t.name).sort();
-    assert.equal(names.length, 8);
+    assert.equal(names.length, 9);
     assert.ok(names.length <= MAX_ALLOWED_MCP_TOOLS);
     assert.deepEqual(names, [...OPS11X_MCP_TOOL_NAMES].sort());
 
@@ -776,8 +776,8 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
     assert.equal(rcJson, 0);
     const catalog = JSON.parse(jsonOut.join(""));
     assert.equal(catalog.diagnostic_code, "OPS-MCP-000");
-    assert.equal(catalog.tools_count, 8);
-    assert.equal(catalog.tools_ceiling, 8);
+    assert.equal(catalog.tools_count, 9);
+    assert.equal(catalog.tools_ceiling, 9);
 
     const errOut: string[] = [];
     const rcBad = await runCli({
@@ -803,7 +803,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
     try {
       await withWorkspaceRoots(ws, async () => {
       const listed = await client.listTools();
-      assert.equal(listed.tools.length, 8);
+      assert.equal(listed.tools.length, 9);
       assert.equal(listed.tools.length, MAX_ALLOWED_MCP_TOOLS);
 
       fs.writeFileSync(
@@ -932,13 +932,22 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       await withWorkspaceRoots(ws, async () => {
       const listed = await client.listTools();
       const sortedNames = listed.tools.map((t) => t.name).sort();
-      assert.equal(sortedNames.length, 8);
+      assert.equal(sortedNames.length, 9);
       assert.equal(sortedNames.length, MAX_ALLOWED_MCP_TOOLS);
 
       const repoRoot = path.resolve(__dirname, "..", "..", "..");
-      const freeze = JSON.parse(
+      const freezeV1 = JSON.parse(
         fs.readFileSync(
           path.join(repoRoot, "contracts", "v1.0.0-freeze.json"),
+          "utf-8",
+        ),
+      );
+      assert.equal(freezeV1.release, "v1.0.0");
+      assert.equal(freezeV1.mcp_tools_ceiling, 8);
+
+      const freeze = JSON.parse(
+        fs.readFileSync(
+          path.join(repoRoot, "contracts", "v2.0.0-freeze.json"),
           "utf-8",
         ),
       );
@@ -946,8 +955,8 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
         .createHash("sha256")
         .update(JSON.stringify(sortedNames))
         .digest("hex");
-      assert.equal(freeze.release, "v1.0.0");
-      assert.equal(freeze.mcp_tools_ceiling, 8);
+      assert.equal(freeze.release, "v2.0.0");
+      assert.equal(freeze.mcp_tools_ceiling, 9);
       assert.equal(liveSha, freeze.mcp_tools_catalog_sha256);
 
       fs.writeFileSync(
@@ -1080,9 +1089,9 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
     try {
       await withWorkspaceRoots(ws, async () => {
       const listed = await client.listTools();
-      assert.equal(listed.tools.length, 8);
+      assert.equal(listed.tools.length, 9);
       const listBytes = Buffer.byteLength(JSON.stringify(listed.tools), "utf-8");
-      assert.ok(listBytes <= 5120, `MCP tools/list exceeded 5 KB: ${listBytes}`);
+      assert.ok(listBytes <= 6144, `MCP tools/list exceeded 6 KB: ${listBytes}`);
       for (const tool of listed.tools) {
         assert.ok(
           (tool.description ?? "").length <= 160,
@@ -1332,7 +1341,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       const helpOut = execFileSync(process.execPath, [entryJs, "--help"], {
         encoding: "utf-8",
       });
-      assert.match(helpOut, /v1\.2\.0/);
+      assert.match(helpOut, /v2\.0\.0/);
       const pkgJson = JSON.parse(
         fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf-8"),
       ) as { name: string; version: string; mcpName?: string };
@@ -1436,6 +1445,15 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
             name: "audit_live_drift",
             arguments: { workspace_path: ws, topology_path: "client-topology.json" },
           },
+          {
+            name: "verify_live_deployment",
+            arguments: {
+              workspace_path: ws,
+              topology_path: "client-topology.json",
+              app: "acme-app",
+              expected_digest: DIGEST_NEW,
+            },
+          },
         ];
         for (const call of nonErrCalls) {
           const throwRes = await throwingClient.callTool(call);
@@ -1454,6 +1472,107 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       await plainServer.close();
       await emptyErrClient.close();
       await emptyErrServer.close();
+      fs.rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("REQ-102: exposes read-only verify_live_deployment (9/9 ceiling) and dual-forge bootstrap_or_merge_ops", async () => {
+    const server = createOpsMcpServer();
+    const client = new Client({ name: "ops11x-v200-client", version: "2.0.0" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-v200-mcp-"));
+    try {
+      await withWorkspaceRoots(ws, async () => {
+        const bootRes = await client.callTool({
+          name: "bootstrap_or_merge_ops",
+          arguments: {
+            workspace_path: ws,
+            client: "acme-v2",
+            provider: "proxmox",
+            profile: "ghcr",
+            forge: "github_actions",
+            ci_mode: "standalone",
+            dry_run: false,
+            confirm_local_write: true,
+          },
+        });
+        assert.equal(bootRes.isError, undefined);
+        const bootPayload = JSON.parse(getTextPayload(bootRes));
+        assert.equal(bootPayload.provisioner, "mcp-proxmox-rest");
+        assert.equal(bootPayload.forge, "github_actions");
+
+        fs.writeFileSync(
+          path.join(ws, "observed.json"),
+          JSON.stringify({
+            containers: [
+              {
+                name: "acme-v2-app",
+                status: "running",
+                health: "healthy",
+                restart_count: 0,
+                image_digest: DIGEST_NEW,
+              },
+            ],
+            rollback_digest: DIGEST_OLD,
+            http: {
+              status_code: 200,
+              tls_version: "TLSv1.3",
+              cert_days_remaining: 30,
+              headers: {
+                "Strict-Transport-Security": "max-age=63072000",
+                "X-Content-Type-Options": "nosniff",
+                "X-Frame-Options": "DENY",
+              },
+            },
+            listening_ports: [{ host: "127.0.0.1", port: 5432 }],
+          }),
+        );
+        fs.writeFileSync(
+          path.join(ws, "backup.json"),
+          JSON.stringify({
+            pbs_backup_coverage: { covered: true, status: "COVERED" },
+          }),
+        );
+
+        const verifyPass = await client.callTool({
+          name: "verify_live_deployment",
+          arguments: {
+            workspace_path: ws,
+            topology_path: "client-topology.yaml",
+            app: "acme-v2",
+            expected_digest: DIGEST_NEW,
+            health_url: "https://api.example.com/health",
+            observed_file_path: "observed.json",
+            backup_evidence_path: "backup.json",
+            allow_live_ro: true,
+            timeout_seconds: 2,
+          },
+        });
+        assert.equal(verifyPass.isError, undefined);
+        const vp = JSON.parse(getTextPayload(verifyPass));
+        assert.equal(vp.verdict, "PASS");
+        assert.equal(vp.live_mutations_executed, 0);
+
+        const verifyFail = await client.callTool({
+          name: "verify_live_deployment",
+          arguments: {
+            workspace_path: ws,
+            topology_path: "client-topology.yaml",
+            app: "acme-v2",
+            expected_digest: DIGEST_OLD,
+            observed_file_path: "observed.json",
+            backup_evidence_path: "backup.json",
+          },
+        });
+        assert.equal(verifyFail.isError, undefined);
+        const vf = JSON.parse(getTextPayload(verifyFail));
+        assert.equal(vf.verdict, "FAIL");
+      });
+    } finally {
+      await client.close();
+      await server.close();
       fs.rmSync(ws, { recursive: true, force: true });
     }
   });

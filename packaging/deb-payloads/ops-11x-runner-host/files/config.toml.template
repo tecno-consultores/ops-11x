@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: MIT
-# Hardened gitlab-runner template (OPS-RULE-ZERO / REQ-008 / REQ-041)
+# Hardened gitlab-runner template (OPS-RULE-ZERO / REQ-008 / REQ-041 / REQ-098)
 # Strictly Docker executor with BuildKit + zstd; zero shell executor, zero docker.sock mount.
+# Register strictly with modern Runner Authentication Tokens:
+#   gitlab-runner register --non-interactive --executor docker --url https://gitlab.example/ --token glrt-<token>
+# NEVER use deprecated --registration-token.
 concurrent = 1
 check_interval = 3
 

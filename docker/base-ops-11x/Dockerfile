@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# Hardened multi-stage image for sinfallas/base-ops-11x (REQ-044 / OPS-RULE-ZERO).
-# Assembles pinned static Go/Rust CLI binaries + minimal Python (ansible-core / ansible-lint).
+# Hardened multi-stage image for sinfallas/base-ops-11x (REQ-044 / REQ-096 / OPS-RULE-ZERO).
+# Assembles pinned static Go/Rust CLI binaries + minimal Python (ops-11x CLI, zero Ansible).
 
 ARG BASE_IMAGE=sinfallas/base-python-uv@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7
 
@@ -44,10 +44,7 @@ ARG GITLEAKS_SHA256_ARM64=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62
 ARG GREENMASK_VERSION=0.3.2
 ARG GREENMASK_SHA256_AMD64=99cb64d6f42f897eee54b7c4a8251bd32e2d1201615152f8acf38e3b52640ed7
 ARG GREENMASK_SHA256_ARM64=e8a9ea709d27ef762dcdfff3d25bb1559979148fd2649e7a2c9caffe7b6a79d
-ARG ANSIBLE_CORE_VERSION=2.22.1
-ARG ANSIBLE_LINT_VERSION=26.11.1
-ARG ANSIBLE_COMMUNITY_GENERAL_VERSION=14.1.0
-ARG ANSIBLE_COMMUNITY_DOCKER_VERSION=5.4.2
+# Note: ops-11x==1.1.2 is pinned in uv.lock until 2.0.0 is published to PyPI by the operator.
 ARG OPS11X_VERSION=1.1.2
 
 ENV TOOL_BIN_DIR=/opt/ops11x/bin \
@@ -60,13 +57,9 @@ RUN mkdir -p "${TOOL_BIN_DIR}" /tmp/ops-dl && \
     apt-get install -y --no-install-recommends ca-certificates curl tar unzip bzip2 zstd git && \
     rm -rf /var/lib/apt/lists/*
 
-# Install lockfile-pinned ansible-core, ansible-lint, and core ops-11x collections via uv --frozen (QA-DOCKER-LOCK-01).
+# Install lockfile-pinned ops-11x CLI virtualenv via uv --frozen (QA-DOCKER-LOCK-01; zero Ansible).
 COPY pyproject.toml uv.lock /opt/ops11x/
-RUN UV_OFFLINE=0 UV_PROJECT_ENVIRONMENT="${VENV_DIR}" uv sync --project /opt/ops11x --frozen --no-install-project --no-cache && \
-    "${VENV_DIR}/bin/ansible-galaxy" collection install \
-      -p /opt/ops11x/ansible_collections \
-      "community.general:==${ANSIBLE_COMMUNITY_GENERAL_VERSION}" \
-      "community.docker:==${ANSIBLE_COMMUNITY_DOCKER_VERSION}"
+RUN UV_OFFLINE=0 UV_PROJECT_ENVIRONMENT="${VENV_DIR}" uv sync --project /opt/ops11x --frozen --no-install-project --no-cache
 
 # Assemble pinned static Go/Rust release binaries and verify hardcoded SHA-256 digests (zero TOFU, zero curl|sh).
 RUN set -euo pipefail && \
@@ -144,8 +137,6 @@ RUN cat <<EOF > /opt/ops11x/tool-versions.json
     "squawk": "${SQUAWK_VERSION}",
     "gitleaks": "${GITLEAKS_VERSION}",
     "greenmask": "${GREENMASK_VERSION}",
-    "ansible-core": "${ANSIBLE_CORE_VERSION}",
-    "ansible-lint": "${ANSIBLE_LINT_VERSION}",
     "ops-11x": "${OPS11X_VERSION}"
   }
 }
@@ -174,8 +165,6 @@ RUN chmod -R go-w /opt/ops11x && chmod 0755 /opt/ops11x/bin/*
 ENV HOME=/tmp \
     PATH="/opt/ops11x/bin:/opt/ops11x/venv/bin:${PATH}" \
     PYTHONDONTWRITEBYTECODE=1 \
-    ANSIBLE_LOCAL_TEMP=/tmp/.ansible \
-    ANSIBLE_COLLECTIONS_PATH=/opt/ops11x/ansible_collections \
     QA_OFFLINE=1
 
 WORKDIR /app

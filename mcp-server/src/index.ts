@@ -10,10 +10,10 @@ import type { DnsLookupAllFn } from "./updateCheck";
 import { runUpgradeCli } from "./upgrade";
 
 export const CLI_USAGE_TEXT = [
-  "@sinfallas/mcp-ops-11x v1.2.0 — Sovereign Infrastructure Read-Only MCP Server (OPS-DEPLOY-GATE-01)",
+  "@sinfallas/mcp-ops-11x v2.0.0 — Sovereign Infrastructure Read-Only MCP Server (OPS-DEPLOY-GATE-01)",
   "",
   "Usage:",
-  "  mcp-ops-11x --stdio                             Start MCP server over stdio transport (7 RO/plan/gate + 1 opt-in scaffold)",
+  "  mcp-ops-11x --stdio                             Start MCP server over stdio transport (8 RO/plan/gate/verify + 1 opt-in scaffold)",
   "  mcp-ops-11x --json                              Emit deterministic JSON server/tool catalog and exit 0",
   "  mcp-ops-11x doctor [--live] [--offline] [--json]  Check Python engine, _npx caches & npm/PyPI updates",
   "  mcp-ops-11x upgrade [--cache-only] [--offline] [--dry-run] [--json]  Prune stale _npx caches & print safe upgrade commands",
@@ -23,7 +23,7 @@ export const CLI_USAGE_TEXT = [
   "  0  PASS (help/json printed or stdio server exited cleanly)",
   "  2  CLI usage error (OPS-CLI-001; run with --help)",
   "",
-  `Exposed tools (${OPS11X_MCP_TOOL_NAMES.length}/8): ${OPS11X_MCP_TOOL_NAMES.join(", ")}`,
+  `Exposed tools (${OPS11X_MCP_TOOL_NAMES.length}/9): ${OPS11X_MCP_TOOL_NAMES.join(", ")}`,
 ].join("\n");
 
 const ALLOWED_FLAGS = new Set(["--help", "-h", "--stdio", "--json"]);
@@ -102,9 +102,9 @@ export async function runCli(runtime: CliRuntime): Promise<number> {
         status: "PASS",
         exit_code: 0,
         diagnostic_code: "OPS-MCP-000",
-        version: "1.2.0",
+        version: "2.0.0",
         tools_count: OPS11X_MCP_TOOL_NAMES.length,
-        tools_ceiling: 8,
+        tools_ceiling: 9,
         tools: [...OPS11X_MCP_TOOL_NAMES],
       })}\n`,
     );

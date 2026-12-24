@@ -43,6 +43,18 @@ variable "egress_cidrs" {
   description = "Explicit outbound CIDR ranges allowed for package/registry egress."
 }
 
+variable "ubuntu_codename" {
+  type        = string
+  default     = "noble"
+  description = "Ubuntu LTS suite codename for ppa:sinfallas/stuff DEB822 bootstrap (noble or resolute)."
+}
+
+variable "ppa_key_fingerprint" {
+  type        = string
+  default     = "6CBDF4AC1D98F36A67068B77AF4A89A7FBBEBFF2"
+  description = "Pinned OpenPGP v4 SHA-1 fingerprint for ppa:sinfallas/stuff keyring fetch."
+}
+
 variable "nodes" {
   type = map(object({
     address  = optional(string, "")

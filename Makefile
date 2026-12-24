@@ -35,22 +35,11 @@ qa-lint:
 		fi'
 	@$(COMPOSE_RUN) qa-bash bash -euo pipefail -c '\
 		shopt -s nullglob; \
-		scripts_list=(packaging/deb-payloads/ops-11x-target-host/scripts/deploy-gate packaging/deb-payloads/*/scripts/postinst.sh scripts/*.sh); \
+		scripts_list=(packaging/deb-payloads/ops-11x-target-host/scripts/deploy-gate packaging/deb-payloads/ops-11x-target-host/scripts/ops-11x-host-init packaging/deb-payloads/ops-11x-target-host/scripts/ops-11x-restic-backup packaging/deb-payloads/ops-11x-runner-host/scripts/ops-11x-runner-register packaging/deb-payloads/*/scripts/postinst.sh scripts/*.sh); \
 		if [ "$${#scripts_list[@]}" -gt 0 ]; then \
 			shellcheck -x "$${scripts_list[@]}" && \
 			shfmt -i 2 -ci -d "$${scripts_list[@]}"; \
-		fi && \
-		sed \
-			-e "s|{{ greenmask_config_dir }}|/etc/ops-11x/greenmask|g" \
-			-e "s|{{ greenmask_bin }}|/opt/ops11x/bin/greenmask|g" \
-			-e "s|{{ greenmask_target_env }}|staging|g" \
-			-e "s|{{ greenmask_ops11x_root }}|/opt/ops-11x|g" \
-			-e "s|{{ greenmask_pii_verifier_bin }}|/usr/bin/python3|g" \
-			-e "s|{{ greenmask_pii_verifier_module }}|engine.audit_hardening|g" \
-			blueprints/ansible-semaphore/roles/pg_anonymize/templates/greenmask-prod-to-staging.sh.j2 > /tmp/greenmask-rendered.sh && \
-		shellcheck -x /tmp/greenmask-rendered.sh && \
-		shfmt -i 2 -ci -d /tmp/greenmask-rendered.sh && \
-		rm -f /tmp/greenmask-rendered.sh'
+		fi'
 
 qa-unit:
 	@echo "🧪 [ops-11x | 11X] Running serialized Rule Zero unit & contract suites (>=95% coverage)..."
@@ -107,7 +96,7 @@ qa-dr:
 	@./scripts/run-dr-restore-drill.sh --output "$(PROJECT_DIR)/.agents/.cache/dr_restore_report.json"
 
 qa-tofu:
-	@echo "🏗️  [ops-11x | 11X] Running offline OpenTofu, Conftest OPA & Ansible syntax checks (sinfallas/base-ops-11x)..."
+	@echo "🏗️  [ops-11x | 11X] Running offline OpenTofu (cloud-only AWS/Azure) & Conftest OPA checks (sinfallas/base-ops-11x)..."
 	@docker compose --profile ops-tools --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" qa-ops-tools -c '\
 		set -euo pipefail; \
 		cp -r /app/blueprints/opentofu /tmp/opentofu-check; \
@@ -118,27 +107,24 @@ qa-tofu:
 		tofu -chdir=/tmp/opentofu-check/modules/ssh_existing init -backend=false >/dev/null; \
 		tofu -chdir=/tmp/opentofu-check/modules/ssh_existing validate; \
 		if [ "$${QA_OFFLINE:-1}" = "0" ]; then \
-			for mod in aws azure proxmox; do \
+			for mod in aws azure; do \
 				tofu -chdir="/tmp/opentofu-check/modules/$${mod}" init -backend=false >/dev/null; \
 				tofu -chdir="/tmp/opentofu-check/modules/$${mod}" validate; \
 			done; \
 		else \
-			echo "SKIP (QA_OFFLINE=1): aws/azure/proxmox provider init requires network or offline mirror"; \
+			echo "SKIP (QA_OFFLINE=1): aws/azure provider init requires network or offline mirror"; \
 		fi; \
 		if conftest test --all-namespaces -p /tmp/opentofu-check/policies /app/tests/lab/degraded/tfplan-destructive-db.json; then echo "ERROR: expected Conftest policy denial" >&2; exit 1; fi; \
 		for neg in /app/tests/lab/degraded/tfplan-*.json; do \
 			if conftest test --all-namespaces -p /tmp/opentofu-check/policies "$$neg"; then echo "ERROR: expected Conftest denial for $$neg" >&2; exit 1; fi; \
-		done; \
-		cp -r /app/blueprints/ansible-semaphore /tmp/ansible-check; \
-		ansible-playbook --syntax-check -i "localhost," /tmp/ansible-check/site.yml; \
-		ansible-lint --offline /tmp/ansible-check/site.yml || true'
+		done'
 
 qa-lab:
 	@echo "🧪 [ops-11x | 11X] Running offline trimodal lab and qa-11x-hub dogfooding..."
 	@./scripts/run-ops-lab.sh
 
 qa-lab-image:
-	@echo "🐳 [ops-11x | 11X] Running offline Docker image lab for sinfallas/base-ops-11x (--network none, non-root, 15 binaries, Trivy 0)..."
+	@echo "🐳 [ops-11x | 11X] Running offline Docker image lab for sinfallas/base-ops-11x (--network none, non-root, 13 binaries, Trivy 0)..."
 	@./scripts/run-image-lab.sh
 
 qa-ci: qa-lint qa-unit qa-spec

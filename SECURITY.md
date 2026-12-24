@@ -12,7 +12,7 @@ Security is a constitutional invariant of `tecno-consultores/ops-11x`, not an op
 ## 1. Constitutional Security Guarantees
 
 1. **`OPS-RULE-ZERO`:** All audits, linters, Launchpad.net payload verifications, and lab checks execute in serialized non-root ephemeral Docker containers (`--rm --restart=no --cap-drop=ALL --network none`, `QA_MAX_CONCURRENT_CONTAINERS=1`). `/var/run/docker.sock` is NEVER mounted inside agent or CI build containers.
-2. **`OPS-DEPLOY-GATE-01`:** `@sinfallas/mcp-ops-11x` exposes `8/8` tools frozen ceiling (`7` read-only/plan/gate + `1` opt-in local scaffold `bootstrap_or_merge_ops` requiring `dry_run=true` default, `confirm_local_write=true`, zero overwrites, and `OPS11X_WORKSPACE_ROOTS`). Neither the MCP server nor any AI agent executes live SSH, `ansible-playbook`, `tofu apply`, or remote container mutations.
+2. **`OPS-DEPLOY-GATE-01`:** `@sinfallas/mcp-ops-11x` exposes `9/9` tools frozen ceiling (`8` read-only/plan/gate/verify incl. `verify_live_deployment` + `1` opt-in local scaffold `bootstrap_or_merge_ops` requiring `dry_run=true` default, `confirm_local_write=true`, zero overwrites, and `OPS11X_WORKSPACE_ROOTS`). Neither the MCP server nor any AI agent executes live SSH, `tofu apply`, or remote container mutations.
 3. **`OPS-BACKUP-BEFORE-MUTATE-01`:** Stateful deployments fail closed at `evaluate_deploy_gate` (`backup_verified=False` default) without verified encrypted `Restic` backup policy + consistent logical dumps and a retained `N-1` `@sha256:` rollback digest (`< 15s` rollback target).
 4. **`OPS-ZERO-CLEARTEXT-SECRETS-01`:** Zero `.env` files, private keys, or API tokens in Git repositories or CI logs. Declarative secrets are encrypted with `SOPS + age`; HMAC keys use `0600` files (`--hmac-key-file`/`--fleet-hmac-key-file`, never CLI argv flags) and `OPS11X_REQUIRE_HMAC=1` fails closed without them; Cosign bundles delegate to `cosign verify-blob` when verifier key/identity env is set (offline stdlib without `cosign` performs structural + SHA-256 verification only). Execution SSH keys reside exclusively in Semaphore Vault (or restricted SSH forced-command `ops-11x-deploy-gate` accepting only `deploy|rollback <app> <sha256>`).
 5. **`OPS-ZERO-EXPOSURE-01`:** Datastores (`PostgreSQL 17`, `KeyDB`, MySQL) and admin sockets never bind to `0.0.0.0`. Production databases run on Docker `internal: true` networks behind hardened `Traefik` (read-only Docker socket-proxy `POST=0` or per-app file provider) or optional `Nginx` with TLS + OWASP Secure Headers (OSHP) and deny-by-default host firewalls.
@@ -32,9 +32,9 @@ All SARIF 2.1.0 reports exported by `ops-11x` (for local MR annotations or inges
 
 | Version | Security Support |
 | :--- | :---: |
-| `v1.1.x` (current) | Active |
-| `v1.0.x` | Security fixes via `v1.1.x` upgrade |
-| `v0.1.x`–`v0.3.x` | Security fixes via `v1.1.x` upgrade |
+| `v2.0.x` (current) | Active |
+| `v1.1.x`–`v1.2.x` | Security fixes via `v2.0.x` upgrade |
+| `v0.1.x`–`v1.0.x` | Security fixes via `v2.0.x` upgrade |
 
 ---
 

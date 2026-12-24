@@ -321,10 +321,14 @@ def test_bootstrap_workspace_profiles_conflicts_errors_and_cli(
     dry = bootstrap_workspace(
         dest,
         BootstrapOptions(
-            client="acme", provider="proxmox", profile="zot", dry_run=True
+            client="acme",
+            provider="aws",
+            profile="zot",
+            ci_mode="include",
+            dry_run=True,
         ),
     )
-    assert dry["schema_version"] == "1.0.0"
+    assert dry["schema_version"] == "2.0.0"
     assert dry["dry_run"] is True
     assert not dest.exists()
     assert [f["status"] for f in dry["files"]] == ["would_create"] * 4
@@ -332,7 +336,11 @@ def test_bootstrap_workspace_profiles_conflicts_errors_and_cli(
     applied = bootstrap_workspace(
         dest,
         BootstrapOptions(
-            client="acme", provider="proxmox", profile="zot", dry_run=False
+            client="acme",
+            provider="aws",
+            profile="zot",
+            ci_mode="include",
+            dry_run=False,
         ),
     )
     assert [f["status"] for f in applied["files"]] == ["created"] * 4
@@ -358,6 +366,7 @@ def test_bootstrap_workspace_profiles_conflicts_errors_and_cli(
             client="acme",
             provider="ssh_existing",
             profile="zero_registry_zstd",
+            ci_mode="include",
             dry_run=False,
             write_examples_on_conflict=True,
         ),
@@ -511,7 +520,7 @@ def test_runbook_gen_modes_markdown_and_cli(
 
     topo_sem = _write_topo(
         tmp_path / "sem.json",
-        trigger_mode=None,
+        trigger_mode="semaphore_api",
         with_target_host=False,
         with_address=False,
     )
@@ -629,7 +638,7 @@ def test_unified_cli_all_subcommands(
     ver = json.loads(capsys.readouterr().out)
     assert ver["diagnostic_code"] == "OPS-VER-000"
     assert ver["result"]["version"] == engine.__version__
-    assert ver["result"]["mcp_tools_ceiling"] == 8
+    assert ver["result"]["mcp_tools_ceiling"] == 9
     assert len(ver["result"]["constitutional_laws"]) == 5
 
     ws = tmp_path / "ws"

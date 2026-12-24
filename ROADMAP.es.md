@@ -11,6 +11,6 @@
 
 | Hito | Nombre | Especificación / Blueprint | Estado | Progreso |
 | :--- | :--- | :--- | :---: | :---: |
-| `v1.1.1` | Endurecimiento de Imagen Base (CVEs Debian 13.8 en `base-python-uv`, binarios Go y `linux/arm64`) | Continuación de `SPEC-V110-AUDIT-HARDENING` (línea base real `trivy image --input` de `REQ-080`) | Planificado | `0%` |
+| `v2.0.1` | Publicación Multi-Arch de Imagen Base Aligerada (`sinfallas/base-ops-11x:2.0.0` `linux/amd64` + `linux/arm64` y rotación de wheel `ops-11x==2.0.0`) | Rotación de digests tras publicación vía `qa-11x-fleet-sync` siguiendo `SPEC-V200-SIMPLIFIED-HYBRID-STACK` | Planificado | `0%` |
 
-> *Todos los hitos `v0.1.0`–`v1.1.0` fueron graduados en [`CHANGELOG.es.md`](CHANGELOG.es.md), y los contratos congelados se documentan en [`CONTRACTS.es.md`](CONTRACTS.es.md).*
+> *Todos los hitos `v0.1.0`–`v2.0.0` fueron graduados en [`CHANGELOG.es.md`](CHANGELOG.es.md), y los contratos congelados se documentan en [`CONTRACTS.es.md`](CONTRACTS.es.md).*
