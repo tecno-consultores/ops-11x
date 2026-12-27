@@ -3,7 +3,7 @@
 
 [project]
 name = "ops-11x"
-version = "2.0.0"
+version = "2.1.0"
 description = "Sovereign infrastructure and secure delivery engine (pure Python stdlib, zero external dependencies)."
 readme = "README.md"
 license = { text = "MIT" }
@@ -110,9 +110,15 @@ warn_unreachable = true
 
 [tool.mutmut]
 source_paths = ["engine/"]
-also_copy = ["mutmut_gates.py", "scripts/"]
+also_copy = ["mutmut_gates.py", "scripts/", "schemas/"]
 only_mutate = [
+    "engine/_yaml_lite.py",
+    "engine/_topology_schema.py",
     "engine/_sarif_rules.py",
+    "engine/_gitlab_rules.py",
+    "engine/_github_rules.py",
+    "engine/_external_scanners.py",
+    "engine/_token_econ.py",
     "engine/_pii_guard.py",
     "engine/_obs_rules.py",
     "engine/_obs_ports.py",
@@ -126,7 +132,10 @@ only_mutate = [
     "engine/_deploy_crypto.py",
     "engine/_deploy_dr.py",
     "engine/_deploy_sidecars.py",
+    "engine/audit_hardening.py",
+    "engine/audit_drift.py",
     "engine/deploy_gate.py",
+    "engine/runbook_gen.py",
     "engine/_verify_checks.py",
     "engine/verify_deploy.py",
 ]

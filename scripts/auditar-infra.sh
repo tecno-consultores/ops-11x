@@ -2,15 +2,17 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
 # Propósito: Auditoría efímera de Infraestructura como Código (IaC) usando Trivy.
-# Cumple estrictamente con la Regla Cero (ejecución en contenedor Docker efímero con montaje :ro)
-# e incluye caché criptográfica SHA-256 para evitar re-escaneos redundantes cuando IaC/lockfiles no cambian.
+# Cumple estrictamente con Regla Cero (no-root, --read-only, --network none cuando QA_OFFLINE=1, montaje :ro)
+# e incluye caché criptográfica SHA-256 sobre IaC, Rego, Helm, workflows y lockfiles.
 
 export LC_ALL=C
 set -Eeuo pipefail
 shopt -s inherit_errexit 2>/dev/null || true
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+REPO_ROOT="${OPS11X_REPO_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
+DOCKER_BIN="${OPS11X_DOCKER_BIN:-docker}"
+QA_OFFLINE="${QA_OFFLINE:-1}"
 FORCE_SCAN=false
 STATIC_ONLY=false
 
@@ -187,7 +189,7 @@ AWK
     -name 'docker-compose.qa*.yml' -o -name 'docker-compose.qa*.yaml' -o -name 'docker-compose.qa*.yml.example' -o -name 'docker-compose.qa*.yaml.example' \
     -o -name 'docker-compose.test*.yml' -o -name 'docker-compose.test*.yaml' -o -name 'docker-compose.test*.yml.example' -o -name 'docker-compose.test*.yaml.example' \
     -o -name 'docker-compose.deploy*.yml' -o -name 'docker-compose.deploy*.yaml' -o -name 'docker-compose.deploy*.yml.example' -o -name 'docker-compose.deploy*.yaml.example' \
-    -o -name 'compose.qa*.yml' -o -name 'compose.qa*.yaml' -o -name 'compose.qa*.yml.example' -o -name 'compose.qa*.yaml.example' \
+    -o -name 'compose.qa*.yml' -o -name 'compose.qa*.yaml' \
     -o -name 'compose.test*.yml' -o -name 'compose.test*.yaml' \
     -o -name 'compose.deploy*.yml' -o -name 'compose.deploy*.yaml' \
     \) -print0 2>/dev/null)
@@ -219,41 +221,15 @@ if [ "${STATIC_ONLY}" = true ]; then
   exit 0
 fi
 
-# Calcular huella SHA-256 portable (Linux sha256sum o macOS shasum) de IaC, workflows, Makefiles y lockfiles
 compute_iac_fingerprint() {
-  local hasher="$1"
-  local -a find_args=(
-    "${REPO_ROOT}"
-    \( -name node_modules -o -name .git -o -name dist -o -name .venv -o -name vendor -o -name graphify-out \) -prune
-    -o -type f \(
-    -name 'docker-compose*.yml' -o -name 'docker-compose*.yaml'
-    -o -name 'compose*.yml' -o -name 'compose*.yaml'
-    -o -name 'Dockerfile*' -o -name '.trivy.yaml' -o -name '.trivyignore*' -o -name '.openvex.json'
-    -o -name 'package.json' -o -name 'pnpm-lock.yaml' -o -name 'package-lock.json' -o -name 'yarn.lock'
-    -o -name 'pyproject.toml' -o -name 'uv.lock' -o -name 'requirements*.txt' -o -name 'poetry.lock' -o -name 'Pipfile.lock'
-    -o -name 'composer.json' -o -name 'composer.lock'
-    -o -name 'pom.xml' -o -name 'build.gradle*' -o -name 'gradle.lockfile'
-    -o -name 'go.mod' -o -name 'go.sum'
-    -o -name 'Cargo.toml' -o -name 'Cargo.lock'
-    -o -name 'pubspec.yaml' -o -name 'pubspec.lock'
-    -o -name 'packages.lock.json' -o -name '*.csproj'
-    -o -name 'Makefile' -o -name 'Makefile.example' -o -name '*.tf' -o -name '*.tfvars' -o -name '*.example'
-    -o -path '*/.github/workflows/*.yml' -o -path '*/.github/workflows/*.yaml'
-    -o -path '*/.github/actions/*/action.yml' -o -path '*/.github/actions/*/action.yaml'
-    \) -print0
-  )
-  if [ "${hasher}" = "sha256sum" ]; then
-    find "${find_args[@]}" 2>/dev/null | sort -z | xargs -0 sha256sum 2>/dev/null | sha256sum | awk '{print $1}'
-  else
-    find "${find_args[@]}" 2>/dev/null | sort -z | xargs -0 shasum -a 256 2>/dev/null | shasum -a 256 | awk '{print $1}'
+  local -a hasher=(sha256sum)
+  if ! command -v sha256sum >/dev/null 2>&1; then
+    hasher=(shasum -a 256)
   fi
+  find "${REPO_ROOT}" \( -name node_modules -o -name .git -o -name dist -o -name .venv -o -name vendor -o -name graphify-out \) -prune -o -type f \( -name 'docker-compose*.yml' -o -name 'docker-compose*.yaml' -o -name 'compose*.yml' -o -name 'compose*.yaml' -o -name 'Dockerfile*' -o -name '.trivy.yaml' -o -name '.trivyignore*' -o -name '.openvex.json' -o -name 'package.json' -o -name 'pnpm-lock.yaml' -o -name 'package-lock.json' -o -name 'yarn.lock' -o -name 'pyproject.toml' -o -name 'uv.lock' -o -name 'requirements*.txt' -o -name 'Makefile' -o -name '*.tf' -o -name '*.tfvars' -o -name '*.rego' -o -name 'Chart.yaml' -o -name 'values.yaml' -o -name 'MANIFEST.json' -o -path '*/.github/workflows/*.yml' -o -path '*/.github/workflows/*.yaml' -o -path '*/blueprints/github-cd-workflows/*.yml' -o -path '*/blueprints/gitlab-cd-components/*.yml' \) -print0 2>/dev/null | sort -z | xargs -0 "${hasher[@]}" 2>/dev/null | "${hasher[@]}" | awk '{print $1}'
 }
 
-if command -v sha256sum >/dev/null 2>&1; then
-  IAC_FINGERPRINT="$(compute_iac_fingerprint sha256sum)"
-else
-  IAC_FINGERPRINT="$(compute_iac_fingerprint shasum)"
-fi
+IAC_FINGERPRINT="$(compute_iac_fingerprint)"
 
 CACHE_DIR="${REPO_ROOT}/.agents/.cache/trivy"
 CACHE_UTC_DAY="$(date -u +%Y%m%d 2>/dev/null || echo 'nodate')"
@@ -264,7 +240,7 @@ if [ "${FORCE_SCAN}" = false ] && [ -n "${IAC_FINGERPRINT}" ] && [ -f "${CACHE_M
   exit 0
 fi
 
-TRIVY_IMAGE="aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb"
+TRIVY_IMAGE="${QA_TRIVY_IMAGE:-aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36}"
 TRIVY_CACHE_HOST_DIR="${QA11X_TRIVY_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/qa-11x-trivy}"
 if ! mkdir -p "${TRIVY_CACHE_HOST_DIR}" 2>/dev/null || [ ! -w "${TRIVY_CACHE_HOST_DIR}" ]; then
   TRIVY_CACHE_HOST_DIR="${TMPDIR:-/tmp}/.qa11x_trivy_cache_$(id -u 2>/dev/null || echo 0)"
@@ -277,15 +253,23 @@ if [ -f "${REPO_ROOT}/.trivy.yaml" ]; then
   TRIVY_CONFIG_ARGS=(--config .trivy.yaml)
 fi
 
-if ! command -v docker >/dev/null 2>&1; then
+if ! command -v "${DOCKER_BIN}" >/dev/null 2>&1; then
   echo "❌ [IaC / Regla Cero] Se requiere Docker disponible en PATH para ejecutar Trivy en contenedor efímero (use --static-only para guardas estáticas)." >&2
   exit 1
 fi
 
-TRIVY_DOCKER_FLAGS=(run --rm --restart=no --cap-drop=ALL --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e TRIVY_CACHE_DIR=/tmp/trivy-cache -v "${REPO_ROOT}:/app:ro" -v "${TRIVY_CACHE_HOST_DIR}:/tmp/trivy-cache" -w /app "${TRIVY_IMAGE}")
+DOCKER_NET_FLAGS=()
+TRIVY_CONFIG_EXTRA=()
+TRIVY_FS_EXTRA=(--db-repository "${TRIVY_DB_REPOS}")
+if [ "${QA_OFFLINE}" = "1" ]; then
+  DOCKER_NET_FLAGS=(--network none)
+  TRIVY_CONFIG_EXTRA=(--skip-check-update)
+  TRIVY_FS_EXTRA=(--skip-db-update --skip-java-db-update --offline-scan)
+fi
 
-# 1. Escaneo de misconfiguraciones IaC (Pass-Quiet / Fail-Verbose)
-if ! IAC_OUT=$(docker "${TRIVY_DOCKER_FLAGS[@]}" config . --quiet "${TRIVY_CONFIG_ARGS[@]}" --severity HIGH,CRITICAL --exit-code 1 2>&1); then
+TRIVY_DOCKER_FLAGS=(run --rm --restart=no ${DOCKER_NET_FLAGS[@]+"${DOCKER_NET_FLAGS[@]}"} --read-only --tmpfs "/tmp:rw,noexec,nosuid,nodev,size=256m" --cap-drop=ALL --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e TRIVY_CACHE_DIR=/tmp/trivy-cache -v "${REPO_ROOT}:/app:ro" -v "${TRIVY_CACHE_HOST_DIR}:/tmp/trivy-cache" -w /app "${TRIVY_IMAGE}")
+
+if ! IAC_OUT=$("${DOCKER_BIN}" "${TRIVY_DOCKER_FLAGS[@]}" config . --quiet "${TRIVY_CONFIG_ARGS[@]}" ${TRIVY_CONFIG_EXTRA[@]+"${TRIVY_CONFIG_EXTRA[@]}"} --severity HIGH,CRITICAL --exit-code 1 2>&1); then
   echo "❌ [Trivy IaC] Misconfiguraciones HIGH/CRITICAL detectadas:" >&2
   echo "${IAC_OUT}" >&2
   exit 1
@@ -296,8 +280,7 @@ if [ -f "${REPO_ROOT}/.openvex.json" ]; then
   TRIVY_VEX_ARGS=(--vex .openvex.json)
 fi
 
-# 2. Escaneo de vulnerabilidades HIGH/CRITICAL (CVEs) en lockfiles y dependencias locales
-if ! FS_OUT=$(docker "${TRIVY_DOCKER_FLAGS[@]}" fs . --quiet --scanners vuln "${TRIVY_CONFIG_ARGS[@]}" ${TRIVY_VEX_ARGS[@]+"${TRIVY_VEX_ARGS[@]}"} --db-repository "${TRIVY_DB_REPOS}" --timeout 10m --severity HIGH,CRITICAL --exit-code 1 2>&1); then
+if ! FS_OUT=$("${DOCKER_BIN}" "${TRIVY_DOCKER_FLAGS[@]}" fs . --quiet --scanners vuln "${TRIVY_CONFIG_ARGS[@]}" ${TRIVY_VEX_ARGS[@]+"${TRIVY_VEX_ARGS[@]}"} "${TRIVY_FS_EXTRA[@]}" --timeout 10m --severity HIGH,CRITICAL --exit-code 1 2>&1); then
   echo "❌ [Trivy FS] Vulnerabilidades HIGH/CRITICAL detectadas:" >&2
   echo "${FS_OUT}" >&2
   exit 1

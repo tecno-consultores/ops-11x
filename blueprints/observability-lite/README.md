@@ -28,7 +28,7 @@ Point any application (`Python`, `Node.js`, `Go`, `Angular`, `Flutter`) at your 
 export SENTRY_DSN="https://<public-key>@errors.<client-domain>/1"
 ```
 
-Inject `GLITCHTIP_DATABASE_URL` and `GLITCHTIP_SECRET_KEY` at runtime from Semaphore Vault / SOPS+age — never commit cleartext secrets to Git (`OPS-ZERO-CLEARTEXT-SECRETS-01`).
+Inject `GLITCHTIP_DATABASE_URL` and `GLITCHTIP_SECRET_KEY` at runtime from `0600` `/etc/ops-11x/secrets/` env files decrypted via `SOPS + age` — never commit cleartext secrets to Git (`OPS-ZERO-CLEARTEXT-SECRETS-01`).
 
 ### 2. Metrics Scraping (`VictoriaMetrics` `/metrics`)
 
@@ -37,4 +37,4 @@ Inject `GLITCHTIP_DATABASE_URL` and `GLITCHTIP_SECRET_KEY` at runtime from Semap
 
 ### 3. CrowdSec Read-Only Log Acquisition (`OPS-RULE-ZERO`)
 
-`crowdsec` mounts **only** `/var/log/traefik/access.log:ro` and `/var/log/auth.log:ro`. Mounting `/var/run/docker.sock` (even `:ro`) or configuring `source: docker` in `crowdsec-acquis.yaml` is explicitly forbidden and blocked by `OPS-OBS-001`.
+`crowdsec` mounts **only** parent log directories read-only (`/var/log/traefik:ro` and `/var/log:ro`) so log rotation never breaks bind mounts. Mounting `/var/run/docker.sock` (even `:ro`) or configuring `source: docker` in `crowdsec-acquis.yaml` is explicitly forbidden and blocked by `OPS-OBS-001`.

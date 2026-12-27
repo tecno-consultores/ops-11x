@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# OPS-DEPLOY-GATE-01 / REQ-006 / REQ-007 / REQ-041 / M-03: Restricted SSH forced-command wrapper.
-# Accepts strictly: deploy|rollback <app-slug> sha256:<64-lowercase-hex>
+# OPS-DEPLOY-GATE-01 / REQ-006 / REQ-007 / REQ-041 / REQ-111 / M-03: Restricted SSH forced-command wrapper.
+# Accepts strictly:
+#   deploy|rollback <app-slug> sha256:<64-lowercase-hex>
+#   deploy-zstd <app-slug> sha256:<img-digest> sha256:<archive-sha256>   (archive streamed on stdin)
 set -euo pipefail
 
 APPS_DIR="${OPS11X_APPS_DIR:-/etc/ops-11x/apps.d}"
@@ -11,11 +13,18 @@ FLEET_LOCK_PATH="${OPS11X_FLEET_LOCK_PATH:-}"
 DRY_RUN="${OPS11X_DRY_RUN:-0}"
 REMOVE_ORPHANS="${OPS11X_REMOVE_ORPHANS:-0}"
 COMPOSE_ROOTS="${OPS11X_COMPOSE_ROOTS:-/srv:/opt:/etc/ops-11x}"
-LOCK_DIR="${OPS11X_LOCK_DIR:-/run/lock}"
+LOCK_DIR="${OPS11X_LOCK_DIR:-/run/ops-11x}"
 COMPOSE_BIN="${OPS11X_COMPOSE_BIN:-docker}"
+ZSTD_BIN="${OPS11X_ZSTD_BIN:-zstd}"
+DEPLOY_TIMEOUT="${OPS11X_DEPLOY_TIMEOUT:-300}"
+MAX_ARCHIVE_BYTES="${OPS11X_MAX_ARCHIVE_BYTES:-2147483648}"
+USE_SUDO_EXEC="${OPS11X_USE_SUDO_EXEC:-0}"
+EXEC_HELPER="${OPS11X_DEPLOY_EXEC_HELPER:-/usr/local/lib/ops-11x/deploy-gate-exec}"
 CMD_REGEX='^(deploy|rollback) ([a-z0-9][a-z0-9-]{0,62}) (sha256:[a-f0-9]{64})$'
+ZSTD_CMD_REGEX='^(deploy-zstd) ([a-z0-9][a-z0-9-]{0,62}) (sha256:[a-f0-9]{64}) (sha256:[a-f0-9]{64})$'
 SERVICE_REGEX='^[a-z0-9][a-z0-9_.-]*$'
-readonly APPS_DIR LOG_FILE FLEET_LOCK_PATH DRY_RUN REMOVE_ORPHANS COMPOSE_ROOTS LOCK_DIR COMPOSE_BIN CMD_REGEX SERVICE_REGEX
+REPO_REGEX='^[a-z0-9][a-z0-9._/:@-]{1,254}$'
+readonly APPS_DIR LOG_FILE FLEET_LOCK_PATH DRY_RUN REMOVE_ORPHANS COMPOSE_ROOTS LOCK_DIR COMPOSE_BIN ZSTD_BIN DEPLOY_TIMEOUT MAX_ARCHIVE_BYTES USE_SUDO_EXEC EXEC_HELPER CMD_REGEX ZSTD_CMD_REGEX SERVICE_REGEX REPO_REGEX
 
 json_escape() {
   local s="$1"
@@ -38,6 +47,7 @@ Usage (Human inspection / AI agent introspection without SSH_ORIGINAL_COMMAND):
 Usage (Production SSH forced-command via authorized_keys):
   SSH_ORIGINAL_COMMAND="deploy <app-slug> sha256:<64-hex>" ops-11x-deploy-gate
   SSH_ORIGINAL_COMMAND="rollback <app-slug> sha256:<64-hex>" ops-11x-deploy-gate
+  SSH_ORIGINAL_COMMAND="deploy-zstd <app-slug> sha256:<img-hex> sha256:<archive-hex>" ops-11x-deploy-gate < image.oci.tar.zst
 
 Exit codes (QA-CLI-DUAL-UX-01):
   0    Accepted / executed / help shown
@@ -51,7 +61,7 @@ emit_status_json() {
   if [ "${DRY_RUN}" = "1" ]; then
     dry_bool="true"
   fi
-  printf '{"schema_version":"1.0.0","command":"ops-11x-deploy-gate","status":"PASS","exit_code":0,"diagnostic_code":"OPS-GATE-000","allowed_actions":["deploy","rollback"],"apps_dir":"%s","dry_run":%s,"remove_orphans":%s}\n' \
+  printf '{"schema_version":"1.0.0","command":"ops-11x-deploy-gate","status":"PASS","exit_code":0,"diagnostic_code":"OPS-GATE-000","allowed_actions":["deploy","rollback","deploy-zstd"],"apps_dir":"%s","dry_run":%s,"remove_orphans":%s}\n' \
     "$(json_escape "${APPS_DIR}")" "${dry_bool}" "$([ "${REMOVE_ORPHANS}" = "1" ] && echo "true" || echo "false")"
 }
 
@@ -72,6 +82,9 @@ log_event() {
       fi
     fi
   fi
+  if command -v logger >/dev/null 2>&1; then
+    logger -t ops-11x-deploy-gate -- "${line}" 2>/dev/null || true
+  fi
   printf '%s\n' "${line}" >&2
 }
 
@@ -85,8 +98,9 @@ check_no_symlink_ancestors() {
   local target="$1"
   local probe=""
   local part=""
-  local IFS='/'
-  for part in ${target}; do
+  local -a parts=()
+  IFS='/' read -r -a parts <<<"${target}"
+  for part in "${parts[@]}"; do
     [ -n "${part}" ] || continue
     probe="${probe}/${part}"
     if [ -L "${probe}" ]; then
@@ -99,8 +113,9 @@ check_no_symlink_ancestors() {
 is_compose_root_allowed() {
   local compose_file="$1"
   local root=""
-  local IFS=':'
-  for root in ${COMPOSE_ROOTS}; do
+  local -a roots=()
+  IFS=':' read -r -a roots <<<"${COMPOSE_ROOTS}"
+  for root in "${roots[@]}"; do
     root="${root%/}"
     [ -n "${root}" ] || continue
     if [ "${compose_file}" = "${root}" ] || [[ "${compose_file}" == "${root}/"* ]]; then
@@ -120,10 +135,13 @@ import json
 import os
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 SIGSTORE_PREFIX = "application/vnd.dev.sigstore.bundle"
+SAFE_COSIGN_RE = re.compile(r"^cosign(?:-[a-z0-9._-]+)?$")
 
 
 def no_dups(pairs):
@@ -143,6 +161,47 @@ def parse_hex_line(text, expected_name, prefix=""):
         return None
     tok = tokens[0][len(prefix):] if (prefix and tokens[0].startswith(prefix)) else tokens[0]
     return tok if HEX64.fullmatch(tok) else None
+
+
+def verify_cosign_crypto(lock_path, bundle_path):
+    pub_key = os.environ.get("OPS11X_COSIGN_PUBLIC_KEY", "").strip()
+    ident = os.environ.get("OPS11X_COSIGN_CERT_IDENTITY", "").strip()
+    issuer = os.environ.get("OPS11X_COSIGN_CERT_OIDC_ISSUER", "").strip()
+    if pub_key:
+        if pub_key.startswith("-"):
+            return "invalid_cosign_verifier"
+        args = ["verify-blob", "--key", pub_key, "--bundle", str(bundle_path), str(lock_path)]
+    elif ident and issuer:
+        if ident.startswith("-") or issuer.startswith("-"):
+            return "invalid_cosign_verifier"
+        args = [
+            "verify-blob",
+            "--certificate-identity",
+            ident,
+            "--certificate-oidc-issuer",
+            issuer,
+            "--bundle",
+            str(bundle_path),
+            str(lock_path),
+        ]
+    else:
+        return "cosign_verifier_unconfigured"
+
+    env_bin = os.environ.get("OPS11X_COSIGN_BIN", "").strip()
+    if env_bin:
+        bp = pathlib.Path(env_bin)
+        if not bp.is_absolute() or ".." in bp.parts or bp.is_symlink() or bp.is_dir() or not SAFE_COSIGN_RE.fullmatch(bp.name):
+            return "invalid_cosign_bin"
+        cosign_bin = env_bin
+    else:
+        cosign_bin = shutil.which("cosign")
+    if not cosign_bin:
+        return "cosign_binary_not_found"
+    try:
+        proc = subprocess.run([cosign_bin, *args], capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return "cosign_exec_failed"
+    return None if proc.returncode == 0 else "fleet_lock_cosign_verify_failed"
 
 
 lock_path = pathlib.Path(sys.argv[1])
@@ -208,6 +267,10 @@ if bundle.exists() or bundle.is_symlink():
     ):
         print("fleet_lock_cosign_mismatch")
         sys.exit(1)
+    cosign_err = verify_cosign_crypto(lock_path, bundle)
+    if cosign_err is not None:
+        print(cosign_err)
+        sys.exit(1)
 
 try:
     doc = json.loads(raw.decode("utf-8"), object_pairs_hook=no_dups)
@@ -246,6 +309,129 @@ verify_fleet_lock() {
   local reason=""
   if ! reason="$(run_fleet_lock_check "${lock_path}" "${target_digest}")"; then
     reject_command "${reason:-fleet_lock_verification_failed}"
+  fi
+}
+
+resolve_app_config_file() {
+  local app="$1"
+  local env_path="${APPS_DIR}/${app}.env"
+  local conf_path="${APPS_DIR}/${app}.conf"
+  if [ -L "${APPS_DIR}" ]; then
+    return 1
+  fi
+  if [ -f "${env_path}" ] && [ ! -L "${env_path}" ]; then
+    printf '%s' "${env_path}"
+    return 0
+  fi
+  if [ -f "${conf_path}" ] && [ ! -L "${conf_path}" ]; then
+    printf '%s' "${conf_path}"
+    return 0
+  fi
+  return 1
+}
+
+receive_zstd_archive() {
+  local expected_sha="$1"
+  local out_file="$2"
+  if [[ ! "${MAX_ARCHIVE_BYTES}" =~ ^[1-9][0-9]*$ ]]; then
+    reject_command "invalid_max_archive_bytes"
+  fi
+  local limit_plus_one=$((MAX_ARCHIVE_BYTES + 1))
+  head -c "${limit_plus_one}" >"${out_file}"
+  local actual_size
+  actual_size="$(wc -c <"${out_file}" | tr -d '[:space:]')"
+  if [ "${actual_size}" -eq 0 ]; then
+    reject_command "empty_zstd_archive"
+  fi
+  if [ "${actual_size}" -gt "${MAX_ARCHIVE_BYTES}" ]; then
+    reject_command "zstd_archive_exceeds_limit"
+  fi
+  local actual_sha=""
+  actual_sha="sha256:$(sha256sum "${out_file}" | awk '{print $1}')"
+  if [ "${actual_sha}" != "${expected_sha}" ]; then
+    reject_command "zstd_archive_sha256_mismatch"
+  fi
+}
+
+run_with_timeout() {
+  if command -v timeout >/dev/null 2>&1 && [[ "${DEPLOY_TIMEOUT}" =~ ^[1-9][0-9]*$ ]]; then
+    timeout "${DEPLOY_TIMEOUT}" "$@"
+  else
+    "$@"
+  fi
+}
+
+execute_compose_deploy() {
+  local action="$1"
+  local app="$2"
+  local digest="$3"
+  local compose_file="$4"
+  local service_name="$5"
+  local image_repo="$6"
+  local secrets_file="$7"
+  local zstd_archive="$8"
+
+  local app_image=""
+  if [ -n "${image_repo}" ]; then
+    app_image="${image_repo}@${digest}"
+  fi
+
+  if [ "${USE_SUDO_EXEC}" = "1" ]; then
+    OPS11X_IMAGE_DIGEST="${digest}" \
+      OPS11X_APP_IMAGE_REPO="${image_repo}" \
+      OPS11X_APP_IMAGE="${app_image}" \
+      OPS11X_ZSTD_ARCHIVE="${zstd_archive}" \
+      OPS11X_REMOVE_ORPHANS="${REMOVE_ORPHANS}" \
+      run_with_timeout sudo -n "${EXEC_HELPER}" "${action}" "${app}"
+    return 0
+  fi
+
+  if [ "${action}" = "deploy-zstd" ]; then
+    run_with_timeout "${ZSTD_BIN}" -dc "${zstd_archive}" | "${COMPOSE_BIN}" load >/dev/null
+  fi
+
+  local -a compose_flags=(compose -f "${compose_file}")
+  if [ -n "${secrets_file}" ]; then
+    compose_flags+=(--env-file "${secrets_file}")
+  fi
+  compose_flags+=(up -d --no-build)
+  if [ "${REMOVE_ORPHANS}" = "1" ]; then
+    compose_flags+=(--remove-orphans)
+  fi
+  compose_flags+=(-- "${service_name}")
+
+  OPS11X_IMAGE_DIGEST="${digest}" \
+    OPS11X_APP_IMAGE_REPO="${image_repo}" \
+    OPS11X_APP_IMAGE="${app_image}" \
+    run_with_timeout "${COMPOSE_BIN}" "${compose_flags[@]}"
+}
+
+record_state_file() {
+  local state_file="$1"
+  local action="$2"
+  local digest="$3"
+  [ -n "${state_file}" ] || return 0
+  if [ -L "${state_file}" ] || ! check_no_symlink_ancestors "${state_file}"; then
+    return 0
+  fi
+  local state_dir
+  state_dir="$(dirname "${state_file}")"
+  if [ -d "${state_dir}" ] && [ -w "${state_dir}" ]; then
+    local prev_digest=""
+    if [ -f "${state_file}" ]; then
+      prev_digest="$(sed -nE 's/^CURRENT_DIGEST=(sha256:[a-f0-9]{64})$/\1/p' "${state_file}" | head -n 1 || true)"
+    fi
+    local tmp_state=""
+    tmp_state="$(mktemp "${state_dir}/.ops11x-state.XXXXXX")"
+    {
+      printf 'CURRENT_DIGEST=%s\n' "${digest}"
+      if [ -n "${prev_digest}" ] && [ "${prev_digest}" != "${digest}" ]; then
+        printf 'PREVIOUS_DIGEST=%s\n' "${prev_digest}"
+      fi
+      printf 'LAST_ACTION=%s\n' "${action}"
+      printf 'UPDATED_AT_UTC=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    } >"${tmp_state}"
+    mv -f "${tmp_state}" "${state_file}"
   fi
 }
 
@@ -292,25 +478,35 @@ main() {
       ;;
   esac
 
-  if [[ ! "${raw_cmd}" =~ ${CMD_REGEX} ]]; then
+  local action="" app="" digest="" archive_sha=""
+  if [[ "${raw_cmd}" =~ ${CMD_REGEX} ]]; then
+    action="${BASH_REMATCH[1]}"
+    app="${BASH_REMATCH[2]}"
+    digest="${BASH_REMATCH[3]}"
+  elif [[ "${raw_cmd}" =~ ${ZSTD_CMD_REGEX} ]]; then
+    action="${BASH_REMATCH[1]}"
+    app="${BASH_REMATCH[2]}"
+    digest="${BASH_REMATCH[3]}"
+    archive_sha="${BASH_REMATCH[4]}"
+  else
     reject_command "invalid_command_syntax"
   fi
 
-  local action="${BASH_REMATCH[1]}"
-  local app="${BASH_REMATCH[2]}"
-  local digest="${BASH_REMATCH[3]}"
-  local app_conf="${APPS_DIR}/${app}.conf"
-
-  if [ -L "${APPS_DIR}" ] || [ ! -f "${app_conf}" ] || [ -L "${app_conf}" ]; then
+  local app_conf=""
+  if ! app_conf="$(resolve_app_config_file "${app}")"; then
     reject_command "unregistered_app"
   fi
 
-  local compose_file=""
-  local service_name=""
-  while IFS='=' read -r key val; do
+  local compose_file="" service_name="" image_repo="" secrets_file="" state_file=""
+  local key="" val=""
+  while IFS='=' read -r key val || [ -n "${key}" ]; do
+    val="${val%$'\r'}"
     case "${key}" in
       COMPOSE_FILE) compose_file="${val}" ;;
       SERVICE_NAME) service_name="${val}" ;;
+      IMAGE_REPO) image_repo="${val}" ;;
+      SECRETS_FILE) secrets_file="${val}" ;;
+      STATE_FILE) state_file="${val}" ;;
     esac
   done <"${app_conf}"
 
@@ -320,6 +516,10 @@ main() {
 
   if [[ ! "${service_name}" =~ ${SERVICE_REGEX} ]]; then
     reject_command "invalid_service_name"
+  fi
+
+  if [ -n "${image_repo}" ] && [[ ! "${image_repo}" =~ ${REPO_REGEX} ]]; then
+    reject_command "invalid_image_repo"
   fi
 
   if [[ "${compose_file}" != /* ]] || [[ "${compose_file}" == *".."* ]]; then
@@ -332,6 +532,12 @@ main() {
 
   if ! is_compose_root_allowed "${compose_file}"; then
     reject_command "compose_path_outside_allowed_roots"
+  fi
+
+  if [ -n "${secrets_file}" ]; then
+    if [[ "${secrets_file}" != /* ]] || [[ "${secrets_file}" == *".."* ]] || ! check_no_symlink_ancestors "${secrets_file}" || [ ! -f "${secrets_file}" ]; then
+      reject_command "invalid_secrets_file"
+    fi
   fi
 
   if [ -n "${FLEET_LOCK_PATH}" ]; then
@@ -349,22 +555,29 @@ main() {
     reject_command "missing_compose_file"
   fi
 
-  local -a compose_flags=(compose -f "${compose_file}" up -d --no-build)
-  if [ "${REMOVE_ORPHANS}" = "1" ]; then
-    compose_flags+=(--remove-orphans)
+  local zstd_tmp=""
+  if [ "${action}" = "deploy-zstd" ]; then
+    local stage_dir="${TMPDIR:-/tmp}"
+    if [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
+      stage_dir="${LOCK_DIR}"
+    fi
+    zstd_tmp="$(mktemp "${stage_dir}/ops11x-zstd-${app}.XXXXXX")"
+    # shellcheck disable=SC2064
+    trap "rm -f '${zstd_tmp}'" EXIT INT TERM
+    receive_zstd_archive "${archive_sha}" "${zstd_tmp}"
   fi
-  compose_flags+=(-- "${service_name}")
 
   log_event "deploy_gate_executing" "${action}" "${app}" "${digest}"
   if command -v flock >/dev/null 2>&1 && [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
     local lock_file="${LOCK_DIR}/ops-11x-deploy-${app}.lock"
     (
       flock -n 9 || reject_command "deploy_already_in_progress"
-      OPS11X_IMAGE_DIGEST="${digest}" "${COMPOSE_BIN}" "${compose_flags[@]}"
+      execute_compose_deploy "${action}" "${app}" "${digest}" "${compose_file}" "${service_name}" "${image_repo}" "${secrets_file}" "${zstd_tmp}"
     ) 9>"${lock_file}"
   else
-    OPS11X_IMAGE_DIGEST="${digest}" "${COMPOSE_BIN}" "${compose_flags[@]}"
+    execute_compose_deploy "${action}" "${app}" "${digest}" "${compose_file}" "${service_name}" "${image_repo}" "${secrets_file}" "${zstd_tmp}"
   fi
+  record_state_file "${state_file}" "${action}" "${digest}"
   log_event "deploy_gate_completed" "${action}" "${app}" "${digest}"
 }
 

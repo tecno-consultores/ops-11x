@@ -5,7 +5,7 @@
 
 > 🌐 **Idioma:** [🇬🇧 Read in English (Canonical)](ops-11x-blueprint.md) · **Español (Espejo 1:1)**
 
-**Estado:** `CONCEPT_RATIFIED` (Post-QA-11X `v1.0.0` · 12/12 decisiones arquitectónicas ratificadas + investigación de herramientas 2026; ver [ADR-0001](../adr/0001-record-architecture-decisions.md))  
+**Estado:** `LINEA_BASE_HISTORICA_V010` (Decisiones arquitectónicas originales 12/12 de [ADR-0001](../adr/0001-record-architecture-decisions.es.md); Ansible/Semaphore y `bpg/proxmox` fueron retirados en `v2.0.0+` según [ADR-0002](../adr/0002-simplified-hybrid-stack-no-ansible-cloud-tofu.es.md))  
 **Licencia y Distribución:** 100% MIT Open Source (`github.com/tecno-consultores/ops-11x`, `npx @sinfallas/mcp-ops-11x`, `sinfallas/base-ops-11x`, payloads `.deb` verificados empaquetados manualmente por el operador en Launchpad.net)  
 **Relación con `qa-11x`:** Producto hermano independiente de Tecno Consultores; 100% utilizable de forma autónoma y conectado a `qa-11x-ecosystem` (`CONTRACTS.md`) exclusivamente mediante contratos JSON/SARIF congelados (`0` acoplamiento de código, `0` credenciales de producción dentro de `qa-11x`).
 

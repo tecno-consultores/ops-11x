@@ -28,7 +28,7 @@ Apunta cualquier aplicación (`Python`, `Node.js`, `Go`, `Angular`, `Flutter`) a
 export SENTRY_DSN="https://<public-key>@errors.<client-domain>/1"
 ```
 
-Inyecta `GLITCHTIP_DATABASE_URL` y `GLITCHTIP_SECRET_KEY` en tiempo de ejecución desde Semaphore Vault / `SOPS + age` — nunca guardes secretos en texto plano en Git (`OPS-ZERO-CLEARTEXT-SECRETS-01`).
+Inyecta `GLITCHTIP_DATABASE_URL` y `GLITCHTIP_SECRET_KEY` en tiempo de ejecución desde archivos `0600` en `/etc/ops-11x/secrets/` descifrados con `SOPS + age` — nunca guardes secretos en texto plano en Git (`OPS-ZERO-CLEARTEXT-SECRETS-01`).
 
 ### 2. Recolección de Métricas (`VictoriaMetrics` `/metrics`)
 
@@ -37,4 +37,4 @@ Inyecta `GLITCHTIP_DATABASE_URL` y `GLITCHTIP_SECRET_KEY` en tiempo de ejecució
 
 ### 3. Adquisición de Logs Solo Lectura en CrowdSec (`OPS-RULE-ZERO`)
 
-`crowdsec` monta **únicamente** `/var/log/traefik/access.log:ro` y `/var/log/auth.log:ro`. Montar `/var/run/docker.sock` (incluso `:ro`) o configurar `source: docker` en `crowdsec-acquis.yaml` está explícitamente prohibido y bloqueado por `OPS-OBS-001`.
+`crowdsec` monta **únicamente** los directorios padre de logs en modo solo lectura (`/var/log/traefik:ro` y `/var/log:ro`) para tolerar rotación `logrotate`. Montar `/var/run/docker.sock` (incluso `:ro`) o configurar `source: docker` en `crowdsec-acquis.yaml` está explícitamente prohibido y bloqueado por `OPS-OBS-001`.

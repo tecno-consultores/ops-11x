@@ -48,11 +48,18 @@ def outcome_for(
 class DualUxArgumentParser(argparse.ArgumentParser):
     """ArgumentParser emitting compact JSON errors when --json is requested (0 ANSI)."""
 
+    _last_argv: list[str] | None = None
+
+    def parse_args(self, args: Any = None, namespace: Any = None) -> Any:
+        self._last_argv = list(args) if args is not None else None
+        return super().parse_args(args, namespace)
+
     def error(self, message: str) -> Any:
         remediation = (
             f"Run `{self.prog} --help` to inspect required flags and examples."
         )
-        if "--json" in sys.argv:
+        active_argv = self._last_argv if self._last_argv is not None else sys.argv
+        if "--json" in active_argv:
             ensure_no_color(json_mode=True)
             payload = build_envelope(
                 self.prog,

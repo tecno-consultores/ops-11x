@@ -18,7 +18,14 @@ _PROTECTED_GUARD_RE = re.compile(
 _BLOCK_SCALAR_RE = re.compile(r"^(\s*(?:-\s+|[A-Za-z0-9_.-]+:\s*))([|>][-+]?)\s*$")
 _TAG_TOKEN_RE = re.compile(r"![A-Za-z0-9_.-]+\b")
 _PROD_TARGET_TAGS = frozenset({"target_host", "prod-host", "production-host", "prod"})
-_SENSITIVE_VARS = ("SEMAPHORE_API_TOKEN", "OPS11X_DEPLOY_KEY", "SSH_PRIVATE_KEY")
+_SENSITIVE_VARS = (
+    "SEMAPHORE_API_TOKEN",
+    "OPS11X_DEPLOY_KEY",
+    "OPS11X_DEPLOY_SSH_KEY",
+    "OPS11X_DEPLOY_SSH_KEY_FILE",
+    "SSH_PRIVATE_KEY",
+)
+_KNOWN_MANUAL_TEMPLATES = frozenset({".ops11x_deploy_ssh_forced_command"})
 _RESERVED_TOP_KEYS = frozenset(
     {
         "stages",
@@ -61,6 +68,13 @@ def _collect_block_body(
     return " ".join(chunks), len(lines)
 
 
+def _neutralize_unquoted_tags(line: str) -> str:
+    stripped = line.lstrip()
+    if stripped.startswith(("-", "#")) and ('"' in line or "'" in line):
+        return line
+    return _TAG_TOKEN_RE.sub('"yaml_tag"', line)
+
+
 def _preprocess_gitlab_yaml(text: str) -> str:
     """Fold YAML block scalars (|, >) and neutralise !reference tags so _yaml_lite never fails open."""
     lines = text.splitlines()
@@ -75,7 +89,7 @@ def _preprocess_gitlab_yaml(text: str) -> str:
             safe_body = body.replace("\\", "\\\\").replace('"', '\\"')
             out.append(f'{match.group(1)}"{safe_body}"')
             continue
-        out.append(_TAG_TOKEN_RE.sub('"yaml_tag"', line))
+        out.append(_neutralize_unquoted_tags(line))
     return "\n".join(out)
 
 
@@ -161,7 +175,9 @@ def _is_rule_protected(rule: Any) -> bool:
     if str(rule.get("when", "")).strip().lower() == "never":
         return True
     if_expr = rule.get("if")
-    return isinstance(if_expr, str) and bool(_PROTECTED_GUARD_RE.search(if_expr))
+    if not isinstance(if_expr, str) or "||" in if_expr:
+        return False
+    return bool(_PROTECTED_GUARD_RE.search(if_expr))
 
 
 def _is_active_protected_rule(rule: Any) -> bool:
@@ -202,7 +218,18 @@ def _rules_enforce_manual(rules: list[Any]) -> bool:
     )
 
 
+def _extends_known_manual_gate(job: dict[str, Any]) -> bool:
+    ext = job.get("extends")
+    if isinstance(ext, str):
+        return ext.strip() in _KNOWN_MANUAL_TEMPLATES
+    if isinstance(ext, list):
+        return any(str(item).strip() in _KNOWN_MANUAL_TEMPLATES for item in ext)
+    return False
+
+
 def _has_manual_gate(job: dict[str, Any]) -> bool:
+    if _extends_known_manual_gate(job):
+        return True
     rules = job.get("rules")
     if isinstance(rules, list) and rules:
         return _rules_enforce_manual(rules)

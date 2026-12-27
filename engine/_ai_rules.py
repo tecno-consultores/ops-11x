@@ -4,12 +4,15 @@
 
 from __future__ import annotations
 
-import json
-import math
 import re
 from pathlib import Path
 from typing import Any
 
+from engine._ai_governance import (
+    check_virtual_key_budgets as _check_virtual_key_budgets,
+)
+from engine._ai_governance import has_valid_top_budget as _has_valid_top_budget
+from engine._ai_governance import parse_ai_config as _parse_ai_config
 from engine._obs_ports import (
     is_exposed_port_for,
     is_unsafe_ai_host,
@@ -35,7 +38,9 @@ _SECRET_KEY_NORM_TOKENS = (
     "bearer",
 )
 _LISTEN_KEYS = frozenset({"listen_addr", "listen", "bind_ip", "bind_addr", "host"})
-_ENV_REF_RE = re.compile(r"^\$\{[A-Za-z_][A-Za-z0-9_]*\}$")
+_ENV_REF_RE = re.compile(
+    r"^(?:\$\{[A-Za-z_][A-Za-z0-9_]*\}|env\.[A-Za-z_][A-Za-z0-9_]*)$"
+)
 _SOPS_REF_RE = re.compile(r"^ENC\[AES256_GCM,[^\]]+\]$")
 _RAW_LEAF_SECRET_RE = re.compile(
     r"(?i)(?:\bbearer\s+(?!\$\{|ENC\[)[^\s'\"]{6,}|://[^/\s:@]+:(?!\$\{|ENC\[)[^/\s@]+@|\b(?:sk-[A-Za-z0-9_-]{10,}|sk-ant-[A-Za-z0-9_-]{10,}|AIza[0-9A-Za-z_-]{12,}))"
@@ -245,21 +250,43 @@ def _make_ai003_secret(uri: str, lineno: int) -> HardeningFinding:
 
 
 def _check_secret_value(
-    val: Any, lineno: int, uri: str, findings: list[HardeningFinding]
+    val: Any,
+    lineno: int,
+    ctx: tuple[str, list[str], set[int]],
+    findings: list[HardeningFinding],
 ) -> None:
+    uri = ctx[0]
+    if isinstance(val, dict):
+        _walk_secret_container(val, lineno, ctx, findings)
+        return
     if isinstance(val, list):
         for item in val:
-            if _is_cleartext_val(item):
-                findings.append(_make_ai003_secret(uri, lineno))
+            _check_secret_value(item, lineno, ctx, findings)
         return
     if _is_cleartext_val(val):
         findings.append(_make_ai003_secret(uri, lineno))
 
 
+def _walk_secret_container(
+    mapping: dict[str, Any],
+    lineno: int,
+    ctx: tuple[str, list[str], set[int]],
+    findings: list[HardeningFinding],
+) -> None:
+    for sub_key, sub_val in mapping.items():
+        if isinstance(sub_val, (dict, list)):
+            _walk_ai_config(sub_val, ctx, findings)
+        elif _is_secret_key(str(sub_key)) or _is_cleartext_val(sub_val):
+            _check_secret_value(sub_val, lineno, ctx, findings)
+
+
 def _extract_listen_host(val: str) -> str:
-    if val.startswith("[") and "]:" in val:
-        return val.partition("]:")[0] + "]"
-    return val.rsplit(":", 1)[0] if ":" in val else val
+    stripped = val.strip()
+    if stripped.startswith("["):
+        return stripped.partition("]:")[0] + "]" if "]:" in stripped else stripped
+    if stripped.count(":") > 1:
+        return stripped
+    return stripped.rsplit(":", 1)[0] if ":" in stripped else stripped
 
 
 def _check_listen_addr(
@@ -313,48 +340,9 @@ def _walk_ai_dict(
         lineno = _find_key_line(lines, key, used)
         findings.extend(_check_listen_addr(key, val, lineno, uri))
         if _is_secret_key(key):
-            _check_secret_value(val, lineno, uri, findings)
+            _check_secret_value(val, lineno, ctx, findings)
         else:
             _walk_ai_config(val, ctx, findings)
-
-
-def _is_finite_positive_budget(raw: Any) -> bool:
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        return False
-    return math.isfinite(raw) and raw > 0
-
-
-def _check_virtual_key_budgets(
-    uri: str, config: dict[str, Any]
-) -> list[HardeningFinding]:
-    vkeys = config.get("virtual_keys")
-    if not isinstance(vkeys, list):
-        return []
-    return [
-        HardeningFinding(
-            "OPS-AI-003",
-            "HIGH",
-            uri,
-            1,
-            "AI gateway virtual_keys entry missing finite positive budget_usd_monthly cap.",
-        )
-        for entry in vkeys
-        if isinstance(entry, dict)
-        and not _is_finite_positive_budget(entry.get("budget_usd_monthly"))
-    ]
-
-
-def _reject_json_constant(token: str) -> Any:
-    raise ValueError(f"Non-finite JSON constant forbidden: {token}")
-
-
-def _parse_ai_config(path: Path, text: str) -> tuple[bool, Any]:
-    try:
-        if path.suffix.lower() == ".json":
-            return True, json.loads(text, parse_constant=_reject_json_constant)
-        return True, parse_structured_text(text)
-    except (ValueError, YamlParseError):
-        return False, None
 
 
 def audit_ai_config(path: Path, uri: str, text: str) -> list[HardeningFinding]:
@@ -372,14 +360,14 @@ def audit_ai_config(path: Path, uri: str, text: str) -> list[HardeningFinding]:
         ]
     findings: list[HardeningFinding] = []
     _walk_ai_config(parsed, (uri, text.splitlines(), set()), findings)
-    if not _is_finite_positive_budget(parsed.get("budget_usd_monthly")):
+    if not _has_valid_top_budget(parsed):
         findings.append(
             HardeningFinding(
                 "OPS-AI-003",
                 "HIGH",
                 uri,
                 1,
-                "AI gateway config missing finite positive budget_usd_monthly spending cap.",
+                "AI gateway config missing finite positive budget_usd_monthly or governance.budgets cap.",
             )
         )
     findings.extend(_check_virtual_key_budgets(uri, parsed))

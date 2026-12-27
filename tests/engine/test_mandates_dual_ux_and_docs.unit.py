@@ -360,7 +360,7 @@ def test_mandate1_individual_engine_validators_dual_ux_flags(
 
     assert inspect_main(["--workspace", str(ws), "--human"]) == 0
     assert "OPS-TOPO-000" in capsys.readouterr().out
-    assert inspect_main(["--workspace", str(tmp_path / "nope"), "--human"]) == 1
+    assert inspect_main(["--workspace", str(tmp_path / "nope"), "--human"]) == 2
     assert "OPS-TOPO-001" in capsys.readouterr().err
 
     assert audit_main(["--workspace", str(ws), "--human"]) == 0
@@ -439,7 +439,7 @@ def test_mandate1_individual_engine_validators_dual_ux_flags(
     assert analyze_main(["--plan", str(plan_path), "--human"]) == 0
     assert "OPS-BLAST-000" in capsys.readouterr().out
 
-    assert dr_main(["--topology", str(topo), "--human"]) == 2
+    assert dr_main(["--topology", str(topo), "--human"]) == 1
     assert "OPS-DR-001" in capsys.readouterr().out
 
     obs = ws / "obs.json"
@@ -451,7 +451,7 @@ def test_mandate1_individual_engine_validators_dual_ux_flags(
     )
     assert (
         drift_main(["--topology", str(topo), "--observed-state", str(obs), "--human"])
-        == 0
+        == 1
     )
     assert "OPS-DRIFT-001" in capsys.readouterr().out
 

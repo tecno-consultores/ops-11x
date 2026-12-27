@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-050: CrowdSec strictly read-only log file acquisition (ZERO Docker socket source).
+# REQ-050, REQ-114: CrowdSec strictly read-only directory log acquisition (logrotate-safe, ZERO Docker socket source).
 ---
 filenames:
-  - /var/log/traefik/access.log
+  - /var/log/host-traefik/access.log
 labels:
   type: traefik
 ---
 filenames:
-  - /var/log/auth.log
+  - /var/log/host-auth/auth.log
 labels:
   type: syslog

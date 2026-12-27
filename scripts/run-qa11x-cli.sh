@@ -105,7 +105,8 @@ run_offline_mounted_cli() {
   local container_mount="$2"
   local entrypoint="$3"
   shift 3
-  "${DOCKER_BIN}" run --rm --restart=no --network none \
+  "${DOCKER_BIN}" run --rm --restart=no --network none --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
     --cap-drop=ALL --security-opt=no-new-privileges:true \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \

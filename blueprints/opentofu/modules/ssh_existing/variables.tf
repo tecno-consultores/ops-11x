@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-027: ssh_existing input contract.
+# REQ-027 / REQ-116: ssh_existing input contract.
 
 variable "client" {
-  type = string
+  type        = string
+  description = "Lowercase client slug identifier matching client-topology.yaml."
 }
 
 variable "environment" {
-  type = string
+  type        = string
+  description = "Deployment environment (development, staging, production, lab)."
 }
 
 variable "nodes" {
@@ -18,4 +20,5 @@ variable "nodes" {
     stateful = bool
     roles    = list(string)
   }))
+  description = "Normalized map of pre-existing bare-metal or Proxmox nodes."
 }

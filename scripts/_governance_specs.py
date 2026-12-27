@@ -75,18 +75,25 @@ def _extract_spec_reqs(lines: list[str]) -> set[str]:
     return reqs
 
 
-def _extract_matrix_rows(lines: list[str]) -> dict[str, tuple[str, str, str, str]]:
+def _extract_matrix_rows(
+    lines: list[str],
+) -> tuple[dict[str, tuple[str, str, str, str]], list[str]]:
     rows: dict[str, tuple[str, str, str, str]] = {}
+    dups: list[str] = []
     for line in lines:
         match = _MATRIX_ROW_RE.match(line.strip())
-        if match:
-            rows[match.group(1)] = (
-                match.group(2).strip().upper(),
-                match.group(3).strip().upper(),
-                match.group(4).strip(),
-                match.group(5).strip(),
-            )
-    return rows
+        if not match:
+            continue
+        req_id = match.group(1)
+        if req_id in rows:
+            dups.append(f"{req_id}: duplicate row in Conformance Matrix")
+        rows[req_id] = (
+            match.group(2).strip().upper(),
+            match.group(3).strip().upper(),
+            match.group(4).strip(),
+            match.group(5).strip(),
+        )
+    return rows, dups
 
 
 def _is_blank_or_tbd(cleaned: str) -> bool:
@@ -221,6 +228,32 @@ def check_spec_file(workspace: Path, rel_spec: str) -> list[str]:
     reqs = _extract_spec_reqs(lines)
     if not reqs:
         return [f"{rel_spec}: no REQ-NNN requirements found"]
-    rows = _extract_matrix_rows(lines)
-    errs = _validate_spec_reqs_vs_matrix(workspace, reqs, rows)
+    rows, dup_errs = _extract_matrix_rows(lines)
+    errs = dup_errs + _validate_spec_reqs_vs_matrix(workspace, reqs, rows)
     return _format_spec_errors(rel_spec, errs)
+
+
+def _record_spec_reqs(seen: dict[str, str], rel_spec: str, reqs: set[str]) -> list[str]:
+    errors: list[str] = []
+    for req_id in sorted(reqs):
+        prev = seen.get(req_id)
+        if prev is not None:
+            errors.append(
+                f"{rel_spec}: duplicate global REQ-ID {req_id} (already defined in {prev})"
+            )
+        else:
+            seen[req_id] = rel_spec
+    return errors
+
+
+def check_spec_uniqueness(workspace: Path, rel_specs: list[str]) -> list[str]:
+    """Reject duplicate REQ-NNN identifiers defined across multiple EARS spec files."""
+    seen: dict[str, str] = {}
+    errors: list[str] = []
+    for rel_spec in rel_specs:
+        target = _resolve_contained_file(workspace, rel_spec)
+        if target is None:
+            continue
+        lines = _strip_fenced_lines(target.read_text(encoding="utf-8"))
+        errors.extend(_record_spec_reqs(seen, rel_spec, _extract_spec_reqs(lines)))
+    return errors

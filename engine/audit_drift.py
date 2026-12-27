@@ -5,10 +5,12 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import http.client
 import json
 import socket
 import ssl
+import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from ipaddress import IPv4Network, IPv6Network
@@ -16,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+import engine
 from engine._cli_ux import (
     EXIT_CODES_HELP,
     add_dual_ux_flags,
@@ -69,8 +72,9 @@ _RULE_DESCRIPTIONS: dict[str, str] = {
     "OPS-DRIFT-PERMS": "Missing Permissions-Policy header",
     "OPS-DRIFT-CSP": "Missing Content-Security-Policy header",
     "OPS-DRIFT-SERVER": "Reverse proxy exposes server version banner (server_tokens)",
+    "OPS-DRIFT-HTTP": "Observed HTTPS endpoint returned a non-200/204 HTTP status code",
     "OPS-DRIFT-TOFU": "Live infrastructure drifted from declared OpenTofu state",
-    "OPS-DRIFT-ANSIBLE": "Live host configuration drifted from declared Ansible state",
+    "OPS-DRIFT-ANSIBLE": "Legacy v1.0 Ansible check drift detected on observed host state",
 }
 
 __all__ = [
@@ -119,15 +123,25 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         self.sock = self._ssl_ctx.wrap_socket(raw, server_hostname=self._sni_host)
 
 
+def _getaddrinfo_bounded(host: str, port: int, timeout: float) -> list[Any]:
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    fut = pool.submit(lambda: socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
+    try:
+        return list(fut.result(timeout=max(0.5, min(timeout, 5.0))))
+    except concurrent.futures.TimeoutError as exc:
+        raise DriftAuditError(f"DNS resolution timed out for {host}") from exc
+    except socket.gaierror as exc:
+        raise DriftAuditError(f"DNS resolution failed for {host}: {exc}") from exc
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
 def _resolve_pinned_ip(
     host: str,
     port: int,
     allow_nets: tuple[IPv4Network | IPv6Network, ...] = (),
 ) -> str:
-    try:
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except socket.gaierror as exc:
-        raise DriftAuditError(f"DNS resolution failed for {host}: {exc}") from exc
+    infos = _getaddrinfo_bounded(host, port, 5.0)
     if not infos:
         raise DriftAuditError(f"No DNS records resolved for {host}")
     for entry in infos:
@@ -138,27 +152,42 @@ def _resolve_pinned_ip(
 def _cert_days_remaining(cert: dict[str, Any] | None) -> int | None:
     if not cert or not isinstance(cert.get("notAfter"), str):
         return None
-    raw_date = str(cert["notAfter"])
-    expires = datetime.strptime(raw_date, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=UTC)
-    return int((expires - datetime.now(UTC)).total_seconds() // 86400)
+    try:
+        expiry_epoch = ssl.cert_time_to_seconds(str(cert["notAfter"]))
+    except ValueError:
+        return None
+    return int((expiry_epoch - datetime.now(UTC).timestamp()) // 86400)
+
+
+def _collect_response_headers(resp: http.client.HTTPResponse) -> dict[str, str]:
+    merged: dict[str, list[str]] = {}
+    for key, val in resp.getheaders():
+        merged.setdefault(key.lower(), []).append(val)
+    return {k: ", ".join(vals) for k, vals in merged.items()}
 
 
 def _execute_pinned_head(
     conn: _PinnedHTTPSConnection, path: str, url: str
 ) -> dict[str, Any]:
-    conn.request("HEAD", path, headers={"User-Agent": "ops-11x-drift-ro/1.0.0"})
+    conn.request(
+        "HEAD", path, headers={"User-Agent": f"ops-11x-drift-ro/{engine.__version__}"}
+    )
     resp = conn.getresponse()
-    headers = {k.lower(): v for k, v in resp.getheaders()}
+    headers = _collect_response_headers(resp)
     sock = conn.sock
     is_tls = isinstance(sock, ssl.SSLSocket)
     tls_ver = sock.version() if is_tls else None
     days = _cert_days_remaining(sock.getpeercert()) if is_tls else None
-    return {
+    raw_status = getattr(resp, "status", None)
+    obs: dict[str, Any] = {
         "target": url,
         "tls_version": tls_ver or "unknown",
         "cert_days_remaining": days,
         "headers": headers,
     }
+    if type(raw_status) is int:
+        obs["status_code"] = raw_status
+    return obs
 
 
 def _probe_live_https(
@@ -168,8 +197,8 @@ def _probe_live_https(
 ) -> dict[str, Any]:
     host, port, path = validate_safe_ro_url(url, topology=topology)
     allow_nets = build_operator_allowlist(topology)
-    pinned_ip = _resolve_pinned_ip(host, port, allow_nets)
     bounded = max(0.5, min(timeout, 5.0))
+    pinned_ip = _resolve_pinned_ip(host, port, allow_nets)
     conn = _PinnedHTTPSConnection(pinned_ip, host, port, bounded)
     try:
         return _execute_pinned_head(conn, path, url)
@@ -180,7 +209,17 @@ def _probe_live_https(
 
 
 def _check_cert_expiry(uri: str, days: Any) -> list[HardeningFinding]:
-    if not isinstance(days, int) or days >= 14:
+    if type(days) is not int:
+        return [
+            HardeningFinding(
+                "OPS-DRIFT-TLS",
+                "HIGH",
+                uri,
+                1,
+                "TLS certificate expiry metadata missing or invalid.",
+            )
+        ]
+    if days >= 14:
         return []
     sev = "CRITICAL" if days <= 0 else "MEDIUM"
     return [
@@ -190,6 +229,27 @@ def _check_cert_expiry(uri: str, days: Any) -> list[HardeningFinding]:
             uri,
             1,
             f"TLS certificate expires in {days} days (< 14d threshold).",
+        )
+    ]
+
+
+def _http_status_severity(code: Any) -> str:
+    if type(code) is not int or code >= 400:
+        return "HIGH"
+    return "MEDIUM"
+
+
+def _check_http_status(uri: str, obs: dict[str, Any]) -> list[HardeningFinding]:
+    code = obs.get("status_code")
+    if code is None or (type(code) is int and code in (200, 204)):
+        return []
+    return [
+        HardeningFinding(
+            "OPS-DRIFT-HTTP",
+            _http_status_severity(code),
+            uri,
+            1,
+            f"Observed HTTPS endpoint returned HTTP status {code!r} (expected 200 or 204).",
         )
     ]
 
@@ -281,10 +341,17 @@ def _check_iac_drift(uri: str, obs: dict[str, Any]) -> list[HardeningFinding]:
     return [*tofu_hits, *ans_hits]
 
 
+def _optional_port_suffix(scheme: str, port: int | None) -> str:
+    default_port = 443 if scheme == "https" else 80
+    return f":{port}" if port and port != default_port else ""
+
+
 def _format_http_uri(parsed: Any) -> str | None:
-    if parsed.scheme in ("http", "https") and parsed.hostname:
-        return f"{parsed.scheme}://{parsed.hostname}{parsed.path or '/'}"
-    return None
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return None
+    host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+    port_part = _optional_port_suffix(parsed.scheme, parsed.port)
+    return f"{parsed.scheme}://{host}{port_part}{parsed.path or '/'}"
 
 
 def _sanitize_drift_uri(raw_uri: str) -> str:
@@ -381,7 +448,7 @@ def _build_drift_sarif(findings: list[HardeningFinding]) -> dict[str, Any]:
                 "tool": {
                     "driver": {
                         "name": "ops-11x-audit-drift",
-                        "version": "1.2.0",
+                        "version": engine.__version__,
                         "rules": rules,
                     }
                 },
@@ -403,6 +470,7 @@ def audit_drift(topology_path: Path, opts: DriftOptions) -> dict[str, Any]:
     headers = _normalize_headers(obs.get("headers"))
     findings = [
         *_check_tls_state(uri, obs),
+        *_check_http_status(uri, obs),
         *_check_oshp_headers(uri, headers),
         *_check_iac_drift(uri, obs),
     ]
@@ -452,7 +520,7 @@ def main(argv: list[str] | None = None) -> int:
     topo_path = Path(args.topology)
     try:
         sarif = audit_drift(topo_path, opts)
-    except (DriftAuditError, json.JSONDecodeError) as exc:
+    except (DriftAuditError, json.JSONDecodeError, OSError) as exc:
         print(
             json.dumps(
                 {
@@ -462,18 +530,24 @@ def main(argv: list[str] | None = None) -> int:
                     "remediation": "Provide --observed-state or --allow-live-ro --target-url <public-https>.",
                 },
                 separators=(",", ":"),
-            )
+            ),
+            file=sys.stderr,
         )
         return 2
     payload = _build_drift_payload(topo_path, sarif, args)
+    has_findings = bool(sarif["runs"][0]["results"])
     outcome = outcome_for(
-        not sarif["runs"][0]["results"],
+        not has_findings,
         "OPS-DRIFT-000",
-        (0, "OPS-DRIFT-001", "Reconcile drift via Ansible/Semaphore."),
+        (
+            1,
+            "OPS-DRIFT-001",
+            "Reconcile drift via target-host .deb config or reverse proxy routes.",
+        ),
     )
     env = build_envelope("engine.audit_drift", outcome, payload)
     emit_dual_output(human_mode=args.human, envelope=env, raw_payload=payload)
-    return 0
+    return 1 if has_findings else 0
 
 
 if __name__ == "__main__":  # pragma: no cover

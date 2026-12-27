@@ -1,24 +1,30 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-097: Optional single-host NAT containerized runner fallback (preserves Conflicts: gitlab-runner).
+# REQ-097, REQ-113: Optional single-host NAT containerized GitHub Actions runner fallback (preserves Conflicts: gitlab-runner).
 # Zero host daemon socket mount; deploys strictly to ops-deploy@host-gateway via ops-11x-deploy-gate.
 services:
   ops11x-single-host-runner:
-    image: "sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d"
-    user: "10001:10001"
+    image: "myoung34/github-runner:2.339.1-ubuntu-noble@sha256:756c0a39b4df358e976857e99e64dc114726c3603620332e1029753bc9cf556d"
+    user: "1001:1001"
     read_only: true
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 512m
-    pids_limit: 128
+    mem_limit: 1g
+    pids_limit: 256
     restart: unless-stopped
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    env_file:
+      - "${OPS11X_RUNNER_ENV_FILE:-/etc/ops-11x/runner-fallback/github-runner.env}"
     tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev,size=64m
+      - /tmp:rw,exec,nosuid,nodev,size=512m
+      - /run/runner-work:rw,exec,nosuid,nodev,size=512m
     environment:
+      EPHEMERAL: "true"
+      DISABLE_AUTO_UPDATE: "true"
+      RUNNER_WORKDIR: "/run/runner-work"
       OPS11X_DEPLOY_TARGET: "ops-deploy@host.docker.internal"
       OPS11X_APP_SLUG: "${OPS11X_APP_SLUG:?required}"
       OPS11X_DEPLOY_KEY_FILE: "/run/secrets/ops11x_deploy_key"

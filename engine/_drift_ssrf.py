@@ -32,8 +32,14 @@ _ALWAYS_FORBIDDEN_NETS: tuple[IPv4Network | IPv6Network, ...] = (
     ip_network("169.254.0.0/16"),
     ip_network("100.100.100.200/32"),
     ip_network("0.0.0.0/8"),
+    ip_network("192.0.0.0/24"),
+    ip_network("198.18.0.0/15"),
+    ip_network("240.0.0.0/4"),
     ip_network("::1/128"),
+    ip_network("100::/64"),
+    ip_network("64:ff9b:1::/48"),
     ip_network("fe80::/10"),
+    ip_network("fec0::/10"),
     ip_network("fc00::/7"),
 )
 _PRIVATE_CGNAT_NETS: tuple[IPv4Network | IPv6Network, ...] = (
@@ -71,12 +77,22 @@ def _matches_any_net(
     return any(ip_obj.version == net.version and ip_obj in net for net in nets)
 
 
+def _is_special_forbidden_attr(ip_obj: IPv4Address | IPv6Address) -> bool:
+    return any(
+        (
+            ip_obj.is_loopback,
+            ip_obj.is_link_local,
+            ip_obj.is_reserved,
+            ip_obj.is_multicast,
+            ip_obj.is_unspecified,
+        )
+    )
+
+
 def _is_single_ip_always_forbidden(ip_obj: IPv4Address | IPv6Address) -> bool:
-    if ip_obj.is_loopback or ip_obj.is_link_local:
-        return True
-    if ip_obj.is_multicast or ip_obj.is_unspecified:
-        return True
-    return _matches_any_net(ip_obj, _ALWAYS_FORBIDDEN_NETS)
+    return _is_special_forbidden_attr(ip_obj) or _matches_any_net(
+        ip_obj, _ALWAYS_FORBIDDEN_NETS
+    )
 
 
 def _parse_single_allow_cidr(raw_token: str) -> IPv4Network | IPv6Network:
@@ -223,17 +239,22 @@ def _parse_allowed_ports() -> frozenset[int]:
     return frozenset(_DEFAULT_ALLOWED_PORTS | extra)
 
 
-def _extract_safe_port_path(parsed: Any) -> tuple[int, str]:
+def _parse_url_port(parsed: Any) -> int:
     try:
         raw_port = parsed.port
     except ValueError as exc:
         raise DriftAuditError(f"SSRF_BLOCKED: Invalid URL port: {exc}") from exc
-    eff_port = raw_port if raw_port else 443
+    return raw_port or 443
+
+
+def _extract_safe_port_path(parsed: Any) -> tuple[int, str]:
+    eff_port = _parse_url_port(parsed)
     if eff_port not in _parse_allowed_ports():
         raise DriftAuditError(
             f"SSRF_BLOCKED: Port {eff_port} denied ({ALLOW_PORTS_ENV})"
         )
-    return eff_port, (parsed.path if parsed.path else "/")
+    path = parsed.path or "/"
+    return eff_port, (f"{path}?{parsed.query}" if parsed.query else path)
 
 
 def validate_safe_ro_url(

@@ -84,7 +84,7 @@ def _is_breaker_blocked(data: dict[str, Any]) -> bool:
 
 def _is_release_gate_no_go(data: dict[str, Any]) -> bool:
     gate = data.get("release_gate")
-    return isinstance(gate, dict) and gate.get("decision") == "NO_GO"
+    return isinstance(gate, dict) and gate.get("decision") != "GO"
 
 
 def _check_attestation_gates(data: dict[str, Any]) -> str | None:

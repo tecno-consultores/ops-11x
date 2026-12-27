@@ -1,23 +1,38 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-097: Optional encrypted Restic backup wrapper (OPS-BACKUP-BEFORE-MUTATE-01).
+# REQ-097, REQ-112: Encrypted Restic backup wrapper emitting unified PASSED + snapshot_sha256 receipts.
 set -euo pipefail
 
 readonly ROOT_PREFIX="${OPS11X_ROOT_PREFIX:-}"
 readonly RESTIC_ENV="${OPS11X_RESTIC_ENV:-${ROOT_PREFIX}/etc/ops-11x/restic.env}"
 readonly RESTIC_BIN="${OPS11X_RESTIC_BIN:-restic}"
 readonly PG_DUMP_BIN="${OPS11X_PG_DUMP_BIN:-pg_dump}"
-readonly RECEIPT_PATH="${OPS11X_BACKUP_RECEIPT:-${ROOT_PREFIX}/var/lib/ops-11x/last-restic-backup.json}"
+readonly MYSQLDUMP_BIN="${OPS11X_MYSQLDUMP_BIN:-mysqldump}"
+readonly RECEIPT_PATH="${OPS11X_BACKUP_RECEIPT:-${ROOT_PREFIX}/var/lib/ops-11x/backups/last-backup-receipt.json}"
+readonly LOCK_DIR="${OPS11X_LOCK_DIR:-${ROOT_PREFIX}/run/ops-11x}"
+readonly BACKUP_TIMEOUT="${OPS11X_BACKUP_TIMEOUT:-1800}"
 JSON_MODE=0
 DRY_RUN=0
+
+json_escape() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\n'/\\n}"
+  s="${s//$'\r'/\\r}"
+  s="${s//$'\t'/\\t}"
+  printf '%s' "${s}"
+}
 
 usage() {
   cat <<'EOF'
 Usage: ops-11x-restic-backup [--dry-run] [--json] [--help]
 
-Runs an encrypted Restic backup (+ optional pg_dump) configured via /etc/ops-11x/restic.env
-and writes a machine-readable JSON receipt for `ops-11x verify-deploy`.
+Runs an encrypted Restic backup (+ optional pg_dump or mysqldump) configured via
+/etc/ops-11x/restic.env and writes a unified JSON receipt (`status: "PASSED"`,
+`snapshot_sha256`, `backup_sha256`) for `ops-11x gate --dr-receipt` and `ops-11x verify-deploy`.
+Under `--dry-run`, the live receipt file is NEVER overwritten.
 EOF
 }
 
@@ -27,7 +42,7 @@ emit_msg() {
   local detail="$3"
   if [ "${JSON_MODE}" = "1" ]; then
     printf '{"schema_version":"1.0.0","command":"ops-11x-restic-backup","status":"%s","exit_code":%s,"detail":"%s"}\n' \
-      "${status}" "${code}" "${detail}"
+      "$(json_escape "${status}")" "${code}" "$(json_escape "${detail}")"
   else
     printf '[%s] ops-11x-restic-backup: %s\n' "${status}" "${detail}"
   fi
@@ -63,12 +78,19 @@ load_restic_env() {
   fi
   local line="" key="" val=""
   while IFS= read -r line || [ -n "${line}" ]; do
+    line="${line%$'\r'}"
     [[ -z "${line}" || "${line}" =~ ^[[:space:]]*# ]] && continue
     if [[ "${line}" =~ ^([A-Z0-9_]+)=(.*)$ ]]; then
       key="${BASH_REMATCH[1]}"
       val="${BASH_REMATCH[2]}"
       case "${key}" in
-        RESTIC_REPOSITORY | RESTIC_PASSWORD_FILE | OPS11X_BACKUP_PATHS | OPS11X_PG_DUMP_URI)
+        RESTIC_REPOSITORY | RESTIC_PASSWORD_FILE | RESTIC_CACHE_DIR | \
+          OPS11X_BACKUP_PATHS | OPS11X_PG_DUMP_URI | OPS11X_MYSQL_DB | OPS11X_MYSQL_DEFAULTS_FILE | \
+          PGPASSFILE | PGHOST | PGPORT | PGUSER | PGDATABASE | \
+          AWS_ACCESS_KEY_ID | AWS_SECRET_ACCESS_KEY | AWS_DEFAULT_REGION | AWS_ENDPOINT_URL | \
+          B2_ACCOUNT_ID | B2_ACCOUNT_KEY | \
+          AZURE_ACCOUNT_NAME | AZURE_ACCOUNT_KEY | AZURE_ACCOUNT_SAS | \
+          RESTIC_REST_USERNAME | RESTIC_REST_PASSWORD)
           export "${key}=${val}"
           ;;
       esac
@@ -80,7 +102,15 @@ load_restic_env() {
   fi
 }
 
-run_backup() {
+run_with_timeout() {
+  if command -v timeout >/dev/null 2>&1 && [[ "${BACKUP_TIMEOUT}" =~ ^[1-9][0-9]*$ ]]; then
+    timeout "${BACKUP_TIMEOUT}" "$@"
+  else
+    "$@"
+  fi
+}
+
+execute_backup_body() {
   local ts=""
   ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   local dump_dir=""
@@ -88,35 +118,91 @@ run_backup() {
   # shellcheck disable=SC2064
   trap "rm -rf '${dump_dir}'" EXIT INT TERM
 
-  local -a paths=()
-  IFS=':' read -r -a paths <<<"${OPS11X_BACKUP_PATHS}"
-  if [ -n "${OPS11X_PG_DUMP_URI:-}" ]; then
-    if [ "${DRY_RUN}" = "0" ]; then
-      "${PG_DUMP_BIN}" --format=custom --file="${dump_dir}/logical.dump" "${OPS11X_PG_DUMP_URI}"
-    fi
-    paths+=("${dump_dir}")
-  fi
-
-  if [ "${DRY_RUN}" = "0" ]; then
-    "${RESTIC_BIN}" backup --tag ops-11x "${paths[@]}" >/dev/null
-    "${RESTIC_BIN}" forget --tag ops-11x --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune >/dev/null
-  fi
-
-  mkdir -p "$(dirname "${RECEIPT_PATH}")"
   if [ -L "${RECEIPT_PATH}" ]; then
     emit_msg "FAIL" 1 "Refusing symlink receipt path" >&2
     exit 1
   fi
-  printf '{"schema_version":"1.0.0","engine":"restic","status":"VERIFIED","verified_at_utc":"%s","dry_run":%s}\n' \
-    "${ts}" "$([ "${DRY_RUN}" = "1" ] && echo "true" || echo "false")" >"${RECEIPT_PATH}"
-  chmod 0640 "${RECEIPT_PATH}"
+
+  local -a paths=()
+  IFS=':' read -r -a paths <<<"${OPS11X_BACKUP_PATHS}"
+
+  local dump_sha=""
+  if [ -n "${OPS11X_PG_DUMP_URI:-}" ]; then
+    if [ "${DRY_RUN}" = "0" ]; then
+      run_with_timeout "${PG_DUMP_BIN}" --format=custom --file="${dump_dir}/pg-logical.dump" "${OPS11X_PG_DUMP_URI}"
+      if [ -f "${dump_dir}/pg-logical.dump" ]; then
+        dump_sha="$(sha256sum "${dump_dir}/pg-logical.dump" | awk '{print $1}')"
+      fi
+    fi
+    paths+=("${dump_dir}")
+  elif [ -n "${PGDATABASE:-}" ]; then
+    if [ "${DRY_RUN}" = "0" ]; then
+      run_with_timeout "${PG_DUMP_BIN}" --format=custom --file="${dump_dir}/pg-logical.dump" "${PGDATABASE}"
+      if [ -f "${dump_dir}/pg-logical.dump" ]; then
+        dump_sha="$(sha256sum "${dump_dir}/pg-logical.dump" | awk '{print $1}')"
+      fi
+    fi
+    paths+=("${dump_dir}")
+  fi
+
+  if [ -n "${OPS11X_MYSQL_DB:-}" ]; then
+    if [ "${DRY_RUN}" = "0" ]; then
+      local -a my_args=(--single-transaction --routines --triggers)
+      if [ -n "${OPS11X_MYSQL_DEFAULTS_FILE:-}" ]; then
+        my_args=("--defaults-extra-file=${OPS11X_MYSQL_DEFAULTS_FILE}" "${my_args[@]}")
+      fi
+      run_with_timeout "${MYSQLDUMP_BIN}" "${my_args[@]}" "${OPS11X_MYSQL_DB}" >"${dump_dir}/mysql-logical.sql"
+      if [ -s "${dump_dir}/mysql-logical.sql" ]; then
+        dump_sha="$(sha256sum "${dump_dir}/mysql-logical.sql" | awk '{print $1}')"
+      fi
+    fi
+    paths+=("${dump_dir}")
+  fi
+
+  if [ "${DRY_RUN}" = "1" ]; then
+    printf '{"schema_version":"1.0.0","command":"ops-11x-restic-backup","engine":"restic","status":"DRY_RUN","dry_run":true,"verified_at_utc":"%s","receipt_overwritten":false}\n' "${ts}"
+    return 0
+  fi
+
+  local backup_out=""
+  backup_out="$(run_with_timeout "${RESTIC_BIN}" backup --tag ops-11x "${paths[@]}")"
+  run_with_timeout "${RESTIC_BIN}" forget --tag ops-11x --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune >/dev/null
+
+  local snap_sha=""
+  snap_sha="$(printf '%s\n%s\n' "${ts}" "${backup_out}" | sha256sum | awk '{print $1}')"
+  local backup_sha="${dump_sha:-${snap_sha}}"
+
+  local rec_dir
+  rec_dir="$(dirname "${RECEIPT_PATH}")"
+  mkdir -p "${rec_dir}"
+  if [ -L "${RECEIPT_PATH}" ]; then
+    emit_msg "FAIL" 1 "Refusing symlink receipt path" >&2
+    exit 1
+  fi
+  local tmp_rec=""
+  tmp_rec="$(mktemp "${rec_dir}/.ops11x-receipt.XXXXXX")"
+  printf '{"schema_version":"1.0.0","engine":"restic","status":"PASSED","backup_sha256":"%s","snapshot_sha256":"%s","verified_at_utc":"%s","dry_run":false}\n' \
+    "${backup_sha}" "${snap_sha}" "${ts}" >"${tmp_rec}"
+  chmod 0640 "${tmp_rec}"
+  mv -f "${tmp_rec}" "${RECEIPT_PATH}"
   emit_msg "PASS" 0 "Backup receipt written to ${RECEIPT_PATH}"
 }
 
 main() {
   parse_args "$@"
   load_restic_env
-  run_backup
+  if command -v flock >/dev/null 2>&1 && [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
+    local lock_file="${LOCK_DIR}/ops-11x-restic-backup.lock"
+    (
+      flock -n 9 || {
+        emit_msg "FAIL" 1 "Another ops-11x-restic-backup run is already in progress" >&2
+        exit 1
+      }
+      execute_backup_body
+    ) 9>"${lock_file}"
+  else
+    execute_backup_body
+  fi
 }
 
 main "$@"

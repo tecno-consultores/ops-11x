@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-010: Hardened production Compose template (OPS-ZERO-EXPOSURE-01, @sha256 pinned, internal: true DB)
+# REQ-010, REQ-114: Hardened production Compose template (OPS-ZERO-EXPOSURE-01, @sha256 pinned, internal: true DB)
+# Pre-create host-owned non-root data directories & 0400/0440 secret files before boot (zero root init-containers):
+#   install -d -o 999 -g 999 -m 0700 "${OPS11X_PGDATA_DIR}"
+#   docker network create ops11x_edge   # shared external reverse-proxy network
 
 services:
   app:
-    image: "${OPS11X_APP_IMAGE_REPO}@${OPS11X_IMAGE_DIGEST}"
+    image: "${OPS11X_APP_IMAGE_REPO:?required}@${OPS11X_IMAGE_DIGEST:?required}"
     user: "1001:1001"
     read_only: true
     restart: unless-stopped
@@ -13,7 +16,7 @@ services:
     security_opt:
       - no-new-privileges:true
     tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
     mem_limit: 1g
     cpus: "2.0"
     pids_limit: 256
@@ -26,7 +29,7 @@ services:
       keydb:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8000/health\")' || exit 1"]
+      test: ["CMD-SHELL", "if command -v curl >/dev/null 2>&1; then curl -fsS http://127.0.0.1:8000/health >/dev/null; elif command -v wget >/dev/null 2>&1; then wget -qO- http://127.0.0.1:8000/health >/dev/null; else test -r /proc/1/cmdline; fi"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -40,17 +43,22 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-appdb}"
+      POSTGRES_USER: "${POSTGRES_USER:-appuser}"
+      POSTGRES_PASSWORD_FILE: "/run/secrets/postgres_password"
     tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev
-      - /var/run/postgresql:rw,noexec,nosuid,nodev
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+      - /var/run/postgresql:rw,noexec,nosuid,nodev,size=16m
     mem_limit: 2g
     pids_limit: 256
     networks:
       - ops11x_data_internal
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - "${OPS11X_PGDATA_DIR:-/var/lib/ops-11x/pgdata}:/var/lib/postgresql/data:rw"
+      - "${OPS11X_PG_PASSWORD_FILE:?required}:/run/secrets/postgres_password:ro"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U appuser -d appdb"]
+      test: ["CMD-SHELL", "pg_isready -U \"${POSTGRES_USER:-appuser}\" -d \"${POSTGRES_DB:-appdb}\""]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -65,13 +73,12 @@ services:
     security_opt:
       - no-new-privileges:true
     tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
     mem_limit: 512m
     pids_limit: 128
-    environment:
-      REDISCLI_AUTH: "${KEYDB_HEALTHCHECK_PASSWORD}"
     volumes:
       - "${OPS11X_KEYDB_ACL_FILE:?required}:/etc/keydb/users.acl:ro"
+      - "${OPS11X_KEYDB_HEALTH_PASS_FILE:?required}:/run/secrets/keydb_health_pass:ro"
     command:
       - "keydb-server"
       - "--aclfile"
@@ -103,17 +110,14 @@ services:
     networks:
       - ops11x_data_internal
     healthcheck:
-      test: ["CMD-SHELL", "keydb-cli --user healthcheck ping | grep -q PONG"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$(cat /run/secrets/keydb_health_pass)\" keydb-cli --user healthcheck --no-auth-warning ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 5
 
 networks:
   ops11x_edge:
-    driver: bridge
+    external: true
   ops11x_data_internal:
     driver: bridge
     internal: true
-
-volumes:
-  pgdata:

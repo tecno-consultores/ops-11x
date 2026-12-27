@@ -13,16 +13,24 @@ teardown() {
   rm -rf "${TMP_DIR}"
 }
 
-@test "REQ-008 REQ-041 REQ-097 REQ-098: target-host and runner-host MANIFEST.json declare valid 2.0.0-1 paths, CIS drop-ins, and Conflicts: gitlab-runner" {
+@test "REQ-008 REQ-041 REQ-097 REQ-098 REQ-111: target-host and runner-host MANIFEST.json declare valid 2.1.0-1 paths, DEP17 systemd, sudoers, and Conflicts" {
   [ ! -e "${REPO_ROOT}/packaging/deb/build-deb-offline.sh" ]
   [ ! -e "${REPO_ROOT}/packaging/deb/publish-apt-repo.sh" ]
   [ -f "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json" ]
   [ -f "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json" ]
-  grep -q '"2.0.0-1"' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
-  grep -q '"2.0.0-2"' "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json"
+  grep -q '"2.1.0-1"' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
+  grep -q '"2.1.0-1"' "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json"
+  grep -q '"python3"' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
   grep -q '"gitlab-runner"' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
+  grep -q '"ops-11x-target-host"' "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json"
+  grep -q '/usr/lib/systemd/system/' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
+  grep -q '/usr/lib/systemd/system/' "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json"
+  grep -q '/etc/sudoers.d/90-ops-11x-deploy-gate' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
+  ! grep -q '"hosts"' "${PAYLOADS_DIR}/ops-11x-target-host/files/daemon.json.ops11x"
   grep -q 'executor = "docker"' "${PAYLOADS_DIR}/ops-11x-runner-host/files/config.toml.template"
-  grep -q -- '--token glrt-' "${PAYLOADS_DIR}/ops-11x-runner-host/files/config.toml.template"
+  grep -q 'CI_SERVER_TOKEN' "${PAYLOADS_DIR}/ops-11x-runner-host/files/config.toml.template"
+  grep -q 'myoung34/github-runner' "${PAYLOADS_DIR}/ops-11x-runner-host/files/github-runner.compose.yml.template"
+  grep -q 'myoung34/github-runner' "${PAYLOADS_DIR}/ops-11x-target-host/files/single-host-runner.compose.yml.template"
   ! grep -q 'executor = "shell"' "${PAYLOADS_DIR}/ops-11x-runner-host/files/config.toml.template"
   ! grep -q '/var/run/docker.sock' "${PAYLOADS_DIR}/ops-11x-runner-host/files/config.toml.template"
 }
@@ -153,10 +161,23 @@ EOF
 
   OPS11X_ROOT_PREFIX="${root}" OPS11X_RESTIC_BIN="${stub_bin}" OPS11X_PG_DUMP_BIN="${stub_bin}" run bash "${script}" --dry-run --json
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *'"status":"PASS"'* ]]
+  [[ "${output}" == *'"status":"DRY_RUN"'* ]]
+  [[ "${output}" == *'"receipt_overwritten":false'* ]]
+  [ ! -e "${root}/var/lib/ops-11x/backups/last-backup-receipt.json" ]
+
   OPS11X_ROOT_PREFIX="${root}" OPS11X_RESTIC_BIN="${stub_bin}" OPS11X_PG_DUMP_BIN="${stub_bin}" run bash "${script}"
   [ "${status}" -eq 0 ]
-  [ -f "${root}/var/lib/ops-11x/last-restic-backup.json" ]
+  local rec="${root}/var/lib/ops-11x/backups/last-backup-receipt.json"
+  [ -f "${rec}" ]
+  grep -q '"status":"PASSED"' "${rec}"
+  grep -q '"snapshot_sha256":"[0-9a-f]\{64\}"' "${rec}"
+
+  # Second --dry-run MUST preserve live receipt untouched
+  local before_sha
+  before_sha="$(sha256sum "${rec}" | awk '{print $1}')"
+  OPS11X_ROOT_PREFIX="${root}" OPS11X_RESTIC_BIN="${stub_bin}" OPS11X_PG_DUMP_BIN="${stub_bin}" run bash "${script}" --dry-run --json
+  [ "${status}" -eq 0 ]
+  [ "$(sha256sum "${rec}" | awk '{print $1}')" = "${before_sha}" ]
 
   printf 'RESTIC_REPOSITORY=only\n' >"${root}/etc/ops-11x/restic.env"
   OPS11X_ROOT_PREFIX="${root}" run bash "${script}"

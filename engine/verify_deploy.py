@@ -6,13 +6,16 @@ from __future__ import annotations
 
 import argparse
 import http.client
+import os
 import re
 import ssl
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import engine
 from engine._cli_ux import (
     EXIT_CODES_HELP,
     EXIT_FAIL,
@@ -23,6 +26,7 @@ from engine._cli_ux import (
     emit_dual_output,
     outcome_for,
 )
+from engine._deploy_dr import validate_safe_output_path
 from engine._deploy_sidecars import read_strict_json_file
 from engine._drift_ssrf import (
     DriftAuditError,
@@ -39,12 +43,13 @@ from engine._verify_checks import (
 )
 from engine.audit_drift import (
     _cert_days_remaining,
+    _collect_response_headers,
     _PinnedHTTPSConnection,
     _resolve_pinned_ip,
 )
-from engine.inspect_topology import load_topology
+from engine.inspect_topology import is_topology_stateful, load_topology
 
-_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 
 
 class VerifyDeployError(ValueError):
@@ -68,7 +73,7 @@ class VerifyDeployOptions:
 
 def _validate_options(opts: VerifyDeployOptions) -> None:
     if not _SLUG_RE.fullmatch(opts.app):
-        raise VerifyDeployError("app must be a lowercase slug (2..63 chars)")
+        raise VerifyDeployError("app must be a lowercase slug (1..63 chars)")
     if not is_valid_digest(opts.expected_digest):
         raise VerifyDeployError("expected_digest must match sha256:<64-lowercase-hex>")
 
@@ -99,10 +104,14 @@ def _extract_tls_info(sock: Any) -> tuple[str, int | None]:
 def _execute_pinned_get(
     conn: _PinnedHTTPSConnection, path: str, url: str
 ) -> dict[str, Any]:
-    conn.request("GET", path, headers={"User-Agent": "ops-11x-verify-deploy/2.0.0"})
+    conn.request(
+        "GET",
+        path,
+        headers={"User-Agent": f"ops-11x-verify-deploy/{engine.__version__}"},
+    )
     resp = conn.getresponse()
     resp.read(4096)
-    headers = {k.lower(): v for k, v in resp.getheaders()}
+    headers = _collect_response_headers(resp)
     tls_ver, days = _extract_tls_info(conn.sock)
     return {
         "target": url,
@@ -116,13 +125,13 @@ def _execute_pinned_get(
 def _probe_live_health(
     url: str, timeout: float, topology: dict[str, Any]
 ) -> dict[str, Any]:
+    bounded = max(0.5, min(timeout, 5.0))
     try:
         host, port, path = validate_safe_ro_url(url, topology=topology)
         allow_nets = build_operator_allowlist(topology)
         pinned_ip = _resolve_pinned_ip(host, port, allow_nets)
     except DriftAuditError as exc:
         raise VerifyDeployError(str(exc)) from exc
-    bounded = max(0.5, min(timeout, 5.0))
     conn = _PinnedHTTPSConnection(pinned_ip, host, port, bounded)
     try:
         return _execute_pinned_get(conn, path, url)
@@ -181,13 +190,17 @@ def _render_closure_markdown(
 def _write_markdown_out(path: Path | None, markdown: str) -> str | None:
     if path is None:
         return None
-    if path.is_symlink():
-        raise VerifyDeployError(
-            f"SEC-PATH-01 symlink rejected for markdown_out: {path}"
-        )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(markdown, encoding="utf-8")
-    return str(path)
+    try:
+        safe = validate_safe_output_path(str(path))
+    except ValueError as exc:
+        raise VerifyDeployError(str(exc)) from exc
+    safe.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+    fd = os.open(safe, flags, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(markdown)
+    os.chmod(safe, 0o600)
+    return str(safe)
 
 
 def _status_label(ok: bool) -> str:
@@ -200,20 +213,33 @@ def _load_backup_doc(opts: VerifyDeployOptions, observed: dict[str, Any]) -> Any
     return observed.get("backup_evidence")
 
 
+def _resolve_backup_check(
+    opts: VerifyDeployOptions, observed: dict[str, Any], stateful: bool
+) -> tuple[str, list[str]]:
+    doc = _load_backup_doc(opts, observed)
+    if not stateful and doc is None:
+        return "NOT_APPLICABLE", []
+    ok, errs = check_backup_evidence(doc)
+    return _status_label(ok), errs
+
+
 def verify_deployment(opts: VerifyDeployOptions) -> dict[str, Any]:
     """Run strictly read-only post-deploy checks and return compact verdict + closure Markdown."""
     _validate_options(opts)
     topology = load_topology(opts.topology_path)
+    stateful = is_topology_stateful(topology)
     observed = _read_optional_json_dict(opts.observed_file, "observed_file")
-    c_ok, c_errs = check_containers(observed, opts.expected_digest)
+    c_ok, c_errs = check_containers(
+        observed, opts.expected_digest, app=opts.app, stateful=stateful
+    )
     h_status, h_errs = _resolve_http_check(opts, observed, topology)
     p_ok, p_errs = check_listening_ports(observed)
-    b_ok, b_errs = check_backup_evidence(_load_backup_doc(opts, observed))
+    b_status, b_errs = _resolve_backup_check(opts, observed, stateful)
     checks = {
         "containers": _status_label(c_ok),
         "http_tls_oshp": h_status,
         "ports": _status_label(p_ok),
-        "backup": _status_label(b_ok),
+        "backup": b_status,
     }
     blockers = [*c_errs, *h_errs, *p_errs, *b_errs]
     verdict = _status_label(not blockers)
@@ -224,10 +250,12 @@ def verify_deployment(opts: VerifyDeployOptions) -> dict[str, Any]:
         "verdict": verdict,
         "client": str(topology["client"]),
         "app": opts.app,
+        "stateful": stateful,
         "expected_digest": opts.expected_digest,
         "checks": checks,
         "blockers": blockers,
         "markdown_summary": markdown,
+        "verified_at_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "live_mutations_executed": 0,
     }
     if written_md is not None:

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-032: GitLab CD Profile B — Air-gapped / self-hosted Zot OCI registry (@sha256 immutable digests).
+# REQ-032 / REQ-115: GitLab CD Profile B — Air-gapped / self-hosted Zot OCI registry (@sha256 immutable digests).
 # Runs strictly inside isolated Docker executor (zero shell executor, zero docker.sock, zero prod SSH keys).
 
 .ops11x_build_profile_b_zot:
@@ -18,7 +18,22 @@
       set -euo pipefail
       test -n "${OPS11X_ZOT_REGISTRY_HOST}"
       test -n "${OPS11X_APP_SLUG}"
+      test -n "${OPS11X_ZOT_USERNAME}"
+      test -n "${OPS11X_ZOT_PASSWORD}"
+      if ! printf '%s' "${OPS11X_ZOT_REGISTRY_HOST}" | grep -Eq '^[A-Za-z0-9.-]+(:[0-9]{1,5})?$'; then
+        printf 'BLOCKED: invalid OPS11X_ZOT_REGISTRY_HOST\n' >&2
+        exit 1
+      fi
+      if ! printf '%s' "${OPS11X_APP_SLUG}" | grep -Eq '^[a-z0-9][a-z0-9-]{0,62}$'; then
+        printf 'BLOCKED: invalid OPS11X_APP_SLUG\n' >&2
+        exit 1
+      fi
       mkdir -p "${HOME}/.docker"
+      chmod 0700 "${HOME}/.docker"
+      auth_b64="$(printf '%s:%s' "${OPS11X_ZOT_USERNAME}" "${OPS11X_ZOT_PASSWORD}" | base64 | tr -d '\n')"
+      umask 0077
+      printf '{"auths":{"%s":{"auth":"%s"}}}\n' "${OPS11X_ZOT_REGISTRY_HOST}" "${auth_b64}" > "${HOME}/.docker/config.json"
+      chmod 0600 "${HOME}/.docker/config.json"
       buildctl-daemonless.sh build \
         --frontend dockerfile.v0 \
         --local context=. \

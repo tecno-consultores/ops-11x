@@ -14,7 +14,6 @@ from typing import Any
 
 from engine._deploy_cosign import (
     run_cosign_verify_blob,
-    validate_cosign_bin,
     validate_cosign_doc,
 )
 
@@ -26,7 +25,7 @@ _ATTESTATION_HMAC_ENVS = ("QA11X_ATTESTATION_HMAC_KEY", "QA11X_ATTESTATION_KEY")
 _FLEET_HMAC_ENV = "FLEET_SIGNING_KEY"
 _REQUIRE_HMAC_ENV = "OPS11X_REQUIRE_HMAC"
 _ALLOW_UNSIGNED_ENV = "OPS11X_ALLOW_UNSIGNED_ATTESTATION"
-_validate_cosign_bin = validate_cosign_bin
+_MAX_STRICT_JSON_BYTES = 10 * 1024 * 1024
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -38,15 +37,25 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _reject_json_constant(token: str) -> Any:
+    raise ValueError(f"Non-finite JSON constant rejected: {token}")
+
+
 def strict_json_loads(raw_text: str) -> Any:
-    """Parse JSON rejecting duplicate object keys fail-closed."""
-    return json.loads(raw_text, object_pairs_hook=_reject_duplicate_keys)
+    """Parse JSON rejecting duplicate object keys and NaN/Infinity fail-closed."""
+    return json.loads(
+        raw_text,
+        object_pairs_hook=_reject_duplicate_keys,
+        parse_constant=_reject_json_constant,
+    )
 
 
 def read_strict_json_file(path: Path) -> tuple[bytes, Any]:
-    """Read raw bytes and parse JSON fail-closed (no symlinks, no duplicate keys)."""
+    """Read raw bytes and parse JSON fail-closed (no symlinks, size cap, no duplicate keys)."""
     if path.is_symlink():
         raise ValueError(f"SEC-PATH-01 symlink rejected: {path.name}")
+    if path.is_file() and path.stat().st_size > _MAX_STRICT_JSON_BYTES:
+        raise ValueError(f"JSON file exceeds {_MAX_STRICT_JSON_BYTES} byte limit")
     raw_bytes = path.read_bytes()
     parsed = strict_json_loads(raw_bytes.decode("utf-8"))
     return raw_bytes, parsed

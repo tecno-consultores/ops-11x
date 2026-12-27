@@ -33,7 +33,9 @@ from engine.inspect_topology import inspect_workspace_topology
 
 def _find_repo_root() -> Path:
     for parent in Path(__file__).resolve().parents:
-        if (parent / "schemas" / "client-topology.schema.json").is_file():
+        if (parent / "schemas" / "client-topology.schema.json").is_file() and (
+            parent / "blueprints"
+        ).is_dir():
             return parent
     return Path(__file__).resolve().parents[2]
 

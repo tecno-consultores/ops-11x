@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-115 / OPS-DEPLOY-GATE-01: SSOT QA-11X Attestation & Deploy Gate for GitHub Actions (parity with GitLab CD).
+name: ops-11x-qa-gate
+
+on:
+  workflow_call:
+    inputs:
+      require_qa11x_verdict:
+        required: false
+        type: boolean
+        default: true
+      topology_path:
+        required: false
+        type: string
+        default: ""
+      app_slug:
+        required: false
+        type: string
+        default: ""
+      image_digest:
+        required: false
+        type: string
+        default: ""
+      rollback_digest:
+        required: false
+        type: string
+        default: ""
+      attestation_path:
+        required: false
+        type: string
+        default: ".agents/artifacts/pr_verdict_attestation.json"
+      fleet_lock_path:
+        required: false
+        type: string
+        default: "dist/fleet.lock.json"
+      dr_receipt_path:
+        required: false
+        type: string
+        default: ""
+      require_hmac:
+        required: false
+        type: string
+        default: "1"
+      cosign_cert_identity:
+        required: false
+        type: string
+        default: ""
+      cosign_cert_oidc_issuer:
+        required: false
+        type: string
+        default: ""
+    secrets:
+      OPS11X_ATTESTATION_HMAC_KEY:
+        required: false
+      OPS11X_FLEET_HMAC_KEY:
+        required: false
+      OPS11X_COSIGN_PUBLIC_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  qa_verdict_gate:
+    name: Verify QA-11X Attestation & ops-11x Deploy Gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      REQUIRE_QA11X_VERDICT: ${{ inputs.require_qa11x_verdict }}
+      OPS11X_TOPOLOGY_PATH: ${{ inputs.topology_path }}
+      OPS11X_APP_SLUG: ${{ inputs.app_slug }}
+      OPS11X_IMAGE_DIGEST: ${{ inputs.image_digest }}
+      OPS11X_ROLLBACK_DIGEST: ${{ inputs.rollback_digest }}
+      QA11X_ATTESTATION_PATH: ${{ inputs.attestation_path }}
+      QA11X_FLEET_LOCK_PATH: ${{ inputs.fleet_lock_path }}
+      OPS11X_DR_RECEIPT_PATH: ${{ inputs.dr_receipt_path }}
+      OPS11X_REQUIRE_HMAC: ${{ inputs.require_hmac }}
+      OPS11X_COSIGN_CERT_IDENTITY: ${{ inputs.cosign_cert_identity }}
+      OPS11X_COSIGN_CERT_OIDC_ISSUER: ${{ inputs.cosign_cert_oidc_issuer }}
+      OPS11X_ATTESTATION_HMAC_KEY: ${{ secrets.OPS11X_ATTESTATION_HMAC_KEY }}
+      OPS11X_FLEET_HMAC_KEY: ${{ secrets.OPS11X_FLEET_HMAC_KEY }}
+      OPS11X_COSIGN_PUBLIC_KEY: ${{ secrets.OPS11X_COSIGN_PUBLIC_KEY }}
+      OPS11X_IMAGE: "sinfallas/base-ops-11x:2.0.0@sha256:9ff60a28930bfddd936eb60946a6033fe77d3b90cca68297c01bd1856d2465b3"
+    steps:
+      - name: Checkout repository (zero persisted credentials)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Run ephemeral Rule Zero ops-11x gate check
+        run: |
+          set -euo pipefail
+          if [ "${REQUIRE_QA11X_VERDICT}" != "true" ]; then
+            printf 'ops-11x standalone mode: require_qa11x_verdict=false\n'
+            exit 0
+          fi
+          docker run --rm --network none --cap-drop=ALL --read-only \
+            --security-opt=no-new-privileges:true \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
+            -v "${GITHUB_WORKSPACE}:/work:ro" \
+            -w /work \
+            -e OPS11X_TOPOLOGY_PATH \
+            -e OPS11X_APP_SLUG \
+            -e OPS11X_IMAGE_DIGEST \
+            -e OPS11X_ROLLBACK_DIGEST \
+            -e QA11X_ATTESTATION_PATH \
+            -e QA11X_FLEET_LOCK_PATH \
+            -e OPS11X_DR_RECEIPT_PATH \
+            -e OPS11X_REQUIRE_HMAC \
+            -e OPS11X_COSIGN_CERT_IDENTITY \
+            -e OPS11X_COSIGN_CERT_OIDC_ISSUER \
+            -e OPS11X_ATTESTATION_HMAC_KEY \
+            -e OPS11X_FLEET_HMAC_KEY \
+            -e OPS11X_COSIGN_PUBLIC_KEY \
+            "${OPS11X_IMAGE}" -lc '
+              set -euo pipefail
+              if [ -n "${OPS11X_TOPOLOGY_PATH}" ] && [ -n "${OPS11X_APP_SLUG}" ] && [ -n "${OPS11X_IMAGE_DIGEST}" ]; then
+                cmd=(ops-11x gate
+                  --topology "${OPS11X_TOPOLOGY_PATH}"
+                  --target-app "${OPS11X_APP_SLUG}"
+                  --image-digest "${OPS11X_IMAGE_DIGEST}"
+                  --attestation "${QA11X_ATTESTATION_PATH}")
+                if [ -n "${OPS11X_DR_RECEIPT_PATH}" ]; then
+                  cmd+=(--dr-receipt "${OPS11X_DR_RECEIPT_PATH}")
+                fi
+                if [ -f "${QA11X_FLEET_LOCK_PATH}" ]; then
+                  cmd+=(--fleet-lock "${QA11X_FLEET_LOCK_PATH}")
+                fi
+                if [ -n "${OPS11X_ROLLBACK_DIGEST}" ]; then
+                  cmd+=(--rollback-digest "${OPS11X_ROLLBACK_DIGEST}")
+                fi
+                exec "${cmd[@]}"
+              fi
+              python3 -c "
+              import os, pathlib, sys
+              from engine._deploy_crypto import (
+                  is_hmac_required, read_strict_json_file,
+                  resolve_attestation_hmac_key, validate_attestation_fields,
+                  verify_attestation_sidecars,
+              )
+              p = pathlib.Path(os.environ[\"QA11X_ATTESTATION_PATH\"])
+              if p.is_symlink() or not p.is_file():
+                  sys.exit(\"BLOCKED: missing QA-11X attestation\")
+              raw, data = read_strict_json_file(p)
+              err = validate_attestation_fields(data)
+              if err:
+                  sys.exit(f\"BLOCKED: {err}\")
+              key = resolve_attestation_hmac_key()
+              if key is None and is_hmac_required():
+                  sys.exit(\"BLOCKED: OPS11X_REQUIRE_HMAC=1 requires attestation HMAC key\")
+              serr = verify_attestation_sidecars(p, raw, data, key)
+              if serr:
+                  sys.exit(f\"BLOCKED: {serr}\")
+              print(\"PASSED: QA-11X cryptographic attestation verified\")
+              "
+            '

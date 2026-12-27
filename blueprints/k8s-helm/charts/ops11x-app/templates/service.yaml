@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: MIT
-# REQ-060: Internal ClusterIP Service (zero NodePort/LoadBalancer direct exposure).
+# REQ-060 / REQ-116: Internal ClusterIP Service (zero NodePort/LoadBalancer direct exposure).
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ .Chart.Name }}
-  namespace: {{ .Values.namespace }}
+  name: {{ include "ops11x-app.fullname" . }}
+  namespace: {{ include "ops11x-app.namespace" . }}
+  labels:
+    {{- include "ops11x-app.labels" . | nindent 4 }}
 spec:
   type: ClusterIP
   selector:
-    app.kubernetes.io/name: {{ .Chart.Name }}
+    {{- include "ops11x-app.selectorLabels" . | nindent 4 }}
   ports:
     - name: http
       port: {{ .Values.service.port }}

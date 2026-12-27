@@ -6,11 +6,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import engine
 from engine._ai_rules import (
     audit_ai_compose,
     audit_ai_config,
@@ -26,6 +29,7 @@ from engine._cli_ux import (
     outcome_for,
 )
 from engine._external_scanners import load_external_findings, sanitize_sarif_uri
+from engine._github_rules import audit_github_workflow, is_github_workflow_file
 from engine._gitlab_rules import audit_gitlab_ci, is_gitlab_ci_file
 from engine._k8s_rules import audit_k8s_manifest, is_k8s_yaml_candidate
 from engine._obs_rules import (
@@ -65,10 +69,13 @@ _SKIP_DIRS = frozenset(
     {".git", "node_modules", "__pycache__", ".venv", ".agents", "dist"}
 )
 _SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
+_MAX_SCAN_FILE_BYTES = 10 * 1024 * 1024
+_LOGGER = logging.getLogger("ops11x.audit_hardening")
 
 _RULE_CATALOG: dict[str, str] = {
     "OPS-SEC-001": "Zero cleartext secrets or private keys (OPS-ZERO-CLEARTEXT-SECRETS-01)",
     "OPS-IMG-001": "Container images must be pinned by immutable @sha256 digest",
+    "OPS-IMG-DOCKERFILE": "Dockerfile FROM images must be pinned by immutable @sha256 digest",
     "OPS-IMG-SYNTHETIC-DIGEST": "Container image @sha256 digests must be genuine, never synthetic placeholders",
     "OPS-EXP-001": "Datastores must never bind to 0.0.0.0 (OPS-ZERO-EXPOSURE-01)",
     "OPS-CNT-001": "Privileged containers are forbidden (OPS-RULE-ZERO)",
@@ -79,6 +86,10 @@ _RULE_CATALOG: dict[str, str] = {
     "OPS-GL-002": "GitLab CI include must pin immutable ref/SHA in protected ops-11x-templates",
     "OPS-GL-003": "GitLab CI deploy tokens require protected-branch rules guard",
     "OPS-GL-004": "GitLab CI production deploy jobs require when: manual (OPS-DEPLOY-GATE-01)",
+    "OPS-GH-001": "GitHub Actions uses: references must pin a 40-char commit SHA",
+    "OPS-GH-002": "GitHub workflows require least-privilege permissions and persist-credentials: false",
+    "OPS-GH-003": "GitHub workflows must not interpolate untrusted github.event.* expressions",
+    "OPS-GH-004": "GitHub deploy jobs require environment: production and pinned runners",
     "OPS-PII-001": "Greenmask config must not embed cleartext seeds/salts or raw DSN passwords",
     "OPS-PII-002": "Staging SQL fixtures must not contain unmasked PII (SEC-06 redacted)",
     "OPS-OBS-001": "CrowdSec must never mount /var/run/docker.sock or declare source: docker",
@@ -89,7 +100,7 @@ _RULE_CATALOG: dict[str, str] = {
     "OPS-K8S-003": "Production ArgoCD/Flux GitOps manifests require manual promotion gates",
     "OPS-AI-001": "LiteLLM Proxy is permanently forbidden; use Ollama + Bifrost (Apache-2.0)",
     "OPS-AI-002": "AI inference/gateway ports (11434/8085/4000) must never bind 0.0.0.0/host",
-    "OPS-AI-003": "AI gateway configs require SOPS/env API keys and positive budget_usd_monthly",
+    "OPS-AI-003": "AI gateway configs require SOPS/env API keys and positive budget caps",
 }
 
 
@@ -154,7 +165,9 @@ def _check_compose_service(
             )
         )
     cap_drop = svc_cfg.get("cap_drop")
-    has_drop_all = isinstance(cap_drop, list) and "ALL" in cap_drop
+    has_drop_all = isinstance(cap_drop, list) and any(
+        str(c).strip().upper() == "ALL" for c in cap_drop
+    )
     if not has_drop_all:
         findings.append(
             HardeningFinding(
@@ -254,6 +267,7 @@ _SPECIALIZED_AUDITORS: tuple[
 ] = (
     (_is_compose_or_obs_yaml, _audit_compose_all),
     (is_gitlab_ci_file, _wrap_uri_text(audit_gitlab_ci)),
+    (is_github_workflow_file, _wrap_uri_text(audit_github_workflow)),
     (is_crowdsec_acquis_file, _wrap_uri_text(audit_crowdsec_acquis)),
     (is_greenmask_file, _wrap_uri_text(audit_greenmask_config)),
     (is_staging_sql_file, _wrap_uri_text(audit_staging_sql)),
@@ -262,21 +276,46 @@ _SPECIALIZED_AUDITORS: tuple[
 )
 
 
+def _read_bounded_text(path: Path) -> str:
+    if path.stat().st_size > _MAX_SCAN_FILE_BYTES:
+        _LOGGER.warning("Skipping oversized file >10MiB: %s", path.name)
+        return ""
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
 def _scan_single_file(path: Path, workspace: Path) -> list[HardeningFinding]:
     uri = _sanitize_uri(path.relative_to(workspace).as_posix())
-    text = path.read_text(encoding="utf-8", errors="replace")
+    rel_path = Path(uri)
+    text = _read_bounded_text(path)
+    if not text:
+        return []
     hits = scan_file_lines(uri, text) + scan_litellm_lines(uri, text)
     for matcher, auditor in _SPECIALIZED_AUDITORS:
-        if matcher(path):
-            hits.extend(auditor(path, uri, text))
+        if matcher(rel_path):
+            hits.extend(auditor(rel_path, uri, text))
     return hits
+
+
+def _collect_dir_files(base: Path, filenames: list[str], workspace: Path) -> list[Path]:
+    return [
+        cand
+        for name in sorted(filenames)
+        if _is_scannable_regular_file(cand := base / name, workspace)
+    ]
+
+
+def _walk_workspace_files(workspace: Path) -> list[Path]:
+    files: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(workspace):
+        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS)
+        files.extend(_collect_dir_files(Path(dirpath), filenames, workspace))
+    return files
 
 
 def _scan_workspace_files(workspace: Path) -> list[HardeningFinding]:
     findings: list[HardeningFinding] = []
-    for path in sorted(workspace.rglob("*")):
-        if _is_scannable_regular_file(path, workspace):
-            findings.extend(_scan_single_file(path, workspace))
+    for path in _walk_workspace_files(workspace):
+        findings.extend(_scan_single_file(path, workspace))
     return findings
 
 
@@ -300,7 +339,7 @@ def audit_workspace(
                 "tool": {
                     "driver": {
                         "name": "ops-11x-hardening-auditor",
-                        "version": "1.2.0",
+                        "version": engine.__version__,
                         "informationUri": "https://github.com/tecno-consultores/ops-11x",
                         "rules": _build_sarif_rules(findings),
                     }
@@ -391,8 +430,12 @@ def _write_sarif_output(
     out_path: Path, sarif: dict[str, Any], has_blocking: bool
 ) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    rendered = json.dumps(sarif, indent=2, sort_keys=True)
-    out_path.write_text(rendered + "\n", encoding="utf-8")
+    rendered = json.dumps(sarif, indent=2, sort_keys=True) + "\n"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+    fd = os.open(out_path, flags, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(rendered)
+    os.chmod(out_path, 0o600)
     return 1 if has_blocking else 0
 
 
@@ -422,7 +465,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         return _run_audit_cli(args)
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         err = {
             "status": "ERROR",
             "diagnostic_code": "OPS-CLI-001",

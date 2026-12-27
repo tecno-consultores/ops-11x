@@ -82,7 +82,7 @@ def main() -> int:
             [
                 kcov_bin,
                 "--bash-dont-parse-binary-dir",
-                "--include-path=/app/packaging/deb-payloads,/app/scripts/run-dr-restore-drill.sh,/app/scripts/run-image-lab.sh,/app/scripts/run-qa11x-cli.sh",
+                "--include-path=/app/packaging/deb-payloads,/app/scripts",
                 str(kcov_dir),
                 str(runner),
                 "tests/bats/",

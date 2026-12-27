@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-060: Hardened Layer 2 Helm v2 application chart (Pod Security restricted).
+# REQ-060 / REQ-116: Hardened Layer 2 Helm v2 application chart (Pod Security restricted, multi-release safe).
 apiVersion: v2
 name: ops11x-app
-description: Sovereign hardened application chart enforcing Kubernetes Pod Security restricted, @sha256 pinning, and default-deny NetworkPolicy.
+description: Sovereign hardened application chart enforcing Kubernetes Pod Security restricted, @sha256 pinning, real Traefik OSHP Middleware, and default-deny NetworkPolicy.
 type: application
-version: 1.0.0
-appVersion: "1.0.0"
+version: 2.1.0
+appVersion: "2.1.0"

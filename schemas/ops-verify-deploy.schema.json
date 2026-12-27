@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ops-11x.tecnoconsultores.net/schemas/ops-verify-deploy.schema.json",
+  "title": "ops-11x Post-Deploy Live Verification Verdict (v1.0.0)",
+  "description": "Strictly read-only post-deploy verification verdict emitted by ops-11x verify-deploy and verify_live_deployment (REQ-101, REQ-109, OPS-DEPLOY-GATE-01).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "verdict",
+    "client",
+    "app",
+    "expected_digest",
+    "stateful",
+    "checks",
+    "blockers",
+    "markdown_summary",
+    "live_mutations_executed",
+    "verified_at_utc"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "verdict": {
+      "type": "string",
+      "enum": ["PASS", "FAIL"]
+    },
+    "client": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+    },
+    "app": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "expected_digest": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "stateful": {
+      "type": "boolean"
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["containers", "http_tls_oshp", "ports", "backup"],
+      "properties": {
+        "containers": {
+          "type": "string",
+          "enum": ["PASS", "FAIL"]
+        },
+        "http_tls_oshp": {
+          "type": "string",
+          "enum": ["PASS", "FAIL", "SKIPPED"]
+        },
+        "ports": {
+          "type": "string",
+          "enum": ["PASS", "FAIL"]
+        },
+        "backup": {
+          "type": "string",
+          "enum": ["PASS", "FAIL", "NOT_APPLICABLE"]
+        }
+      }
+    },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "markdown_summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "markdown_out": {
+      "type": "string",
+      "minLength": 1
+    },
+    "live_mutations_executed": {
+      "type": "integer",
+      "const": 0
+    },
+    "verified_at_utc": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    }
+  }
+}

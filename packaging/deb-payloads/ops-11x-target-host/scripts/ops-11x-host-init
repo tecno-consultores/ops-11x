@@ -1,40 +1,57 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-097: Idempotent ops-11x-target-host initialization CLI (`ops-11x-host-init init-app`).
+# REQ-097, REQ-111: Idempotent ops-11x-target-host initialization CLI (`ops-11x-host-init init-app`).
 # Dual-UX (--help, --json, 0 ANSI, fail-closed, anti-symlink, 0600 secrets, never secrets via argv).
 set -euo pipefail
 
 readonly ROOT_PREFIX="${OPS11X_ROOT_PREFIX:-}"
 readonly UFW_BIN="${OPS11X_UFW_BIN:-ufw}"
-readonly SLUG_RE='^[a-z0-9][a-z0-9-]{1,62}$'
+readonly SLUG_RE='^[a-z0-9][a-z0-9-]{0,62}$'
 readonly SERVICE_RE='^[a-z0-9][a-z0-9_.-]*$'
+readonly REPO_RE='^[a-z0-9][a-z0-9._/:@-]{1,254}$'
 readonly PUBKEY_RE='^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa)[[:space:]]+[A-Za-z0-9+/=]{32,}([[:space:]]+[^[:cntrl:]]+)?$'
-readonly FORCED_OPTS='command="/usr/local/lib/ops-11x/deploy-gate",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding'
+readonly FORCED_OPTS='command="/usr/local/lib/ops-11x/deploy-gate",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-user-rc'
 
 APP_SLUG=""
 COMPOSE_FILE=""
 SERVICE_NAME=""
+IMAGE_REPO=""
 DEPLOY_KEY_FILE=""
 SECRETS_FILE=""
 SECRETS_STDIN=0
 ENABLE_UFW=0
+ALLOW_HTTP80=0
+SSH_PORT=22
 LOCK_ROOT=0
 EMIT_RUNNER_FALLBACK=0
 JSON_MODE=0
+
+json_escape() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\n'/\\n}"
+  s="${s//$'\r'/\\r}"
+  s="${s//$'\t'/\\t}"
+  printf '%s' "${s}"
+}
 
 usage() {
   cat <<'EOF'
 Usage: ops-11x-host-init init-app --app <slug> --compose-file <path> --service <name> [options]
 
 Options:
-  --app <slug>              Lowercase application slug (2..63 chars)
+  --app <slug>              Lowercase application slug (1..63 chars)
   --compose-file <path>     Compose file under /srv, /opt, or /etc/ops-11x
   --service <name>          Compose service name
+  --image-repo <repo>       Optional container image repository (without tag/digest)
   --deploy-key-file <path>  File containing OpenSSH public key for ops-deploy forced-command
   --secrets-file <path>     File with runtime app secrets (written 0600 outside Git)
   --secrets-stdin           Read runtime app secrets from stdin (never pass secrets in argv)
-  --ufw                     Apply deny-by-default UFW allowlist (22/tcp, 443/tcp)
+  --ufw                     Apply deny-by-default UFW allowlist (SSH port + 443/tcp)
+  --ssh-port <port>         Custom SSH port for --ufw allowlist (default: 22)
+  --allow-http80            Also allow 80/tcp in --ufw (ACME HTTP-01 redirect)
   --lock-root               Install /etc/ssh/sshd_config.d/20-ops-11x-lock-root.conf (PermitRootLogin no)
   --emit-runner-fallback    Emit single-host containerized runner fallback compose unit
   --json                    Emit compact minified JSON output
@@ -49,7 +66,7 @@ emit_out() {
   local detail="$4"
   if [ "${JSON_MODE}" = "1" ]; then
     printf '{"schema_version":"1.0.0","command":"ops-11x-host-init","status":"%s","exit_code":%s,"diagnostic_code":"%s","app":"%s","detail":"%s"}\n' \
-      "${status}" "${code}" "${diag}" "${APP_SLUG}" "${detail}"
+      "$(json_escape "${status}")" "${code}" "$(json_escape "${diag}")" "$(json_escape "${APP_SLUG}")" "$(json_escape "${detail}")"
   else
     printf '[%s] ops-11x-host-init (%s): %s\n' "${status}" "${diag}" "${detail}"
   fi
@@ -67,6 +84,14 @@ assert_no_symlink() {
   local p="$1"
   if [ -L "${p}" ]; then
     fail_err 1 "OPS-INIT-SYMLINK" "Refusing symlink target: ${p}"
+  fi
+}
+
+maybe_chown_ops_deploy() {
+  local owner_spec="$1"
+  local target_path="$2"
+  if [ "$(id -u)" -eq 0 ] && id -u ops-deploy >/dev/null 2>&1; then
+    chown "${owner_spec}" "${target_path}"
   fi
 }
 
@@ -96,6 +121,11 @@ parse_args() {
         SERVICE_NAME="$2"
         shift 2
         ;;
+      --image-repo)
+        [ "$#" -ge 2 ] || fail_err 2 "OPS-CLI-001" "Missing value for --image-repo"
+        IMAGE_REPO="$2"
+        shift 2
+        ;;
       --deploy-key-file)
         [ "$#" -ge 2 ] || fail_err 2 "OPS-CLI-001" "Missing value for --deploy-key-file"
         DEPLOY_KEY_FILE="$2"
@@ -112,6 +142,15 @@ parse_args() {
         ;;
       --ufw)
         ENABLE_UFW=1
+        shift
+        ;;
+      --ssh-port)
+        [ "$#" -ge 2 ] || fail_err 2 "OPS-CLI-001" "Missing value for --ssh-port"
+        SSH_PORT="$2"
+        shift 2
+        ;;
+      --allow-http80)
+        ALLOW_HTTP80=1
         shift
         ;;
       --lock-root)
@@ -147,6 +186,12 @@ validate_inputs() {
   if [[ "${COMPOSE_FILE}" == *".."* ]] || [[ ! "${COMPOSE_FILE}" =~ ^/(srv|opt|etc/ops-11x)/ ]]; then
     fail_err 2 "OPS-INIT-003" "COMPOSE_FILE must be under /srv, /opt, or /etc/ops-11x without .."
   fi
+  if [ -n "${IMAGE_REPO}" ] && [[ ! "${IMAGE_REPO}" =~ ${REPO_RE} ]]; then
+    fail_err 2 "OPS-INIT-004" "Invalid --image-repo format"
+  fi
+  if [[ ! "${SSH_PORT}" =~ ^[0-9]+$ ]] || [ "${SSH_PORT}" -lt 1 ] || [ "${SSH_PORT}" -gt 65535 ]; then
+    fail_err 2 "OPS-INIT-005" "Invalid --ssh-port (must be 1..65535)"
+  fi
 }
 
 register_app_env() {
@@ -155,13 +200,20 @@ register_app_env() {
   install -d -m 0750 "${apps_dir}" "${state_dir}"
   local env_file="${apps_dir}/${APP_SLUG}.env"
   assert_no_symlink "${env_file}"
-  cat >"${env_file}" <<EOF
-COMPOSE_FILE=${COMPOSE_FILE}
-SERVICE_NAME=${SERVICE_NAME}
-IMAGE_VAR=OPS11X_APP_IMAGE
-STATE_FILE=/var/lib/ops-11x/state/${APP_SLUG}.state
-EOF
+  {
+    printf 'COMPOSE_FILE=%s\n' "${COMPOSE_FILE}"
+    printf 'SERVICE_NAME=%s\n' "${SERVICE_NAME}"
+    if [ -n "${IMAGE_REPO}" ]; then
+      printf 'IMAGE_REPO=%s\n' "${IMAGE_REPO}"
+    fi
+    printf 'IMAGE_VAR=OPS11X_APP_IMAGE\n'
+    printf 'STATE_FILE=/var/lib/ops-11x/state/%s.state\n' "${APP_SLUG}"
+    if [ -n "${SECRETS_FILE}" ] || [ "${SECRETS_STDIN}" = "1" ]; then
+      printf 'SECRETS_FILE=/etc/ops-11x/secrets/%s.env\n' "${APP_SLUG}"
+    fi
+  } >"${env_file}"
   chmod 0640 "${env_file}"
+  maybe_chown_ops_deploy "root:ops-deploy" "${env_file}"
 }
 
 install_deploy_key() {
@@ -184,6 +236,8 @@ install_deploy_key() {
     printf '%s\n' "${entry}" >>"${auth_file}"
   fi
   chmod 0600 "${auth_file}"
+  maybe_chown_ops_deploy "ops-deploy:ops-deploy" "${ssh_dir}"
+  maybe_chown_ops_deploy "ops-deploy:ops-deploy" "${auth_file}"
 }
 
 install_secrets() {
@@ -209,8 +263,11 @@ apply_optional_hardening() {
   if [ "${ENABLE_UFW}" = "1" ]; then
     "${UFW_BIN}" default deny incoming >/dev/null
     "${UFW_BIN}" default allow outgoing >/dev/null
-    "${UFW_BIN}" allow 22/tcp >/dev/null
+    "${UFW_BIN}" allow "${SSH_PORT}/tcp" >/dev/null
     "${UFW_BIN}" allow 443/tcp >/dev/null
+    if [ "${ALLOW_HTTP80}" = "1" ]; then
+      "${UFW_BIN}" allow 80/tcp >/dev/null
+    fi
     "${UFW_BIN}" --force enable >/dev/null
   fi
   if [ "${LOCK_ROOT}" = "1" ]; then
@@ -220,6 +277,11 @@ apply_optional_hardening() {
     assert_no_symlink "${lock_file}"
     printf '# REQ-097: Root SSH login disabled after admin/deploy bootstrap\nPermitRootLogin no\n' >"${lock_file}"
     chmod 0644 "${lock_file}"
+    if [ -z "${ROOT_PREFIX}" ] && [ "$(id -u)" -eq 0 ] && command -v sshd >/dev/null 2>&1; then
+      if sshd -t 2>/dev/null && command -v systemctl >/dev/null 2>&1; then
+        systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
+      fi
+    fi
   fi
   if [ "${EMIT_RUNNER_FALLBACK}" = "1" ]; then
     local tpl="${ROOT_PREFIX}/etc/ops-11x/single-host-runner.compose.yml.template"

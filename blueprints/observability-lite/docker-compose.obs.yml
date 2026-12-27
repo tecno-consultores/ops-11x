@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-050: Hardened observability-lite stack (< 1 GB RAM budget: 928 MiB <= 1024 MiB).
+# REQ-050, REQ-114: Hardened observability-lite stack (< 1 GB RAM budget: 928 MiB <= 1024 MiB).
 # Zero Docker socket mounts, zero external cache broker, zero 0.0.0.0 exposure (OPS-RULE-ZERO / OPS-ZERO-EXPOSURE-01).
+# Host-prepared non-root UID directories (zero root init-containers):
+#   install -d -o 65534 -g 65534 -m 0750 "${OPS11X_OBS_DATA_DIR}/vm" "${OPS11X_OBS_DATA_DIR}/vl"
+#   install -d -o 1000 -g 1000 -m 0750 "${OPS11X_OBS_DATA_DIR}/crowdsec-db" "${OPS11X_OBS_DATA_DIR}/crowdsec-cfg"
+#   install -d -o 65532 -g 65532 -m 0750 "${OPS11X_OBS_DATA_DIR}/beszel"
 services:
   victoriametrics:
     image: "victoriametrics/victoria-metrics:v1.114.0@sha256:227ad53fd57a4b4430624898a1be0cac39431e1235fa0dc92f567cce38969344"
@@ -14,6 +18,8 @@ services:
     mem_limit: 128m
     pids_limit: 64
     restart: unless-stopped
+    environment:
+      APP_INTERNAL_METRICS_TARGET: "${APP_INTERNAL_METRICS_TARGET:-app.obs_internal:9090}"
     command:
       - "-storageDataPath=/victoria-metrics-data"
       - "-retentionPeriod=30d"
@@ -25,7 +31,7 @@ services:
       - "127.0.0.1:8428:8428"
     volumes:
       - "./prometheus-scrape.yml:/etc/prometheus/prometheus.yml:ro"
-      - "vm_data:/victoria-metrics-data:rw"
+      - "${OPS11X_OBS_DATA_DIR:-/var/lib/ops-11x/obs}/vm:/victoria-metrics-data:rw"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8428/health >/dev/null || exit 1"]
       interval: 30s
@@ -54,7 +60,7 @@ services:
     ports:
       - "127.0.0.1:9428:9428"
     volumes:
-      - "vl_data:/victoria-logs-data:rw"
+      - "${OPS11X_OBS_DATA_DIR:-/var/lib/ops-11x/obs}/vl:/victoria-logs-data:rw"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9428/health >/dev/null || exit 1"]
       interval: 30s
@@ -76,14 +82,16 @@ services:
     restart: unless-stopped
     environment:
       PORT: "8000"
-      DATABASE_URL: "${GLITCHTIP_DATABASE_URL}"
-      SECRET_KEY: "${GLITCHTIP_SECRET_KEY}"
+      WEB_CONCURRENCY: "1"
+      CELERY_TASK_ALWAYS_EAGER: "true"
+      DATABASE_URL: "${GLITCHTIP_DATABASE_URL:?required}"
+      SECRET_KEY: "${GLITCHTIP_SECRET_KEY:?required}"
       CACHE_URL: "locmem://"
       GLITCHTIP_DOMAIN: "${GLITCHTIP_DOMAIN:-https://errors.internal.invalid}"
       EMAIL_URL: "${GLITCHTIP_EMAIL_URL:-consolemail://}"
       ENABLE_USER_REGISTRATION: "false"
     tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev,size=32m
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
@@ -111,14 +119,16 @@ services:
       DISABLE_ONLINE_API: "${CROWDSEC_DISABLE_ONLINE_API:-true}"
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=32m
+      - /run:rw,noexec,nosuid,nodev,size=16m
+      - /var/log:rw,noexec,nosuid,nodev,size=32m
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
       - "./crowdsec-acquis.yaml:/etc/crowdsec/acquis.yaml:ro"
-      - "/var/log/traefik/access.log:/var/log/traefik/access.log:ro"
-      - "/var/log/auth.log:/var/log/auth.log:ro"
-      - "crowdsec_db:/var/lib/crowdsec/data:rw"
-      - "crowdsec_cfg:/etc/crowdsec:rw"
+      - "/var/log/traefik:/var/log/host-traefik:ro"
+      - "/var/log/ops-11x-auth:/var/log/host-auth:ro"
+      - "${OPS11X_OBS_DATA_DIR:-/var/lib/ops-11x/obs}/crowdsec-db:/var/lib/crowdsec/data:rw"
+      - "${OPS11X_OBS_DATA_DIR:-/var/lib/ops-11x/obs}/crowdsec-cfg:/etc/crowdsec:rw"
     healthcheck:
       test: ["CMD", "cscli", "lapi", "status"]
       interval: 30s
@@ -126,6 +136,7 @@ services:
       retries: 3
     networks:
       - obs_internal
+      - obs_egress
 
   beszel-hub:
     image: "henrygd/beszel:0.10.2@sha256:ea909d20f1526ae2ae27f616a9dcfbb3378f68e65873213dc74f5bbe38f4e863"
@@ -143,14 +154,15 @@ services:
     ports:
       - "127.0.0.1:8090:8090"
     volumes:
-      - "beszel_data:/beszel_data:rw"
+      - "${OPS11X_OBS_DATA_DIR:-/var/lib/ops-11x/obs}/beszel:/beszel_data:rw"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8090/api/health >/dev/null || exit 1"]
+      test: ["CMD", "/beszel", "health", "--url", "http://127.0.0.1:8090"]
       interval: 30s
       timeout: 5s
       retries: 3
     networks:
       - obs_internal
+      - obs_egress
 
 networks:
   obs_internal:
@@ -158,10 +170,3 @@ networks:
     internal: true
   obs_egress:
     driver: bridge
-
-volumes:
-  vm_data:
-  vl_data:
-  crowdsec_db:
-  crowdsec_cfg:
-  beszel_data:

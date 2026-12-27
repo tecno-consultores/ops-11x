@@ -1,20 +1,22 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Tecno Consultores
-// REQ-022 / QA-CLI-TTY-01: Dual CLI/MCP entrypoint exiting immediately on interactive TTY without --stdio.
+// REQ-022, REQ-110 / QA-CLI-TTY-01: Dual CLI/MCP entrypoint exiting immediately on interactive TTY without --stdio.
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { runDoctorCli } from "./doctor";
+import type { PythonRuntimeResolution, PythonVersionProbeResult } from "./engineBridge";
 import { createOpsMcpServer, OPS11X_MCP_TOOL_NAMES } from "./server";
-import type { DnsLookupAllFn } from "./updateCheck";
+import { PACKAGE_VERSION, type DnsLookupAllFn } from "./updateCheck";
 import { runUpgradeCli } from "./upgrade";
 
 export const CLI_USAGE_TEXT = [
-  "@sinfallas/mcp-ops-11x v2.0.0 — Sovereign Infrastructure Read-Only MCP Server (OPS-DEPLOY-GATE-01)",
+  `@sinfallas/mcp-ops-11x v${PACKAGE_VERSION} — Sovereign Infrastructure Read-Only MCP Server (OPS-DEPLOY-GATE-01)`,
   "",
   "Usage:",
   "  mcp-ops-11x --stdio                             Start MCP server over stdio transport (8 RO/plan/gate/verify + 1 opt-in scaffold)",
   "  mcp-ops-11x --json                              Emit deterministic JSON server/tool catalog and exit 0",
+  "  mcp-ops-11x --version                           Print package version and exit 0",
   "  mcp-ops-11x doctor [--live] [--offline] [--json]  Check Python engine, _npx caches & npm/PyPI updates",
   "  mcp-ops-11x upgrade [--cache-only] [--offline] [--dry-run] [--json]  Prune stale _npx caches & print safe upgrade commands",
   "  mcp-ops-11x --help                              Show this usage message and exit 0",
@@ -26,7 +28,7 @@ export const CLI_USAGE_TEXT = [
   `Exposed tools (${OPS11X_MCP_TOOL_NAMES.length}/9): ${OPS11X_MCP_TOOL_NAMES.join(", ")}`,
 ].join("\n");
 
-const ALLOWED_FLAGS = new Set(["--help", "-h", "--stdio", "--json"]);
+const ALLOWED_FLAGS = new Set(["--help", "-h", "--stdio", "--json", "--version", "-v"]);
 
 export interface CliRuntime {
   argv: string[];
@@ -39,7 +41,10 @@ export interface CliRuntime {
   npmDnsLookupFn?: DnsLookupAllFn;
   pypiFetchFn?: typeof fetch;
   pypiDnsLookupFn?: DnsLookupAllFn;
-  resolvePythonFn?: () => { pythonBin: string; useRepoPythonPath: boolean };
+  resolvePythonFn?: () => PythonRuntimeResolution;
+  probePythonVersionFn?: (
+    runtime: PythonRuntimeResolution,
+  ) => Promise<PythonVersionProbeResult>;
   writeStdout: (text: string) => void;
   writeStderr?: (text: string) => void;
   startStdio: () => Promise<void>;
@@ -60,6 +65,7 @@ export async function runCli(runtime: CliRuntime): Promise<number> {
       pypiFetchFn: runtime.pypiFetchFn,
       pypiDnsLookupFn: runtime.pypiDnsLookupFn,
       resolvePythonFn: runtime.resolvePythonFn,
+      probePythonVersionFn: runtime.probePythonVersionFn,
       writeStdout: runtime.writeStdout,
       writeStderr: writeErr,
     });
@@ -94,6 +100,10 @@ export async function runCli(runtime: CliRuntime): Promise<number> {
     );
     return 2;
   }
+  if (runtime.argv.includes("--version") || runtime.argv.includes("-v")) {
+    runtime.writeStdout(`${PACKAGE_VERSION}\n`);
+    return 0;
+  }
   if (runtime.argv.includes("--json")) {
     runtime.writeStdout(
       `${JSON.stringify({
@@ -102,7 +112,7 @@ export async function runCli(runtime: CliRuntime): Promise<number> {
         status: "PASS",
         exit_code: 0,
         diagnostic_code: "OPS-MCP-000",
-        version: "2.0.0",
+        version: PACKAGE_VERSION,
         tools_count: OPS11X_MCP_TOOL_NAMES.length,
         tools_ceiling: 9,
         tools: [...OPS11X_MCP_TOOL_NAMES],
@@ -131,12 +141,32 @@ if (require.main === module) {
     startStdio: async () => {
       const server = createOpsMcpServer();
       const transport = new StdioServerTransport();
+      const shutdown = (): void => {
+        void server.close().finally(() => process.exit(0));
+      };
+      process.once("SIGINT", shutdown);
+      process.once("SIGTERM", shutdown);
       await server.connect(transport);
     },
-  }).then((code) => {
-    if (code !== 0) {
-      process.exitCode = code;
-    }
-  });
+  })
+    .then((code) => {
+      if (code !== 0) {
+        process.exitCode = code;
+      }
+    })
+    .catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      process.stderr.write(
+        `${JSON.stringify({
+          schema_version: "1.0.0",
+          command: "mcp-ops-11x",
+          status: "ERROR",
+          exit_code: 1,
+          diagnostic_code: "OPS-MCP-FATAL",
+          error: msg,
+        })}\n`,
+      );
+      process.exitCode = 1;
+    });
 }
 /* node:coverage enable */

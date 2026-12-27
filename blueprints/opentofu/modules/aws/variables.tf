@@ -1,29 +1,35 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-027: AWS module input contract (zero static AWS access keys).
+# REQ-027 / REQ-116: AWS module input contract (zero static AWS access keys).
 
 variable "client" {
-  type = string
+  type        = string
+  description = "Lowercase client slug identifier matching client-topology.yaml."
 }
 
 variable "environment" {
-  type = string
+  type        = string
+  description = "Deployment environment (development, staging, production, lab)."
 }
 
 variable "vpc_id" {
-  type = string
+  type        = string
+  description = "Target AWS VPC ID hosting the private workload subnets."
 }
 
 variable "private_subnet_id" {
-  type = string
+  type        = string
+  description = "Private AWS subnet ID for EC2 node placement (zero public IPs)."
 }
 
 variable "ami_id" {
-  type = string
+  type        = string
+  description = "Pinned Ubuntu LTS AMI ID."
 }
 
 variable "ssh_key_name" {
-  type = string
+  type        = string
+  description = "AWS EC2 key pair name for break-glass SSH access."
 }
 
 variable "admin_cidr" {
@@ -41,6 +47,18 @@ variable "egress_cidrs" {
   type        = list(string)
   default     = ["10.0.0.0/8"]
   description = "Explicit outbound CIDR ranges allowed for package/registry egress."
+}
+
+variable "dns_egress_cidrs" {
+  type        = list(string)
+  default     = ["10.0.0.0/8"]
+  description = "Explicit VPC resolver CIDRs allowed for outbound DNS (UDP/TCP 53)."
+}
+
+variable "ntp_egress_cidrs" {
+  type        = list(string)
+  default     = ["169.254.169.123/32"]
+  description = "Explicit NTP server CIDRs allowed for outbound time sync (AWS Time Sync Service default)."
 }
 
 variable "ubuntu_codename" {
@@ -69,4 +87,5 @@ variable "nodes" {
       vlan    = optional(number, 10)
     })
   }))
+  description = "Normalized map of AWS workload nodes."
 }

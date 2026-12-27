@@ -6,7 +6,7 @@
 > 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](0001-record-architecture-decisions.es.md)
 
 - **Date:** 2026-12-15
-- **Status:** Accepted
+- **Status:** Accepted (Provisioning/CD portions partially superseded by [ADR-0002](0002-simplified-hybrid-stack-no-ansible-cloud-tofu.md) in `v2.0.0+`, which retired Ansible/Semaphore and `bpg/proxmox`)
 - **Deciders:** Tecno Consultores (`ops-11x` Architecture Ratification 12/12)
 
 ## Context

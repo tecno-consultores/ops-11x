@@ -41,7 +41,9 @@ from engine.inspect_topology import inspect_workspace_topology
 
 def _find_repo_root() -> Path:
     for parent in Path(__file__).resolve().parents:
-        if (parent / "schemas" / "client-topology.schema.json").is_file():
+        if (parent / "schemas" / "client-topology.schema.json").is_file() and (
+            parent / "blueprints"
+        ).is_dir():
             return parent
     return Path(__file__).resolve().parents[2]
 
@@ -268,7 +270,7 @@ def test_req062_req063_ai_gateway_blueprints_and_role() -> None:
         in compose
     )
     assert (
-        "maximhq/bifrost@sha256:1d0a243bf1d1c3e52c4673e0b8a0fca937774c3172e46023d1b5865cde76352e"
+        "maximhq/bifrost:v2.9.2@sha256:1d0a243bf1d1c3e52c4673e0b8a0fca937774c3172e46023d1b5865cde76352e"
         in compose
     )
     assert "4f1d2e3a" not in compose
@@ -276,9 +278,10 @@ def test_req062_req063_ai_gateway_blueprints_and_role() -> None:
     assert "127.0.0.1:11434:11434" in compose
     assert "127.0.0.1:8085:8085" in compose
     assert "litellm" not in compose.lower()
-    assert cfg["gateway"] == "bifrost"
-    assert cfg["budget_usd_monthly"] > 0
-    assert cfg["metrics"]["enabled"] is True
+    assert cfg["$schema"] == "https://www.getbifrost.ai/schema"
+    assert cfg["client"]["allow_direct_keys"] is False
+    assert cfg["governance"]["budgets"][0]["max_limit"] > 0
+    assert cfg["governance"]["virtual_keys"][0]["is_active"] is True
     assert "rateLimit:" in route
     assert "ipAllowList:" in route
     assert "http://bifrost:8085" in route
@@ -339,6 +342,9 @@ def test_req064_req065_ops_k8s_auditor_and_edge_cases(tmp_path: Path) -> None:
     assert bad_vals_parse[0].rule_id == "OPS-K8S-001"
 
     # Clean Pod, CronJob, List, staging ArgoCD/Flux (non-prod exempt from OPS-K8S-003)
+    clean_real_digest = (
+        "sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d"
+    )
     clean_k8s = (
         "apiVersion: v1\n"
         "kind: Namespace\n"
@@ -365,7 +371,7 @@ def test_req064_req065_ops_k8s_auditor_and_edge_cases(tmp_path: Path) -> None:
         "      type: RuntimeDefault\n"
         "  containers:\n"
         "    - name: app\n"
-        f'      image: "registry.internal/app@{DIGEST_1}"\n'
+        f'      image: "registry.internal/app@{clean_real_digest}"\n'
         "      securityContext:\n"
         "        allowPrivilegeEscalation: false\n"
         "        readOnlyRootFilesystem: true\n"
@@ -389,7 +395,7 @@ def test_req064_req065_ops_k8s_auditor_and_edge_cases(tmp_path: Path) -> None:
         "          automountServiceAccountToken: false\n"
         "          initContainers:\n"
         "            - name: init\n"
-        f'              image: "registry.internal/init@{DIGEST_1}"\n'
+        f'              image: "registry.internal/init@{clean_real_digest}"\n'
         "              securityContext:\n"
         "                runAsNonRoot: true\n"
         "                runAsUser: 10001\n"
@@ -777,8 +783,8 @@ def test_req067_req068_req069_req070_fleet_freeze_guides_calm_and_lab() -> None:
     assert "ansible-playbook" not in probes_blob
     assert "ansible-lint" not in probes_blob
 
-    # REQ-068 / REQ-091 / REQ-103: Historical v1.0.0 freeze preserved + live v2.0.0 contract freeze
-    assert engine.__version__ == "2.0.0"
+    # REQ-068 / REQ-091 / REQ-103: Historical v1.0.0 freeze preserved + live v2.1.0 engine
+    assert engine.__version__ == "2.1.0"
     trunc_hits = scan_file_lines("c.yml", 'image: "nginx@sha256:short"\n')
     assert any(h.rule_id == "OPS-IMG-001" for h in trunc_hits)
     bad_roles_topo = _base_m4_topology()
@@ -803,9 +809,9 @@ def test_req067_req068_req069_req070_fleet_freeze_guides_calm_and_lab() -> None:
     assert freeze_v1["mcp_tools_catalog_sha256"] == expected_v1_cat
 
     freeze = json.loads(
-        (REPO_ROOT / "contracts/v2.0.0-freeze.json").read_text(encoding="utf-8")
+        (REPO_ROOT / "contracts/v2.1.0-freeze.json").read_text(encoding="utf-8")
     )
-    assert freeze["release"] == "v2.0.0"
+    assert freeze["release"] == "v2.1.0"
     assert freeze["mcp_tools_ceiling"] == 9
     assert len(freeze["mcp_tools"]) == 9
     expected_catalog_sha = hashlib.sha256(
@@ -1064,13 +1070,20 @@ def test_req065_isolated_pod_level_security_checks(
 def test_req065_isolated_helm_values_and_gitops_guards() -> None:
     """REQ-065: Isolated Helm values.yaml, Flux GitRepository, and env-label assertions."""
     clean_vals: dict[str, Any] = {
-        "image": {"digest": f"sha256:{'b' * 64}"},
+        "image": {
+            "digest": "sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d"
+        },
         "podSecurityContext": {"runAsNonRoot": True, "runAsUser": 10001},
         "securityContext": {"runAsNonRoot": True, "runAsUser": 10001},
         "resources": {"limits": {"cpu": "200m", "memory": "256Mi"}},
     }
     assert audit_helm_values("values.yaml", clean_vals) == []
     assert audit_helm_values("values.yaml", {}) == []
+    synth_vals = copy.deepcopy(clean_vals)
+    synth_vals["image"] = {"digest": f"sha256:{'b' * 64}"}
+    assert any(
+        h.rule_id == "OPS-K8S-002" for h in audit_helm_values("values.yaml", synth_vals)
+    )
 
     bad_img = copy.deepcopy(clean_vals)
     bad_img["image"] = {"digestSha256": "abc"}

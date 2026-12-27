@@ -292,7 +292,7 @@ def test_req_034_analyze_plan_opentofu_ansible_compose_and_squawk(
     assert res["risk_level"] == "DESTRUCTIVE"
     assert res["blocked"] is True
     assert len(res["destructive_targets"]) == 2
-    assert analyze_main(["--plan", str(tf_plan)]) == 2
+    assert analyze_main(["--plan", str(tf_plan)]) == 1
     assert analyze_main(["--plan", str(tf_plan), "--backup-override-verified"]) == 0
 
     # Low / Medium / High OpenTofu plans
@@ -431,7 +431,7 @@ def test_req_034_analyze_plan_opentofu_ansible_compose_and_squawk(
     lock_res = analyze_plan(squawk_lock)
     assert lock_res["risk_level"] == "DESTRUCTIVE"
     assert lock_res["blocked"] is True
-    assert analyze_main(["--plan", str(squawk_lock)]) == 2
+    assert analyze_main(["--plan", str(squawk_lock)]) == 1
 
     # Null resource_changes fails closed with PlanAnalysisError
     null_rc = tmp_path / "null-rc.json"
@@ -565,7 +565,7 @@ def test_req_036_dr_restore_verified_and_fail_closed_cases(tmp_path: Path) -> No
     miss = verify_dr_restore(topo, DrVerifyOptions(now_utc=now))
     assert miss["verdict"] == "UNVERIFIED"
     assert "run-dr-restore-drill.sh" in miss["operator_drill_command"]
-    assert dr_main(["--topology", str(topo)]) == 2
+    assert dr_main(["--topology", str(topo)]) == 1
 
     # Nonexistent report file + malformed JSON + non-object + invalid topology
     assert (

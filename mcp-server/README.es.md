@@ -5,7 +5,7 @@
 
 > 🌐 **Idioma:** [🇬🇧 Read in English (Canonical)](README.md) · **Español (Espejo 1:1)** · 📚 **[Documentación Completa (`docs-11x`)](https://docs-11x.tecnoconsultores.net/es/mcp/ops-11x-tools/)**
 
-Adaptador MCP ligero en TypeScript (`@modelcontextprotocol/sdk` + `zod`) que expone el techo congelado de **`9/9` herramientas** de [`tecno-consultores/ops-11x`](https://github.com/tecno-consultores/ops-11x) (`v2.0.0`) por `stdio` bajo **`OPS-DEPLOY-GATE-01`** (cero SSH en vivo, cero `tofu apply` y cero mutaciones autónomas en producción).
+Adaptador MCP ligero en TypeScript (`@modelcontextprotocol/sdk` + `zod`) que expone el techo congelado de **`9/9` herramientas** de [`tecno-consultores/ops-11x`](https://github.com/tecno-consultores/ops-11x) (`v2.1.0`) por `stdio` bajo **`OPS-DEPLOY-GATE-01`** (cero SSH en vivo, cero `tofu apply` y cero mutaciones autónomas en producción).
 
 ## Cómo Funciona (Adaptador Ligero → Motor Python `ops-11x`)
 
@@ -34,8 +34,11 @@ pip install ops-11x
 ## Uso Rápido
 
 ```bash
-# Inspeccionar el catálogo congelado de 9 tools en JSON determinista
+# Inspeccionar el catálogo congelado de 9 tools, diagnosticar instalación o actualizar
 npx -y @sinfallas/mcp-ops-11x --json
+npx -y @sinfallas/mcp-ops-11x doctor --live --json
+npx -y @sinfallas/mcp-ops-11x upgrade --cache-only --dry-run --json
+npx -y @sinfallas/mcp-ops-11x --version
 
 # Iniciar servidor MCP por stdio acotado a workspaces aprobados
 OPS11X_WORKSPACE_ROOTS="/ruta/a/cliente-ops" \
@@ -63,7 +66,7 @@ OPS11X_WORKSPACE_ROOTS="/ruta/a/cliente-ops" \
 | Tool | Modo | Propósito |
 | :--- | :--- | :--- |
 | `inspect_infra_topology` | Solo Lectura | Valida `client-topology.yml` frente al esquema `v2.0` (compat `v1.0`) y resuelve `provisioner` |
-| `audit_infra_hardening` | Solo Lectura | Audita Compose/GitLab/K8s/IA/Greenmask/Obs → `SARIF 2.1.0` redactado (`SEC-06`) |
+| `audit_infra_hardening` | Solo Lectura | Audita Compose/Dockerfiles/GitLab/GitHub/K8s/IA/Greenmask/Obs → `SARIF 2.1.0` redactado (`SEC-06`) |
 | `analyze_plan_blast_radius` | Solo Lectura | Clasifica planes OpenTofu Cloud, Compose y Squawk PG17 (`LOW..DESTRUCTIVE`) |
 | `evaluate_deploy_gate` | Compuerta RO | Emite veredicto `GO` / `NO_GO` validando respaldos, `@sha256:` `N-1` y atestaciones QA-11X opcionales |
 | `generate_release_runbook` | Plan / Runbook | Emite comandos humanos seguros (`ssh_forced_command`), referencia DEB822 y rollback `< 15s` |

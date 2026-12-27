@@ -161,7 +161,7 @@ def test_dr_restore_schema_integrity_sla_and_cli(
         == 0
     )
     assert "[PASS] engine.dr_restore (OPS-DR-000)" in capsys.readouterr().out
-    assert dr_main(["--topology", str(topo)]) == 2
+    assert dr_main(["--topology", str(topo)]) == 1
     out_fail = json.loads(capsys.readouterr().out)
     assert out_fail["verdict"] == "UNVERIFIED"
     assert any("No dr_restore_report.json provided" in b for b in out_fail["blockers"])
@@ -413,7 +413,7 @@ def test_audit_hardening_workspace_compose_rules_and_cli(
     assert sarif["version"] == "2.1.0"
     driver = sarif["runs"][0]["tool"]["driver"]
     assert driver["name"] == "ops-11x-hardening-auditor"
-    assert driver["version"] == "1.2.0"
+    assert driver["version"] == "2.1.0"
     rules_map = {r["id"]: r["shortDescription"]["text"] for r in driver["rules"]}
     assert rules_map["CUSTOM-EXT-9"] == "External rule CUSTOM-EXT-9"
     assert "read_only: true" in rules_map["OPS-CNT-002"]
@@ -468,7 +468,7 @@ def test_audit_drift_tls_oshp_iac_errors_and_cli(
 
     clean = audit_drift(topo, DriftOptions(observed_state_path=snap))
     assert clean["runs"][0]["tool"]["driver"]["name"] == "ops-11x-audit-drift"
-    assert clean["runs"][0]["tool"]["driver"]["version"] == "1.2.0"
+    assert clean["runs"][0]["tool"]["driver"]["version"] == "2.1.0"
     assert clean["runs"][0]["results"] == []
 
     dirty_obs: dict[str, Any] = {
@@ -550,10 +550,10 @@ def test_audit_drift_tls_oshp_iac_errors_and_cli(
         drift_main(
             ["--topology", str(topo), "--observed-state", str(snap), "--summary"]
         )
-        == 0
+        == 1
     )
     drift_out = json.loads(capsys.readouterr().out)
     assert drift_out["total"] == 1
     assert drift_out["report_path"].endswith("ops-11x-drift.sarif")
     assert drift_main(["--topology", str(topo)]) == 2
-    assert json.loads(capsys.readouterr().out)["diagnostic_code"] == "OPS-DRIFT-002"
+    assert json.loads(capsys.readouterr().err)["diagnostic_code"] == "OPS-DRIFT-002"

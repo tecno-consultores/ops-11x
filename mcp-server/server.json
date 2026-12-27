@@ -3,7 +3,7 @@
   "name": "io.github.tecno-consultores/mcp-ops-11x",
   "title": "Ops-11X Sovereign Infrastructure MCP",
   "description": "Read-only, plan, deploy-gate & verify-deploy MCP for ops-11x: 9 tools, SARIF 2.1.0, zero mutation.",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "websiteUrl": "https://ops-11x.tecnoconsultores.net/",
   "repository": {
     "url": "https://github.com/tecno-consultores/ops-11x",
@@ -15,7 +15,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@sinfallas/mcp-ops-11x",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
@@ -36,6 +36,14 @@
           "placeholder": "/usr/bin/python3.12"
         },
         {
+          "name": "OPS11X_OFFLINE",
+          "description": "Set to 1 to force zero-egress offline mode for doctor and upgrade registry checks.",
+          "isRequired": false,
+          "isSecret": false,
+          "default": "0",
+          "choices": ["0", "1"]
+        },
+        {
           "name": "OPS11X_DRIFT_ALLOW_CIDRS",
           "description": "Optional comma-separated IPv4/IPv6 CIDR allowlist for opt-in read-only live drift checks (RFC1918 denied by default).",
           "isRequired": false,
@@ -51,11 +59,26 @@
         },
         {
           "name": "OPS11X_REQUIRE_HMAC",
-          "description": "Set to 1 to enforce fail-closed HMAC verification on QA-11X attestation sidecars.",
+          "description": "Enforce fail-closed HMAC verification on QA-11X attestation sidecars (default 1 in production).",
+          "isRequired": false,
+          "isSecret": false,
+          "default": "1",
+          "choices": ["0", "1"]
+        },
+        {
+          "name": "OPS11X_ALLOW_UNSIGNED_ATTESTATION",
+          "description": "Explicit opt-in (1) to allow unsigned attestations only in non-production environments.",
           "isRequired": false,
           "isSecret": false,
           "default": "0",
           "choices": ["0", "1"]
+        },
+        {
+          "name": "OPS11X_COSIGN_BIN",
+          "description": "Optional explicit absolute path to the cosign binary for hybrid cosign verify-blob verification.",
+          "isRequired": false,
+          "isSecret": false,
+          "placeholder": "/usr/bin/cosign"
         },
         {
           "name": "OPS11X_COSIGN_PUBLIC_KEY",
@@ -77,6 +100,13 @@
           "isRequired": false,
           "isSecret": false,
           "placeholder": "https://token.actions.githubusercontent.com"
+        },
+        {
+          "name": "SSL_CERT_FILE",
+          "description": "Optional path to a corporate/internal CA bundle PEM for read-only live HTTPS probes.",
+          "isRequired": false,
+          "isSecret": false,
+          "placeholder": "/etc/ssl/certs/ca-certificates.crt"
         }
       ]
     }

@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-115: 3-Layer App Repository Consumer Template for GitHub Actions (reusable workflows pinned by SHA-40).
+# Replace the placeholder 40-char commit SHA below with your protected ops-11x-templates v2.1.0 release commit SHA.
+name: ops-11x-app-delivery
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qa_verdict_gate:
+    uses: tecno-consultores/ops-11x-templates/.github/workflows/ops-11x-qa-gate.yml@8bd019f000000000000000000000000000000000 # v2.1.0 (pin release SHA-40)
+    with:
+      require_qa11x_verdict: true
+      attestation_path: ".agents/artifacts/pr_verdict_attestation.json"
+      dr_receipt_path: ".agents/artifacts/dr-restore-receipt.json"
+    secrets:
+      OPS11X_ATTESTATION_HMAC_KEY: ${{ secrets.OPS11X_ATTESTATION_HMAC_KEY }}
+      OPS11X_FLEET_HMAC_KEY: ${{ secrets.OPS11X_FLEET_HMAC_KEY }}
+      OPS11X_COSIGN_PUBLIC_KEY: ${{ secrets.OPS11X_COSIGN_PUBLIC_KEY }}
+
+  build_immutable_image:
+    needs: [qa_verdict_gate]
+    permissions:
+      contents: read
+      packages: write
+    uses: tecno-consultores/ops-11x-templates/.github/workflows/profile-a-ghcr.yml@8bd019f000000000000000000000000000000000 # v2.1.0 (pin release SHA-40)
+    with:
+      image_name: "ghcr.io/example-org/my-service"
+
+  deploy_production:
+    needs: [build_immutable_image]
+    uses: tecno-consultores/ops-11x-templates/.github/workflows/deploy-ssh-forced-command.yml@8bd019f000000000000000000000000000000000 # v2.1.0 (pin release SHA-40)
+    with:
+      action: "deploy"
+      app_slug: "my-service"
+      image_digest: ${{ needs.build_immutable_image.outputs.image_digest }}
+      target_host: ${{ vars.OPS11X_TARGET_HOST }}
+      ssh_port: "22"
+      runs_on_mode: "cloud_hosted"
+    secrets:
+      OPS11X_DEPLOY_SSH_KEY: ${{ secrets.OPS11X_DEPLOY_SSH_KEY }}
+      OPS11X_KNOWN_HOSTS: ${{ secrets.OPS11X_KNOWN_HOSTS }}

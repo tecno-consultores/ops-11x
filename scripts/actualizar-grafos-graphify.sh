@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
-# Propósito: Extracción y actualización canónica e incremental de grafos semánticos AST (Graphify)
-# para los stacks presentes en el proyecto (FastAPI, Python, Node, Vue 3, React, PHP, MCP, Backend, Frontend o Raíz).
-# Cumple estrictamente con la Regla Cero (ejecución en contenedor Docker efímero) y salida Pass-Quiet (1 línea).
+# Propósito: Extracción y actualización canónica e incremental de grafos semánticos AST (Graphify).
+# Cumple estrictamente con Regla Cero (no-root, --read-only, --network none, respeta QA_OFFLINE=1).
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+REPO_ROOT="${OPS11X_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}"
+DOCKER_BIN="${OPS11X_DOCKER_BIN:-docker}"
 IMAGE_NAME="${QA_GRAPHIFY_IMAGE:-sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c}"
+QA_OFFLINE="${QA_OFFLINE:-1}"
 FORCE_ALL=false
 TARGET_STACK=""
 
@@ -43,13 +44,17 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if ! command -v docker &>/dev/null; then
+if ! command -v "${DOCKER_BIN}" >/dev/null 2>&1; then
   echo "❌ Error: Docker no está instalado o no se encuentra en el PATH." >&2
   exit 1
 fi
 
-if ! docker image inspect "${IMAGE_NAME}" >/dev/null 2>&1; then
-  docker pull -q "${IMAGE_NAME}" >/dev/null 2>&1 || true
+if ! "${DOCKER_BIN}" image inspect "${IMAGE_NAME}" >/dev/null 2>&1; then
+  if [ "${QA_OFFLINE}" = "1" ]; then
+    echo "❌ [Graphify AST] Imagen ${IMAGE_NAME} ausente en caché local (QA_OFFLINE=1 prohíbe docker pull)." >&2
+    exit 1
+  fi
+  "${DOCKER_BIN}" pull -q "${IMAGE_NAME}" >/dev/null
 fi
 
 extract_graph_in_dir() {
@@ -57,8 +62,9 @@ extract_graph_in_dir() {
   local log_file=""
   log_file="$(mktemp /tmp/graphify_ast.XXXXXX.log)"
   trap 'rm -f "${log_file}"' RETURN
-  if ! docker run --rm --restart=no --network none --cap-drop=ALL \
-    --security-opt=no-new-privileges:true \
+  if ! "${DOCKER_BIN}" run --rm --restart=no --network none --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
+    --cap-drop=ALL --security-opt=no-new-privileges:true \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \
     -e OLLAMA_BASE_URL="" \
@@ -70,8 +76,9 @@ extract_graph_in_dir() {
     cat "${log_file}" >&2
     return 1
   fi
-  docker run --rm --restart=no --network none --cap-drop=ALL \
-    --security-opt=no-new-privileges:true \
+  "${DOCKER_BIN}" run --rm --restart=no --network none --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m \
+    --cap-drop=ALL --security-opt=no-new-privileges:true \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \
     -v "${target_dir}:/work" \
@@ -88,29 +95,26 @@ stack_needs_update() {
     return 0
   fi
 
-  # 1. Revisar si existen archivos de código más recientes que graph.json
   local newer_files
   newer_files=$(find "${target_dir}" -maxdepth 7 \
-    \( -name node_modules -o -name .git -o -name dist -o -name coverage -o -name graphify-out -o -name .venv -o -name vendor -o -name .next -o -name .nuxt -o -name .svelte-kit -o -name .angular \) -prune \
-    -o -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.jsx' -o -name '*.py' -o -name '*.vue' -o -name '*.svelte' -o -name '*.php' -o -name '*.sh' -o -name '*.cs' -o -name '*.java' -o -name '*.kt' -o -name '*.go' -o -name '*.dart' -o -name '*.rs' \) \
+    \( -name node_modules -o -name .git -o -name dist -o -name coverage -o -name graphify-out -o -name .venv -o -name vendor \) -prune \
+    -o -type f \( -name '*.ts' -o -name '*.js' -o -name '*.mjs' -o -name '*.py' -o -name '*.sh' \) \
     -newer "${graph_file}" -print -quit 2>/dev/null || true)
   if [ -n "${newer_files}" ]; then
     return 0
   fi
 
-  # 2. Revisar git status para cambios de código (excluyendo *.md y graphify-out)
-  if command -v git &>/dev/null && [ -e "${REPO_ROOT}/.git" ]; then
+  if command -v git >/dev/null 2>&1 && [ -e "${REPO_ROOT}/.git" ]; then
     local git_code_changes
     git_code_changes=$(git -c core.quotePath=false -C "${REPO_ROOT}" status --porcelain --untracked-files=all "${rel_name}" 2>/dev/null |
-      grep -vE '(\.md$|(^|[ /])(graphify-out|\.next|\.nuxt|\.svelte-kit|\.angular|node_modules|dist|coverage|\.venv|vendor)/)' || true)
+      grep -vE '(\.md$|(^|[ /])(graphify-out|node_modules|dist|coverage|\.venv|vendor)/)' || true)
     if [ -n "${git_code_changes}" ]; then
       return 0
     fi
   fi
 
-  # 3. Verificar frescura del commit registrado en GRAPH_REPORT.md frente a HEAD
   local report_file="${target_dir}/graphify-out/GRAPH_REPORT.md"
-  if [ -f "${report_file}" ] && command -v git &>/dev/null && [ -e "${REPO_ROOT}/.git" ]; then
+  if [ -f "${report_file}" ] && command -v git >/dev/null 2>&1 && [ -e "${REPO_ROOT}/.git" ]; then
     local built_sha head_sha
     built_sha=$(sed -n 's/^- Built from commit: [^0-9a-f]*\([0-9a-f][0-9a-f]*\).*$/\1/p' "${report_file}" | head -n 1)
     head_sha=$(git -C "${REPO_ROOT}" rev-parse HEAD 2>/dev/null || true)
@@ -138,9 +142,7 @@ if [ -n "${TARGET_STACK}" ]; then
     exit 1
   }
   case "${RESOLVED_STACK}" in
-    "${REPO_ROOT}" | "${REPO_ROOT}/"*)
-      :
-      ;;
+    "${REPO_ROOT}" | "${REPO_ROOT}/"*) ;;
     *)
       echo "❌ Error: Ruta TARGET_STACK escapa de REPO_ROOT: ${TARGET_STACK}" >&2
       exit 1
@@ -154,29 +156,20 @@ fi
 is_active_code_stack() {
   local dir="$1"
   [ -d "${dir}" ] || return 1
-  if [ -f "${dir}/package.json" ] || [ -f "${dir}/pyproject.toml" ] || [ -f "${dir}/composer.json" ]; then
-    return 0
-  fi
-  if [ -d "${dir}/src" ] || [ -d "${dir}/app" ]; then
-    return 0
-  fi
-  if [ -n "$(find "${dir}" -maxdepth 2 -type f \( -name '*.py' -o -name '*.ts' -o -name '*.sh' \) -print -quit 2>/dev/null)" ]; then
+  if [ -f "${dir}/package.json" ] || [ -f "${dir}/pyproject.toml" ] || [ -d "${dir}/src" ]; then
     return 0
   fi
   return 1
 }
 
 STACKS=()
-for s in fastapi python node-backend vue3 react-frontend php mcp-server ai-evals mobile-appium vibe-rescue bash-scripts dotnet java go flutter rust backend frontend; do
-  if is_active_code_stack "${REPO_ROOT}/${s}"; then
-    STACKS+=("${s}")
-  fi
-done
+if is_active_code_stack "${REPO_ROOT}/mcp-server"; then
+  STACKS+=("mcp-server")
+fi
 
 UPDATED=()
 SKIPPED=()
 
-# Si existen scripts o motor en la raíz (engine o scripts), mantener también el grafo raíz al día
 if [ -d "${REPO_ROOT}/scripts" ] || [ -d "${REPO_ROOT}/engine" ] || [ ${#STACKS[@]} -eq 0 ]; then
   if stack_needs_update "${REPO_ROOT}" "."; then
     extract_graph_in_dir "${REPO_ROOT}"

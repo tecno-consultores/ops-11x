@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-029: GitLab Managed Terraform State backend template (zero static tokens in .tf).
-# Configure runtime credentials exclusively via CI/Semaphore environment variables:
+# REQ-029 / REQ-116: GitLab Managed OpenTofu State backend template (zero static tokens in .tf).
+# Configure runtime credentials exclusively via CI environment variables:
 #   TF_HTTP_ADDRESS, TF_HTTP_LOCK_ADDRESS, TF_HTTP_UNLOCK_ADDRESS,
 #   TF_HTTP_USERNAME, TF_HTTP_PASSWORD (masked/protected CI token).
 

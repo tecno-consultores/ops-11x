@@ -27,8 +27,14 @@ _STATEFUL_TF_TYPES = frozenset(
         "aws_db_instance",
         "aws_rds_cluster",
         "aws_ebs_volume",
+        "aws_s3_bucket",
+        "aws_efs_file_system",
+        "aws_dynamodb_table",
         "azurerm_postgresql_flexible_server",
+        "azurerm_mysql_flexible_server",
+        "azurerm_mssql_database",
         "azurerm_managed_disk",
+        "azurerm_storage_account",
         "proxmox_virtual_environment_vm",
         "docker_volume",
     }
@@ -55,8 +61,9 @@ _SQUAWK_LOCK_RULES = frozenset(
     }
 )
 _DESTRUCTIVE_SQL_RE = re.compile(
-    r"(?i)\b(DROP\s+TABLE|DROP\s+COLUMN|DROP\s+DATABASE|TRUNCATE\s+TABLE)\b"
+    r"(?i)\b(DROP\s+(?:TABLE|COLUMN|DATABASE|SCHEMA|CONSTRAINT)|TRUNCATE(?:\s+TABLE)?\s+[A-Za-z_\"])"
 )
+_MAX_PLAN_BYTES = 10 * 1024 * 1024
 
 
 class PlanAnalysisError(ValueError):
@@ -217,11 +224,25 @@ def _extract_compose_pair(
     return None
 
 
+def _collect_compose_removed_volumes(
+    acc: _BlastAccumulator, before_root: dict[str, Any], after_root: dict[str, Any]
+) -> None:
+    b_vols = before_root.get("volumes")
+    a_vols = after_root.get("volumes")
+    if not isinstance(b_vols, dict):
+        return
+    after_keys = set(a_vols.keys()) if isinstance(a_vols, dict) else set()
+    for vol in sorted(set(b_vols.keys()) - after_keys):
+        acc.delete += 1
+        _flag_if_stateful(acc, f"volume.{vol}", "docker_volume", "delete")
+
+
 def _analyze_compose(payload: dict[str, Any]) -> _BlastAccumulator:
     acc = _BlastAccumulator(source_format="compose_config")
     pair = _extract_compose_pair(payload)
     if pair is not None:
         _collect_compose_removed(acc, *pair)
+        _collect_compose_removed_volumes(acc, payload["before"], payload["after"])
         return acc
     services = payload.get("services")
     if isinstance(services, dict):
@@ -306,8 +327,12 @@ def _compute_risk_level(acc: _BlastAccumulator) -> str:
 
 
 def _load_plan_payload(plan_path: Path) -> Any:
+    if plan_path.is_symlink():
+        raise PlanAnalysisError(f"SEC-PATH-01 symlink plan rejected: {plan_path.name}")
     if not plan_path.is_file():
         raise PlanAnalysisError(f"Plan file not found: {plan_path}")
+    if plan_path.stat().st_size > _MAX_PLAN_BYTES:
+        raise PlanAnalysisError(f"Plan file exceeds {_MAX_PLAN_BYTES} byte limit")
     raw = plan_path.read_text(encoding="utf-8")
     try:
         return parse_structured_text(raw)
@@ -364,14 +389,14 @@ def main(argv: list[str] | None = None) -> int:
         result = analyze_plan(
             Path(args.plan), backup_override_verified=args.backup_override_verified
         )
-    except PlanAnalysisError as exc:
+    except (PlanAnalysisError, OSError) as exc:
         print(
             json.dumps(
                 {
                     "status": "ERROR",
                     "diagnostic_code": "OPS-BLAST-002",
                     "error": str(exc),
-                    "remediation": "Supply a valid OpenTofu, Ansible, Compose, or Squawk JSON/YAML plan.",
+                    "remediation": "Supply a valid OpenTofu, Compose, or Squawk JSON/YAML plan.",
                 },
                 separators=(",", ":"),
             ),
@@ -382,7 +407,7 @@ def main(argv: list[str] | None = None) -> int:
         not result["blocked"],
         "OPS-BLAST-000",
         (
-            2,
+            1,
             "OPS-BLAST-001",
             "Verify encrypted Restic backup + logical dump and pass --backup-override-verified.",
         ),

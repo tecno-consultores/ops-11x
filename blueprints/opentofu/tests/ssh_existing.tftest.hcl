@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-030: Offline OpenTofu >= 1.8 test suite for ssh_existing adapter ($0 offline).
+# REQ-030 / REQ-116: Offline OpenTofu >= 1.8 test suite for ssh_existing adapter ($0 offline).
 
 run "ssh_existing_unified_inventory" {
   command = plan
@@ -24,7 +24,12 @@ run "ssh_existing_unified_inventory" {
   }
 
   assert {
-    condition     = strcontains(output.ansible_inventory_ini, "[zot]")
-    error_message = "ssh_existing module must emit [zot] Ansible group."
+    condition     = strcontains(output.hosts_inventory_ini, "[zot]")
+    error_message = "ssh_existing module must emit [zot] host group."
+  }
+
+  assert {
+    condition     = jsondecode(output.hosts_json).provider == "ssh_existing"
+    error_message = "ssh_existing module must emit provider=ssh_existing in hosts_json."
   }
 }

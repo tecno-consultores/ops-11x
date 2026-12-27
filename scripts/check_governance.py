@@ -12,7 +12,11 @@ from pathlib import Path
 from typing import Any
 
 from engine._deploy_sidecars import strict_json_loads
-from scripts._governance_specs import check_living_roadmap, check_spec_file
+from scripts._governance_specs import (
+    check_living_roadmap,
+    check_spec_file,
+    check_spec_uniqueness,
+)
 
 _IGNORED_DIRS = frozenset(
     {
@@ -151,31 +155,31 @@ def _is_valid_forbidden_values(item: dict[str, Any]) -> bool:
     )
 
 
-def _validate_forbidden_item(item: Any) -> list[str]:
+def _validate_forbidden_item(item: Any, root: Path) -> list[str]:
     if not isinstance(item, dict):
         return ["boundaries.json: forbidden entry must be a JSON object"]
     if set(item.keys()) != {"source", "forbidden"}:
         return ["boundaries.json: forbidden entry requires exact 'source'/'forbidden'"]
     if not _is_valid_forbidden_values(item):
         return ["boundaries.json: invalid 'source' or 'forbidden' values"]
-    return []
+    dirs = [item["source"].strip(), *map(str.strip, item["forbidden"])]
+    return _check_layer_dirs(root, ".", dirs)
 
 
-def _collect_forbidden_errors(raw_rules: list[Any]) -> list[str]:
+def _collect_forbidden_errors(raw_rules: list[Any], root: Path) -> list[str]:
     errors: list[str] = []
     for item in raw_rules:
-        errors.extend(_validate_forbidden_item(item))
+        errors.extend(_validate_forbidden_item(item, root))
     return errors
 
 
 def _validate_forbidden_rule(rule: dict[str, Any], root: Path) -> list[str]:
-    _ = root
     if set(rule.keys()) != {"kind", "rules"}:
         return ["boundaries.json: 'forbidden' allows only 'kind' and 'rules'"]
     raw_rules = rule["rules"]
     if not isinstance(raw_rules, list) or not raw_rules:
         return ["boundaries.json: 'forbidden.rules' must be a non-empty array"]
-    return _collect_forbidden_errors(raw_rules)
+    return _collect_forbidden_errors(raw_rules, root)
 
 
 _BOUNDARY_HANDLERS = {
@@ -261,6 +265,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _check_specs_batch(workspace: Path, specs: list[str]) -> list[str]:
     errors = check_living_roadmap(workspace)
+    errors.extend(check_spec_uniqueness(workspace, specs))
     for rel_spec in specs:
         errors.extend(check_spec_file(workspace, rel_spec))
     return errors

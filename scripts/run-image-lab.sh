@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# OPS-RULE-ZERO / Mandato 2: Dedicated offline lab for sinfallas/base-ops-11x tool image.
-# Verifies Dockerfile + fleet-manifest-entry.json, Trivy 0 HIGH/CRITICAL, non-root UID != 0,
-# 0 /var/run/docker.sock, --network none, and all 13 embedded tool binaries (12 IaC/Sec + ops-11x; zero Ansible).
+# OPS-RULE-ZERO / REQ-117 / REQ-118: Dedicated offline lab for sinfallas/base-ops-11x tool image.
+# Verifies Dockerfile + fleet-manifest-entry.json, fail-closed Trivy 0 HIGH/CRITICAL, non-root UID != 0,
+# 0 /var/run/docker.sock, --network none, and all 13 embedded tool binaries (12 IaC/Sec + ops-11x).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,29 +13,30 @@ readonly REPO_ROOT
 readonly DOCKER_BIN="${OPS11X_DOCKER_BIN:-docker}"
 export QA_MAX_CONCURRENT_CONTAINERS=1
 
-IMAGE_REF="${OPS11X_IMAGE:-sinfallas/base-ops-11x:2.0.0}"
+IMAGE_REF="${OPS11X_IMAGE:-sinfallas/base-ops-11x:2.0.0@sha256:9ff60a28930bfddd936eb60946a6033fe77d3b90cca68297c01bd1856d2465b3}"
 TRIVY_IMAGE="${OPS11X_TRIVY_IMAGE:-}"
 JSON_MODE=0
 DRY_RUN=0
 SKIP_TRIVY=0
+DOCKERFILE_OK="false"
 TRIVY_STATUS="SKIPPED"
 TRIVY_OK="false"
 
 readonly REQUIRED_BINARIES_COUNT=13
 # shellcheck disable=SC2016
-readonly RUNTIME_PROBE_CMD='set -euo pipefail; test "$(id -u)" != "0" && test ! -e /var/run/docker.sock && sha256sum -c /opt/ops11x/bin.sha256sums >/dev/null && tofu version >/dev/null && tflint --version >/dev/null && sops --version >/dev/null && age --version >/dev/null && conftest --version >/dev/null && trivy --version >/dev/null && restic version >/dev/null && zstd --version >/dev/null && cosign version >/dev/null && squawk --version >/dev/null && gitleaks version >/dev/null && greenmask --version >/dev/null && ops-11x version --json >/dev/null && grep -q "\"schema_version\"" /opt/ops11x/tool-versions.json'
+readonly RUNTIME_PROBE_CMD='set -euo pipefail; test "$(id -u)" != "0" && test ! -e /var/run/docker.sock && sha256sum -c /opt/ops11x/bin.sha256sums >/dev/null && tofu version >/dev/null && tflint --version >/dev/null && sops --version >/dev/null && age --version >/dev/null && conftest --version >/dev/null && trivy --version >/dev/null && restic version >/dev/null && zstd --version >/dev/null && cosign version >/dev/null && squawk --version >/dev/null && gitleaks version >/dev/null && greenmask --version >/dev/null && ops-11x version --json >/dev/null && python3 -c "import json; d=json.load(open(\"/opt/ops11x/tool-versions.json\")); assert d[\"schema_version\"]==\"1.0.0\" and d[\"tools\"].get(\"ops-11x\")"'
 
 usage() {
   cat <<'EOF'
 Usage: run-image-lab.sh [--image <ref>] [--dry-run] [--skip-trivy] [--json] [--help]
 
 Offline verification lab for sinfallas/base-ops-11x (--network none, non-root,
---read-only, --cap-drop=ALL, 0 /var/run/docker.sock, Trivy 0 HIGH/CRITICAL,
+--read-only, --cap-drop=ALL, 0 /var/run/docker.sock, fail-closed Trivy 0 HIGH/CRITICAL,
 bin.sha256sums integrity, and 13 embedded binaries).
 
 Exit codes (QA-CLI-DUAL-UX-01):
   0   PASS (Dockerfile, manifest, Trivy, and 13/13 runtime probes verified)
-  1   FAIL (security contract, Trivy HIGH/CRITICAL, root UID, or binary probe failed)
+  1   FAIL (security contract, missing/failing Trivy unless --skip-trivy, root UID, or binary probe failed)
   2   CLI usage error (OPS-CLI-001; run with --help)
   20  NOT_APPLICABLE (OPS-IMG-NA-001; static checks passed, image absent in local offline cache)
 EOF
@@ -63,11 +64,11 @@ emit_result() {
     if [ -n "${remediation}" ]; then
       rem_field=",\"remediation\":\"$(json_escape "${remediation}")\""
     fi
-    printf '{"schema_version":"1.0.0","command":"run-image-lab.sh","status":"%s","exit_code":%s,"diagnostic_code":"%s","image":"%s","dockerfile_ok":true,"trivy_ok":%s,"trivy_status":"%s","runtime_probes_ok":%s,"required_binaries":%s%s}\n' \
-      "$(json_escape "${status}")" "${code}" "$(json_escape "${diag}")" "$(json_escape "${IMAGE_REF}")" "${trivy_ok}" "$(json_escape "${TRIVY_STATUS}")" "${runtime_ok}" "${REQUIRED_BINARIES_COUNT}" "${rem_field}"
+    printf '{"schema_version":"1.0.0","command":"run-image-lab.sh","status":"%s","exit_code":%s,"diagnostic_code":"%s","image":"%s","dockerfile_ok":%s,"trivy_ok":%s,"trivy_status":"%s","runtime_probes_ok":%s,"required_binaries":%s%s}\n' \
+      "$(json_escape "${status}")" "${code}" "$(json_escape "${diag}")" "$(json_escape "${IMAGE_REF}")" "${DOCKERFILE_OK}" "${trivy_ok}" "$(json_escape "${TRIVY_STATUS}")" "${runtime_ok}" "${REQUIRED_BINARIES_COUNT}" "${rem_field}"
   else
-    printf '[%s] run-image-lab.sh (%s) image=%s trivy_ok=%s trivy_status=%s runtime_ok=%s\n' \
-      "${status}" "${diag}" "${IMAGE_REF}" "${trivy_ok}" "${TRIVY_STATUS}" "${runtime_ok}"
+    printf '[%s] run-image-lab.sh (%s) image=%s dockerfile_ok=%s trivy_ok=%s trivy_status=%s runtime_ok=%s\n' \
+      "${status}" "${diag}" "${IMAGE_REF}" "${DOCKERFILE_OK}" "${trivy_ok}" "${TRIVY_STATUS}" "${runtime_ok}"
     if [ -n "${remediation}" ]; then
       printf 'Remediation: %s\n' "${remediation}"
     fi
@@ -110,6 +111,7 @@ parse_args() {
 }
 
 verify_static_contract() {
+  DOCKERFILE_OK="false"
   local dockerfile="${REPO_ROOT}/docker/base-ops-11x/Dockerfile"
   local manifest="${REPO_ROOT}/docker/base-ops-11x/fleet-manifest-entry.json"
   if [ ! -f "${dockerfile}" ] || [ ! -f "${manifest}" ]; then
@@ -128,6 +130,7 @@ verify_static_contract() {
     emit_result "FAIL" 1 "OPS-IMG-LAB-001" "false" "false" "Set require_non_root: true in fleet-manifest-entry.json." >&2
     exit 1
   fi
+  DOCKERFILE_OK="true"
 }
 
 resolve_trivy_ref() {
@@ -147,8 +150,9 @@ run_trivy_dockerfile_and_image_gate() {
   local trivy_ref=""
   trivy_ref="$(resolve_trivy_ref)"
   if [ -z "${trivy_ref}" ]; then
-    TRIVY_STATUS="SKIPPED_UNAVAILABLE"
-    return 0
+    TRIVY_STATUS="UNAVAILABLE"
+    emit_result "FAIL" 1 "OPS-IMG-TRIVY-001" "false" "false" "Pull pinned aquasec/trivy:0.77.0 image or explicitly pass --skip-trivy for local-only runs." >&2
+    exit 1
   fi
   if ! "${DOCKER_BIN}" run --rm --restart=no \
     --cap-drop=ALL --security-opt=no-new-privileges:true \

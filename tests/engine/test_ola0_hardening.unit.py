@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-"""Ola 0 fail-closed hardening & coverage tests for ops-11x (REQ-080, REQ-081, REQ-082)."""
+"""Ola 0 fail-closed hardening & coverage tests for ops-11x (REQ-105, REQ-106, REQ-107)."""
 
 from __future__ import annotations
 
@@ -112,7 +112,7 @@ def _write_signed_attestation(tmp_path: Path, hmac_key: str) -> Path:
 def test_req_080_hmac_and_cosign_fail_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-080 / SEG-21: HMAC defaults to True (unconditional in production); Cosign fails closed without key/OIDC."""
+    """REQ-105 / SEG-21: HMAC defaults to True (unconditional in production); Cosign fails closed without key/OIDC."""
     monkeypatch.delenv("OPS11X_REQUIRE_HMAC", raising=False)
     assert is_hmac_required() is True
     assert is_hmac_required(environment="staging") is True
@@ -190,8 +190,8 @@ def test_req_080_hmac_and_cosign_fail_closed(
     assert validate_dr_receipt(missing_ts) is not None
 
 
-def test_req_081_dr_receipt_and_synthetic_digest_detection(tmp_path: Path) -> None:
-    """REQ-081 / SEG-21 & ARQ-05: Stateful deploy requires verifiable DR receipt; synthetic digests are flagged."""
+def test_req_106_dr_receipt_and_synthetic_digest_detection(tmp_path: Path) -> None:
+    """REQ-106 / SEG-21 & ARQ-05: Stateful deploy requires verifiable DR receipt; synthetic digests are flagged."""
     topo = _write_stateful_topology(tmp_path)
     hmac_key = secrets.token_hex(24)
     att = _write_signed_attestation(tmp_path, hmac_key)
@@ -290,8 +290,8 @@ def test_req_081_dr_receipt_and_synthetic_digest_detection(tmp_path: Path) -> No
     assert finding.rule_id == "OPS-IMG-SYNTHETIC-DIGEST"
 
 
-def test_req_082_pinned_dockerfile_real_healthchecks_and_tofu_test() -> None:
-    """REQ-082 / SEG-22 & QA-10: Zero TOFU checksums in Dockerfile, real healthchecks, and OpenTofu test."""
+def test_req_107_pinned_dockerfile_real_healthchecks_and_tofu_test() -> None:
+    """REQ-107 / SEG-22 & QA-10: Zero TOFU checksums in Dockerfile, real healthchecks, and OpenTofu test."""
     df = (REPO_ROOT / "docker/base-ops-11x/Dockerfile").read_text(encoding="utf-8")
     assert "VERIFY_UPSTREAM_CHECKSUMS" not in df
     assert "verify_sha()" not in df
@@ -322,8 +322,8 @@ def test_req_082_pinned_dockerfile_real_healthchecks_and_tofu_test() -> None:
     assert (REPO_ROOT / ".dockerignore").is_file()
 
 
-def test_req_082_scripts_kcov_and_governance_specs_helpers(tmp_path: Path) -> None:
-    """REQ-082 / QA-10: Direct unit coverage for scripts/run-bash-kcov.py and scripts/_governance_specs.py."""
+def test_req_107_scripts_kcov_and_governance_specs_helpers(tmp_path: Path) -> None:
+    """REQ-107 / QA-10: Direct unit coverage for scripts/run-bash-kcov.py and scripts/_governance_specs.py."""
     import importlib.util
 
     from scripts._governance_specs import check_living_roadmap

@@ -26,7 +26,8 @@ _UNIT_TO_MIB: dict[str, float] = {
     "gi": 1024.0,
     "gib": 1024.0,
 }
-_VAR_EXPR_RE = re.compile(r"^\$\{[A-Za-z_][A-Za-z0-9_]*(?::?-(.*))?\}$")
+_VAR_EXPR_RE = re.compile(r"^\$\{[A-Za-z_][A-Za-z0-9_]*(?:(?::?-|:\+)(.*))?\}$")
+_BARE_VAR_RE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _parse_str_memory_mib(raw: str) -> float | None:
@@ -61,9 +62,13 @@ def _is_unspecified_ip(raw_host: str) -> bool:
 
 
 def _extract_var_default(raw_host: str) -> str | None:
+    if _BARE_VAR_RE.match(raw_host):
+        return ""
     match = _VAR_EXPR_RE.match(raw_host)
     if not match:
         return None
+    if ":+" in raw_host:
+        return ""
     return match.group(1) if match.group(1) is not None else ""
 
 
@@ -117,18 +122,16 @@ def _port_range_hits(token: str, target_ports: frozenset[int]) -> bool:
 
 
 def token_hits_port(raw: Any, target_ports: frozenset[int]) -> bool:
-    """Return True when a port integer, string, or start-end range hits target_ports."""
+    """Return True when a port integer, string, env default, or start-end range hits target_ports."""
     if isinstance(raw, bool):
         return False
     token = str(raw).strip().split("/", 1)[0]
+    var_default = _extract_var_default(token)
+    if var_default is not None:
+        token = var_default.strip()
     if token.isdigit():
         return int(token) in target_ports
     return "-" in token and _port_range_hits(token, target_ports)
-
-
-def token_hits_obs_port(raw: Any) -> bool:
-    """Return True when a port integer, string, or start-end range hits OBS_PORTS."""
-    return token_hits_port(raw, OBS_PORTS)
 
 
 def _split_braced_tokens(spec: str) -> list[str]:
@@ -168,7 +171,7 @@ def split_port_spec(spec: str) -> tuple[str, list[str]]:
 
 def _is_exposed_dict_port(entry: dict[str, Any], target_ports: frozenset[int]) -> bool:
     host = str(entry.get("host_ip") or "").strip()
-    if not is_wildcard_host(host):
+    if not is_unsafe_ai_host(host):
         return False
     return token_hits_port(entry.get("published", ""), target_ports) or token_hits_port(
         entry.get("target", ""), target_ports
@@ -177,7 +180,7 @@ def _is_exposed_dict_port(entry: dict[str, Any], target_ports: frozenset[int]) -
 
 def _is_exposed_str_port(entry: str, target_ports: frozenset[int]) -> bool:
     host, port_tokens = split_port_spec(entry)
-    return is_wildcard_host(host) and any(
+    return is_unsafe_ai_host(host) and any(
         token_hits_port(t, target_ports) for t in port_tokens
     )
 

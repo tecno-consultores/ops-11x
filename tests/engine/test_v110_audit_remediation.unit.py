@@ -149,7 +149,7 @@ def test_req083_deploy_gate_defaults_fail_closed_and_confines_output(
                 "--backup-verified",
             ]
         )
-        == 1
+        == 2
     )
 
     # Legacy argv --hmac-key rejected by argparse
@@ -187,7 +187,7 @@ def test_req083_deploy_gate_defaults_fail_closed_and_confines_output(
                 str(sym_out),
             ]
         )
-        == 1
+        == 2
     )
 
 
@@ -423,18 +423,19 @@ def test_req089_req090_req091_mutmut_gate_governance_and_freeze(tmp_path: Path) 
     assert errs
     assert "incomplete" in errs[0]
 
-    # Verify historical v1.0.0 & v1.1.0 freeze snapshots stay untouched alongside active v2.0.0
+    # Verify historical v1.0.0, v1.1.0 & v2.0.0 freeze snapshots stay untouched alongside active v2.1.0
     freeze_v11 = json.loads(
         (REPO_ROOT / "contracts/v1.1.0-freeze.json").read_text(encoding="utf-8")
     )
     assert freeze_v11["release"] == "v1.1.0"
     assert (REPO_ROOT / "contracts/v1.0.0-freeze.json").is_file()
+    assert (REPO_ROOT / "contracts/v2.0.0-freeze.json").is_file()
 
-    freeze_path = REPO_ROOT / "contracts/v2.0.0-freeze.json"
+    freeze_path = REPO_ROOT / "contracts/v2.1.0-freeze.json"
     freeze = json.loads(freeze_path.read_text(encoding="utf-8"))
-    assert freeze["release"] == "v2.0.0"
+    assert freeze["release"] == "v2.1.0"
     for rel_path, expected_sha in freeze["artifacts_sha256"].items():
         actual = hashlib.sha256((REPO_ROOT / rel_path).read_bytes()).hexdigest()
-        assert actual == expected_sha, f"v2.0.0 freeze drift: {rel_path}"
+        assert actual == expected_sha, f"v2.1.0 freeze drift: {rel_path}"
 
     assert not (REPO_ROOT / "scripts/audit-edge.sh").exists()

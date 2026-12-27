@@ -18,10 +18,10 @@ Monorepo modular **100% MIT Open Source** (`tecno-consultores/ops-11x`) para el 
 
 | Ley | Regla Innegociable |
 | :--- | :--- |
-| **`OPS-RULE-ZERO`** | Toda auditoría, lint, verificación de payloads para Launchpad.net, validación de planes y laboratorio offline corre en contenedores Linux efímeros non-root serializados (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--rm --restart=no --cap-drop=ALL --network none`). Nunca se monta `/var/run/docker.sock` dentro de contenedores del agente o de compilación CI. |
-| **`OPS-DEPLOY-GATE-01`** | Los agentes IA y `@sinfallas/mcp-ops-11x` (`<= 8` tools estrictamente de solo lectura/plan/gate) **nunca mutan infraestructura viva**. Clasifican el radio de impacto, verifican compuertas y emiten runbooks y comandos deterministas de despliegue/rollback para ejecución humana explícita (o botón `when: manual` en GitLab → API de Semaphore / SSH forced-command). |
-| **`OPS-BACKUP-BEFORE-MUTATE-01`** | Ningún despliegue sobre servicios con estado aprueba el gate sin política verificada de respaldo cifrado `Restic` + dump lógico consistente (`pg_dump`/`mysqldump`) y digest `@sha256:` `N-1` retenido para rollback determinista (`< 15s`). |
-| **`OPS-ZERO-CLEARTEXT-SECRETS-01`** | Cero `.env` ni llaves privadas en texto plano en Git o logs. Los secretos declarativos usan `SOPS + age` en Git; las llaves SSH/SOPS de ejecución viven exclusivamente en Semaphore Vault (o SSH forced-command restringido `ops-11x-deploy-gate`). |
+| **`OPS-RULE-ZERO`** | Toda auditoría, lint, verificación de payloads para Launchpad.net, validación de planes y laboratorio offline corre en contenedores Linux efímeros non-root serializados (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--rm --restart=no --read-only --cap-drop=ALL --network none`). Nunca se monta `/var/run/docker.sock` dentro de contenedores del agente o de compilación CI. |
+| **`OPS-DEPLOY-GATE-01`** | Los agentes IA y `@sinfallas/mcp-ops-11x` (techo congelado `9/9`: `8` tools estrictamente de solo lectura/plan/gate/verify + `1` scaffold local opt-in) **nunca mutan infraestructura viva**. Clasifican el radio de impacto, verifican compuertas y emiten runbooks y comandos deterministas de despliegue/rollback para ejecución humana explícita (o botón `when: manual` en GitLab / `environment: production` en GitHub → SSH forced-command restringido `ops-11x-deploy-gate`). |
+| **`OPS-BACKUP-BEFORE-MUTATE-01`** | Ningún despliegue sobre servicios con estado aprueba el gate sin política verificada de respaldo cifrado `Restic` + recibo de dump lógico consistente (`pg_dump`/`mysqldump`) y digest `@sha256:` `N-1` retenido para rollback determinista (`< 15s`). |
+| **`OPS-ZERO-CLEARTEXT-SECRETS-01`** | Cero `.env` ni llaves privadas en texto plano en Git o logs. Los secretos declarativos usan `SOPS + age` en Git; los secretos de ejecución del host viven estrictamente fuera de Git (`0600` vía `ops-11x-host-init`) y las llaves de despliegue quedan bloqueadas por SSH forced-command restringido `ops-11x-deploy-gate` con `sudoers` de mínimo privilegio. |
 | **`OPS-ZERO-EXPOSURE-01`** | Bases de datos (`PostgreSQL 17`, `KeyDB`, MySQL), sockets administrativos y paneles internos jamás se exponen en `0.0.0.0`. Las bases de datos de producción corren en redes Docker `internal: true` detrás de un reverse proxy endurecido (`Traefik` vía socket-proxy RO `POST=0` o file provider por app, o `Nginx` opcional) con TLS + cabeceras OSHP y firewall deny-by-default. |
 
 ---
@@ -36,11 +36,11 @@ ops-11x/
 │   ├── adr/                                    # Registros de Decisiones Arquitectónicas (ADR-0001+)
 │   ├── architecture/ops-11x-blueprint.es.md    # Blueprint arquitectónico ratificado 12/12 (EN + ES)
 │   └── specs/features/                         # Especificaciones EARS REQ-NNN (ciclo SDD)
-├── schemas/                                    # JSON Schemas versionados (client-topology, ops-deploy-verdict, ops-blast-radius, ops-dr-report)
-├── packaging/deb-payloads/                     # Scripts verificados, permisos y MANIFEST.json para empaquetado manual en Launchpad.net
+├── schemas/                                    # JSON Schemas versionados (client-topology, ops-deploy-verdict, ops-blast-radius, ops-dr-report, ops-verify-deploy)
+├── packaging/deb-payloads/                     # Scripts verificados, permisos y MANIFEST.json (2.1.0-1) para empaquetado manual en Launchpad.net
 ├── docker/base-ops-11x/                        # Dockerfile endurecido non-root para sinfallas/base-ops-11x (herramientas 2026)
-├── blueprints/                                 # OpenTofu solo-cloud (AWS/Azure + cloud-init DEB822), GitLab CI, GitHub Actions CD, observability-lite (<1GB), k8s-helm (restricted), ai-gateway (Ollama+Bifrost)
-├── contracts/v2.0.0-freeze.json            # Registro SHA-256 congelado v2.0.0 (snapshots históricos v1.0.0 y v1.1.0 intactos)
+├── blueprints/                                 # OpenTofu solo-cloud (AWS/Azure + backends S3/AzureRM/GitLab + cloud-init DEB822), GitLab CI, GitHub Actions CD, observability-lite (<1GB), k8s-helm (v2.1.0 restricted), ai-gateway (Ollama+Bifrost v2.9.2)
+├── contracts/v2.1.0-freeze.json                # Registro SHA-256 congelado v2.1.0 (snapshots históricos v1.0.0, v1.1.0 y v2.0.0 intactos)
 ├── engine/                                 # Motor Python >= 3.12 stdlib puro (Docker 3.15; dependencies = [], CC <= 5, mypy --strict)
 ├── mcp-server/                                 # TypeScript @sinfallas/mcp-ops-11x (techo congelado 9/9 tools RO/plan/gate/verify)
 ├── skills/ops-11x-architect/SKILL.md           # Skill progresivo de agente IA para ops-11x (9/9 tools)
@@ -79,7 +79,7 @@ Solo instalas las piezas que tu flujo necesita — son capas complementarias, no
 | **`ops-11x`** ([PyPI](https://pypi.org/project/ops-11x/)) | Motor de reglas y CLI (`0` deps externas) | Usado directamente por humanos/CI **e** invocado por debajo por el servidor MCP en Node (`inspect`, `audit`, `gate`, `runbook`, `bootstrap`, `blast-radius`, `dr-verify`, `drift`, `verify-deploy`). |
 | **`@sinfallas/mcp-ops-11x`** ([npmjs](https://www.npmjs.com/package/@sinfallas/mcp-ops-11x)) | Fachada MCP ligera en Node/TS (`9/9` tools) | Valida rutas/parámetros (`OPS11X_WORKSPACE_ROOTS`) y delega en `ops-11x` (`OPS11X_PYTHON_BIN` → repo → shebang `uv tool`/`pipx` → `python3`). Ver [`mcp-server/README.es.md`](mcp-server/README.es.md). |
 | **`sinfallas/base-ops-11x:2.0.0`** ([Docker Hub](https://hub.docker.com/r/sinfallas/base-ops-11x)) | Caja de herramientas offline aligerada (`UID 10001`, Python `3.15`) | Empaqueta 12 binarios de IaC/seguridad **más** la CLI `ops-11x` (`13` binarios / `15` sondas; cero Ansible/colecciones). |
-| **`ops-11x-{target,runner}-host`** ([Launchpad PPA](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff)) | Paquetes `.deb` firmados de roles de host (`2.0.0-1`) | Instalados mediante DEB822 nativo + `myapt` en servidores remotos Ubuntu `24.04`/`26.04` destino y hub runner LAN dual-forge (`Conflicts: gitlab-runner`). |
+| **`ops-11x-{target,runner}-host`** ([Launchpad PPA](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff)) | Paquetes `.deb` firmados de roles de host (`2.1.0-1`) | Instalados mediante DEB822 nativo + `myapt` en servidores remotos Ubuntu `24.04`/`26.04` destino y hub runner LAN dual-forge (`Conflicts: gitlab-runner` / `ops-11x-target-host`). |
 
 ---
 
@@ -94,8 +94,8 @@ Solo instalas las piezas que tu flujo necesita — son capas complementarias, no
 
 ## 🗺️ Estado del Proyecto y Documentación
 
-- **Versión Actual:** `v2.0.0` (Pila Híbrida Simplificada: OpenTofu Solo-Cloud + `cloud-init` DEB822, Cero Ansible/Semaphore, Roles `.deb` `2.0.0-1` Endurecidos, Paridad CD en GitHub Actions, GitLab CI Autónomo, `ops-11x verify-deploy` y Congelación MCP `9/9` — ver [ADR-0002](docs/adr/0002-simplified-hybrid-stack-no-ansible-cloud-tofu.es.md))
-- **Registro de Contratos Congelados:** [CONTRACTS.es.md](CONTRACTS.es.md) ([EN](CONTRACTS.md)) · [contracts/v2.0.0-freeze.json](contracts/v2.0.0-freeze.json) · [v1.1.0](contracts/v1.1.0-freeze.json) · [v1.0.0](contracts/v1.0.0-freeze.json)
+- **Versión Actual:** `v2.1.0` (Remediación Integral de Auditoría, Contrato Unificado `.env` / `sudoers` mínimo privilegio / Perfil C `deploy-zstd` / Cosign fail-closed, QA de Integración Real y `kcov` 9/9, `OPS-GH-001..004`, `ops-verify-deploy.schema.json` congelado y `contracts/v2.1.0-freeze.json` — basado en [ADR-0002](docs/adr/0002-simplified-hybrid-stack-no-ansible-cloud-tofu.es.md))
+- **Registro de Contratos Congelados:** [CONTRACTS.es.md](CONTRACTS.es.md) ([EN](CONTRACTS.md)) · [contracts/v2.1.0-freeze.json](contracts/v2.1.0-freeze.json) · [v2.0.0](contracts/v2.0.0-freeze.json) · [v1.1.0](contracts/v1.1.0-freeze.json) · [v1.0.0](contracts/v1.0.0-freeze.json)
 - **Guía de Integración:** [docs/guides/integration-guide.es.md](docs/guides/integration-guide.es.md) ([EN](docs/guides/integration-guide.md))
 - **Skill de Agente IA:** [skills/ops-11x-architect/SKILL.md](skills/ops-11x-architect/SKILL.md)
 - **Workflow de CI:** [.github/workflows/qa-11x-pr.yml](.github/workflows/qa-11x-pr.yml)

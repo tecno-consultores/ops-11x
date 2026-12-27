@@ -95,7 +95,7 @@ def _verify_pyproject_targets(pyproject_path: Path) -> None:
     project_root = pyproject_path.parent
     if not any(_is_valid_mutation_target(t, project_root) for t in targets):
         raise ValueError(
-            f"[QA-MUT-01] paths_to_mutate debe apuntar a 'src/' (o app Django): "
+            f"[QA-MUT-01] paths_to_mutate/source_paths debe apuntar a 'engine/' o 'src/': "
             f"{targets!r}"
         )
 
@@ -120,6 +120,7 @@ MUTANT_STATUS_KEYS = (
     "suspicious",
     "skipped",
     "not checked",
+    "not_checked",
     "caught by type check",
     "no tests",
 )
@@ -185,7 +186,7 @@ def parse_mutmut_results(raw_text: str) -> MutationSummary:
         if re.match(r"^[A-Za-z_ ]+:\s*\d+$", stripped):
             continue
         _tally_line_status(counts, stripped)
-    eff = summary_counts if sum(summary_counts.values()) > 0 else counts
+    eff = {k: max(counts[k], summary_counts[k]) for k in counts}
     return MutationSummary(
         killed=eff["killed"],
         survived=eff["survived"],

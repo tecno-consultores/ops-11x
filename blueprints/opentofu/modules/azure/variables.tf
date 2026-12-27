@@ -1,29 +1,35 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-027: Azure module input contract (zero client secrets or passwords).
+# REQ-027 / REQ-116: Azure module input contract (zero client secrets or passwords).
 
 variable "client" {
-  type = string
+  type        = string
+  description = "Lowercase client slug identifier matching client-topology.yaml."
 }
 
 variable "environment" {
-  type = string
+  type        = string
+  description = "Deployment environment (development, staging, production, lab)."
 }
 
 variable "location" {
-  type = string
+  type        = string
+  description = "Azure region for resource deployment (e.g. eastus2)."
 }
 
 variable "resource_group_name" {
-  type = string
+  type        = string
+  description = "Pre-existing Azure Resource Group name."
 }
 
 variable "private_subnet_id" {
-  type = string
+  type        = string
+  description = "Private Azure VNet subnet resource ID."
 }
 
 variable "admin_cidr" {
-  type = string
+  type        = string
+  description = "Restricted bastion/VPN CIDR allowed for SSH administration (never 0.0.0.0/0)."
 }
 
 variable "https_ingress_cidr" {
@@ -33,7 +39,8 @@ variable "https_ingress_cidr" {
 }
 
 variable "ssh_public_key" {
-  type = string
+  type        = string
+  description = "Ed25519 SSH public key injected into Azure VM admin_username."
 }
 
 variable "ubuntu_image_version" {
@@ -68,4 +75,5 @@ variable "nodes" {
       vlan    = optional(number, 10)
     })
   }))
+  description = "Normalized map of Azure workload nodes."
 }

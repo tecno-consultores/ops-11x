@@ -49,13 +49,13 @@ def test_req_026_v020_schemas_are_strict_semver_1_0_0() -> None:
 
 
 def test_req_027_req_028_unified_opentofu_modules_and_inventory_parity() -> None:
-    """REQ-027 & REQ-028: All 4 OpenTofu modules enforce security invariants and identical inventory outputs."""
+    """REQ-027, REQ-028 & REQ-116: All 3 cloud/SSH OpenTofu modules enforce security invariants and neutral inventory."""
     tf_root = REPO_ROOT / "blueprints/opentofu"
     inv_out = (tf_root / "modules/inventory_output/outputs.tf").read_text(
         encoding="utf-8"
     )
-    assert 'output "ansible_inventory_ini"' in inv_out
-    assert 'output "ansible_hosts_json"' in inv_out
+    assert 'output "hosts_inventory_ini"' in inv_out
+    assert 'output "hosts_json"' in inv_out
     assert "[ops11x_targets:children]" in inv_out
 
     for provider in ("aws", "azure", "ssh_existing"):
@@ -65,8 +65,8 @@ def test_req_027_req_028_unified_opentofu_modules_and_inventory_parity() -> None
         outputs = (mod_dir / "outputs.tf").read_text(encoding="utf-8")
         assert 'required_version = ">= 1.8.0"' in versions
         assert 'source        = "../inventory_output"' in main_tf
-        assert 'output "ansible_inventory_ini"' in outputs
-        assert 'output "ansible_hosts_json"' in outputs
+        assert 'output "hosts_inventory_ini"' in outputs
+        assert 'output "hosts_json"' in outputs
         assert '"latest"' not in main_tf
 
     assert not (tf_root / "modules/proxmox").exists()
@@ -75,12 +75,14 @@ def test_req_027_req_028_unified_opentofu_modules_and_inventory_parity() -> None
     assert 'http_tokens                 = "required"' in aws_main
     assert "encrypted             = true" in aws_main
     assert "prevent_destroy = true" in aws_main
+    assert "aws_volume_attachment" in aws_main
     assert "cloud-init-deb822-myapt.yaml.tftpl" in aws_main
 
     az_main = (tf_root / "modules/azure/main.tf").read_text(encoding="utf-8")
     assert "disable_password_authentication = true" in az_main
     assert '"DenyAllInbound"' in az_main
     assert "azurerm_network_interface_security_group_association" in az_main
+    assert "azurerm_virtual_machine_data_disk_attachment" in az_main
     assert "prevent_destroy = true" in az_main
     assert "cloud-init-deb822-myapt.yaml.tftpl" in az_main
 
@@ -88,11 +90,17 @@ def test_req_027_req_028_unified_opentofu_modules_and_inventory_parity() -> None
 def test_req_029_req_030_gitlab_tf_backend_opa_policies_and_mock_provider_tests() -> (
     None
 ):
-    """REQ-029 & REQ-030: GitLab HTTP TF state backend, OPA Rego policies, and offline mock_provider tests."""
+    """REQ-029, REQ-030 & REQ-116: GitLab/S3/AzureRM TF backends, OPA Rego policies, and offline mock_provider tests."""
     tf_root = REPO_ROOT / "blueprints/opentofu"
     backend = (tf_root / "backend-gitlab.tf.template").read_text(encoding="utf-8")
     assert 'backend "http"' in backend
     assert "password" not in backend.lower() or "TF_HTTP_PASSWORD" in backend
+    assert 'backend "s3"' in (tf_root / "backend-s3.tf.template").read_text(
+        encoding="utf-8"
+    )
+    assert 'backend "azurerm"' in (tf_root / "backend-azurerm.tf.template").read_text(
+        encoding="utf-8"
+    )
 
     for rego in (
         "no_public_datastores.rego",

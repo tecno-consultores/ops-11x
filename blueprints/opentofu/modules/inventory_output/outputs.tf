@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-028: Identical Ansible inventory output across all 4 providers (zero playbook changes).
+# REQ-028 / REQ-116: Neutral host-group inventory contract across AWS, Azure, and ssh_existing (ADR-0002).
 
 locals {
   all_roles = sort(distinct(flatten([
@@ -10,9 +10,9 @@ locals {
   grouped_hosts = {
     for role in local.all_roles : role => {
       for name, node in var.nodes : name => {
-        ansible_host = node.address
-        ansible_user = node.ssh_user
-        ansible_port = node.ssh_port
+        host         = node.address
+        ssh_user     = node.ssh_user
+        ssh_port     = node.ssh_port
         ops_stateful = node.stateful
         ops_provider = var.provider_name
       }
@@ -26,7 +26,7 @@ locals {
         ["[${role}]"],
         [
           for name, cfg in local.grouped_hosts[role] :
-          "${name} ansible_host=${cfg.ansible_host} ansible_user=${cfg.ansible_user} ansible_port=${cfg.ansible_port}"
+          "${name} host=${cfg.host} ssh_user=${cfg.ssh_user} ssh_port=${cfg.ssh_port}"
         ]
       ))
     ],
@@ -34,15 +34,15 @@ locals {
   )
 }
 
-output "ansible_inventory_ini" {
-  description = "Deterministic INI inventory consumable directly by Semaphore / Ansible."
+output "hosts_inventory_ini" {
+  description = "Deterministic INI host-group inventory for ops-11x SSH/HostGrid operations."
   value       = join("\n\n", local.ini_sections)
 }
 
-output "ansible_hosts_json" {
-  description = "Structured JSON host-group inventory identical across all providers."
+output "hosts_json" {
+  description = "Structured JSON host-group inventory identical across all supported providers."
   value = jsonencode({
-    schema_version = "1.0.0"
+    schema_version = "2.0.0"
     client         = var.client
     environment    = var.environment
     provider       = var.provider_name

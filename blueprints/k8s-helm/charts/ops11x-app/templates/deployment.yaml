@@ -1,25 +1,28 @@
 # SPDX-License-Identifier: MIT
-# REQ-060: Hardened Deployment (Pod Security restricted, @sha256 pinned, readOnlyRootFilesystem, drop ALL).
-{{- $_ := required "image.digestSha256 must be a valid 64-char hex SHA-256 digest" (regexFind "^[a-fA-F0-9]{64}$" (toString .Values.image.digestSha256)) }}
+# REQ-060 / REQ-116: Hardened Deployment (Pod Security restricted, lowercase @sha256 pinned, readOnlyRootFilesystem, drop ALL).
+{{- $_ := required "image.digestSha256 must be a valid 64-char lowercase hex SHA-256 digest" (regexFind "^[a-f0-9]{64}$" (toString .Values.image.digestSha256)) }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ .Chart.Name }}
-  namespace: {{ .Values.namespace }}
+  name: {{ include "ops11x-app.fullname" . }}
+  namespace: {{ include "ops11x-app.namespace" . }}
   labels:
-    app.kubernetes.io/name: {{ .Chart.Name }}
-    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    {{- include "ops11x-app.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
-      app.kubernetes.io/name: {{ .Chart.Name }}
+      {{- include "ops11x-app.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: {{ .Chart.Name }}
+        {{- include "ops11x-app.selectorLabels" . | nindent 8 }}
     spec:
-      serviceAccountName: {{ .Chart.Name }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "ops11x-app.fullname" . }}
       automountServiceAccountToken: false
       hostNetwork: false
       hostPID: false
@@ -35,6 +38,10 @@ spec:
         - name: app
           image: "{{.Values.image.repository}}@sha256:{{.Values.image.digestSha256}}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}

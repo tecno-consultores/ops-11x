@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-062: Hardened opt-in sovereign AI gateway stack (MIT Ollama + Apache-2.0 Go Bifrost).
-# Zero Docker socket mounts, zero 0.0.0.0 bindings, SOPS+age runtime secrets (OPS-RULE-ZERO / OPS-ZERO-EXPOSURE-01).
+# REQ-062, REQ-114: Hardened opt-in sovereign AI gateway stack (MIT Ollama + Apache-2.0 Go maximhq/bifrost).
+# Zero Docker socket mounts, zero 0.0.0.0 exposure, SOPS+age runtime secrets (OPS-RULE-ZERO / OPS-ZERO-EXPOSURE-01).
+# Host-prepared non-root UID directories (zero root init-containers):
+#   install -d -o 10001 -g 10001 -m 0750 "${OPS11X_OLLAMA_MODELS_DIR}" "${OPS11X_BIFROST_DATA_DIR}"
 services:
   ollama:
     image: "ollama/ollama:0.6.5@sha256:96b7667cb536ab69bfd5cc0c2bd1e29602218e076fe6d34f402b786f17b4fde0"
@@ -20,13 +22,13 @@ services:
       OLLAMA_ORIGINS: "http://bifrost:8085"
       HOME: "/tmp"
     tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev,size=128m
+      - /tmp:rw,exec,nosuid,nodev,size=512m
     ports:
       - "127.0.0.1:11434:11434"
     volumes:
-      - "ollama_models:/var/lib/ollama:rw"
+      - "${OPS11X_OLLAMA_MODELS_DIR:-/var/lib/ops-11x/ollama}:/var/lib/ollama:rw"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:11434/api/tags >/dev/null || exit 1"]
+      test: ["CMD", "ollama", "list"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -34,7 +36,7 @@ services:
       - ai_internal
 
   bifrost:
-    image: "maximhq/bifrost@sha256:1d0a243bf1d1c3e52c4673e0b8a0fca937774c3172e46023d1b5865cde76352e"
+    image: "maximhq/bifrost:v2.9.2@sha256:1d0a243bf1d1c3e52c4673e0b8a0fca937774c3172e46023d1b5865cde76352e"
     user: "10001:10001"
     read_only: true
     cap_drop:
@@ -45,16 +47,17 @@ services:
     pids_limit: 128
     restart: unless-stopped
     environment:
-      BIFROST_CONFIG: "/etc/bifrost/config.json"
-      BIFROST_LISTEN_ADDR: ":8085"
-      BIFROST_PROVIDER_API_KEY: "${BIFROST_PROVIDER_API_KEY}"
-      BIFROST_TEAM_KEY_ENG: "${BIFROST_TEAM_KEY_ENG}"
+      APP_PORT: "8085"
+      APP_DIR: "/app/data"
+      BIFROST_PROVIDER_API_KEY: "${BIFROST_PROVIDER_API_KEY:?required}"
+      BIFROST_TEAM_KEY_ENG: "${BIFROST_TEAM_KEY_ENG:?required}"
     tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev,size=32m
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
     ports:
       - "127.0.0.1:8085:8085"
     volumes:
-      - "./bifrost-config.json:/etc/bifrost/config.json:ro"
+      - "${OPS11X_BIFROST_DATA_DIR:-/var/lib/ops-11x/bifrost}:/app/data:rw"
+      - "./bifrost-config.json:/app/data/config.json:ro"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/health >/dev/null || exit 1"]
       interval: 30s
@@ -70,6 +73,3 @@ networks:
     internal: true
   ai_egress:
     driver: bridge
-
-volumes:
-  ollama_models:

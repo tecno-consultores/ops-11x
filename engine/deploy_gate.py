@@ -46,7 +46,6 @@ from engine.inspect_topology import (
 )
 
 _APP_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
-_validate_dr_receipt = validate_dr_receipt
 
 
 @dataclass(frozen=True)
@@ -98,10 +97,6 @@ def _check_release_identifiers(req: DeployGateRequest, acc: _EvalAccumulator) ->
         )
 
 
-def _exists_file_or_symlink(path: Path) -> bool:
-    return exists_file_or_symlink(path)
-
-
 def _evaluate_qa11x_attestation(
     require_verdict: bool,
     req: DeployGateRequest,
@@ -151,7 +146,7 @@ def _check_attestation_payload_and_sidecars(
         return field_err
     hmac_key = resolve_attestation_hmac_key(explicit_hmac_key)
     if hmac_key is None and is_hmac_required(environment=environment):
-        return "OPS11X_REQUIRE_HMAC=1 requires an attestation HMAC key"
+        return "Attestation HMAC signing key required (production default or OPS11X_REQUIRE_HMAC=1)"
     return verify_attestation_sidecars(att_path, raw_bytes, data, hmac_key)
 
 
@@ -214,7 +209,7 @@ def _check_fleet_payload_and_sidecars(
     fleet_key, require_hmac = resolve_fleet_hmac_key(req.fleet_hmac_key, req.hmac_key)
     if is_hmac_required(environment=environment):
         if fleet_key is None:
-            return "OPS11X_REQUIRE_HMAC=1 requires a fleet HMAC signing key"
+            return "Fleet HMAC signing key required (production default or OPS11X_REQUIRE_HMAC=1)"
         require_hmac = True
     return verify_fleet_lock_sidecars(lock_path, raw_bytes, fleet_key, require_hmac)
 
@@ -412,6 +407,7 @@ def _emit_json_output(
         fd = os.open(target, flags, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(rendered)
+        os.chmod(target, 0o600)
         return
     outcome = outcome_for(
         result["verdict"] == "GO",
@@ -434,7 +430,7 @@ def _emit_cli_error(exc: Exception) -> int:
         ),
         file=sys.stderr,
     )
-    return 1
+    return 2
 
 
 def main(argv: list[str] | None = None) -> int:

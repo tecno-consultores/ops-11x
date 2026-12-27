@@ -1,11 +1,12 @@
 {
   "name": "@sinfallas/mcp-ops-11x",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "mcpName": "io.github.tecno-consultores/mcp-ops-11x",
   "description": "Read-only, plan, and deploy-gate MCP server for tecno-consultores/ops-11x (OPS-DEPLOY-GATE-01).",
   "license": "MIT",
   "files": [
     "dist/src",
+    "LICENSE",
     "README.md",
     "README.es.md"
   ],
@@ -28,6 +29,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "tsc -p tsconfig.json && eslint --config eslint.config.mjs 'dist/src/**/*.js' && node ../scripts/lint-mcp-ts.mjs",
     "test:unit": "node --test --experimental-test-coverage --test-coverage-include='dist/src/**/*.js' --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=95 dist/tests/*.test.js"
   },
   "dependencies": {

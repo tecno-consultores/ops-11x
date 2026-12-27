@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-027 / REQ-028: Hardened Azure VMs + deny-by-default NSG + encrypted stateful managed disks.
+# REQ-027 / REQ-028 / REQ-116: Hardened Azure VMs + deny-by-default NSG + attached encrypted stateful managed disks.
 
 locals {
   stateful_nodes = { for k, v in var.nodes : k => v if v.stateful }
+  ssh_ports      = sort(distinct([for _, v in var.nodes : v.ssh_port]))
 }
 
 resource "azurerm_network_security_group" "ops_nodes" {
@@ -11,27 +12,54 @@ resource "azurerm_network_security_group" "ops_nodes" {
   location            = var.location
   resource_group_name = var.resource_group_name
 
-  security_rule {
-    name                       = "AllowAdminSsh"
-    priority                   = 100
-    direction                  = "Inbound"
-    access                     = "Allow"
-    protocol                   = "Tcp"
-    source_port_range          = "*"
-    destination_port_range     = "22"
-    source_address_prefix      = var.admin_cidr
-    destination_address_prefix = "*"
+  dynamic "security_rule" {
+    for_each = { for idx, port in local.ssh_ports : tostring(port) => idx }
+    content {
+      name                       = "AllowAdminSsh-${security_rule.key}"
+      priority                   = 100 + security_rule.value
+      direction                  = "Inbound"
+      access                     = "Allow"
+      protocol                   = "Tcp"
+      source_port_range          = "*"
+      destination_port_range     = security_rule.key
+      source_address_prefix      = var.admin_cidr
+      destination_address_prefix = "*"
+    }
   }
 
   security_rule {
     name                       = "AllowHttpsProxy"
-    priority                   = 110
+    priority                   = 200
     direction                  = "Inbound"
     access                     = "Allow"
     protocol                   = "Tcp"
     source_port_range          = "*"
     destination_port_range     = "443"
     source_address_prefix      = var.https_ingress_cidr
+    destination_address_prefix = "*"
+  }
+
+  security_rule {
+    name                       = "AllowVnetInbound"
+    priority                   = 3900
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "*"
+    source_port_range          = "*"
+    destination_port_range     = "*"
+    source_address_prefix      = "VirtualNetwork"
+    destination_address_prefix = "VirtualNetwork"
+  }
+
+  security_rule {
+    name                       = "AllowAzureLoadBalancerInbound"
+    priority                   = 3910
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "*"
+    source_port_range          = "*"
+    destination_port_range     = "*"
+    source_address_prefix      = "AzureLoadBalancer"
     destination_address_prefix = "*"
   }
 
@@ -72,7 +100,7 @@ resource "azurerm_linux_virtual_machine" "node" {
   name                            = "${var.client}-${var.environment}-${each.key}"
   resource_group_name             = var.resource_group_name
   location                        = var.location
-  size                            = each.value.spec.cpu >= 8 ? "Standard_D4s_v5" : "Standard_B2s"
+  size                            = each.value.spec.cpu >= 8 ? "Standard_D8s_v5" : (each.value.spec.cpu >= 4 ? "Standard_D4s_v5" : "Standard_B2s")
   admin_username                  = each.value.ssh_user
   disable_password_authentication = true
   network_interface_ids           = [azurerm_network_interface.node[each.key].id]
@@ -113,6 +141,14 @@ resource "azurerm_managed_disk" "stateful_data" {
   lifecycle {
     prevent_destroy = true
   }
+}
+
+resource "azurerm_virtual_machine_data_disk_attachment" "stateful_data" {
+  for_each           = local.stateful_nodes
+  managed_disk_id    = azurerm_managed_disk.stateful_data[each.key].id
+  virtual_machine_id = azurerm_linux_virtual_machine.node[each.key].id
+  lun                = 0
+  caching            = "ReadWrite"
 }
 
 module "inventory" {

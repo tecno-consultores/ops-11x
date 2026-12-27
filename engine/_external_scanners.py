@@ -72,14 +72,14 @@ def _is_effectively_suppressed(raw_result: dict[str, Any]) -> bool:
     )
 
 
+def _is_active_result(res: Any) -> bool:
+    return isinstance(res, dict) and not _is_effectively_suppressed(res)
+
+
 def _iter_active_results(run: Any) -> list[dict[str, Any]]:
     if not isinstance(run, dict):
         return []
-    out: list[dict[str, Any]] = []
-    for res in run.get("results", []):
-        if isinstance(res, dict) and not _is_effectively_suppressed(res):
-            out.append(res)
-    return out
+    return [res for res in (run.get("results") or []) if _is_active_result(res)]
 
 
 def _parse_physical_location(
@@ -119,7 +119,7 @@ def _extract_external_sarif(
     payload: dict[str, Any], sanitize_uri: Sanitizer
 ) -> list[HardeningFinding]:
     findings: list[HardeningFinding] = []
-    for run in payload.get("runs", []):
+    for run in payload.get("runs") or []:
         findings.extend(
             _convert_external_result(res, sanitize_uri)
             for res in _iter_active_results(run)
@@ -142,6 +142,35 @@ def _convert_trivy_misconfig(uri: str, mis: dict[str, Any]) -> HardeningFinding:
     )
 
 
+def _convert_trivy_vuln(uri: str, vuln: dict[str, Any]) -> HardeningFinding:
+    rule_id = str(vuln.get("VulnerabilityID") or "TRIVY-CVE")
+    sev = normalize_severity(str(vuln.get("Severity") or "HIGH"))
+    pkg = str(vuln.get("PkgName") or "pkg")
+    msg = redact_sec06_text(str(vuln.get("Title") or f"{rule_id} in {pkg}"))
+    return HardeningFinding(
+        rule_id=rule_id, severity=sev, uri=uri, start_line=1, message=msg
+    )
+
+
+def _convert_trivy_secret(uri: str, sec: dict[str, Any]) -> HardeningFinding:
+    rule_id = str(sec.get("RuleID") or "TRIVY-SECRET")
+    sev = normalize_severity(str(sec.get("Severity") or "CRITICAL"))
+    line = _positive_line(sec.get("StartLine", 1))
+    msg = redact_sec06_text(str(sec.get("Title") or f"Secret detected ({rule_id})"))
+    return HardeningFinding(
+        rule_id=rule_id, severity=sev, uri=uri, start_line=line, message=msg
+    )
+
+
+def _collect_trivy_bucket(
+    items: Any,
+    uri: str,
+    converter: Callable[[str, dict[str, Any]], HardeningFinding],
+    predicate: Callable[[Any], bool] = lambda x: isinstance(x, dict),
+) -> list[HardeningFinding]:
+    return [converter(uri, item) for item in (items or []) if predicate(item)]
+
+
 def _iter_trivy_misconfigs(
     result: Any, sanitize_uri: Sanitizer
 ) -> list[HardeningFinding]:
@@ -149,9 +178,14 @@ def _iter_trivy_misconfigs(
         return []
     uri = sanitize_uri(str(result.get("Target") or "trivy"))
     return [
-        _convert_trivy_misconfig(uri, mis)
-        for mis in result.get("Misconfigurations", [])
-        if _is_trivy_fail(mis)
+        *_collect_trivy_bucket(
+            result.get("Misconfigurations"),
+            uri,
+            _convert_trivy_misconfig,
+            _is_trivy_fail,
+        ),
+        *_collect_trivy_bucket(result.get("Vulnerabilities"), uri, _convert_trivy_vuln),
+        *_collect_trivy_bucket(result.get("Secrets"), uri, _convert_trivy_secret),
     ]
 
 
@@ -159,7 +193,7 @@ def _extract_trivy_findings(
     payload: dict[str, Any], sanitize_uri: Sanitizer
 ) -> list[HardeningFinding]:
     findings: list[HardeningFinding] = []
-    for result in payload.get("Results", []):
+    for result in payload.get("Results") or []:
         findings.extend(_iter_trivy_misconfigs(result, sanitize_uri))
     return findings
 
@@ -168,18 +202,24 @@ def _is_conftest_entry(item: dict[str, Any]) -> bool:
     return "failures" in item or "warnings" in item
 
 
+def _conftest_bucket(items: Any, sev: str, uri: str) -> list[HardeningFinding]:
+    out: list[HardeningFinding] = []
+    for msg_obj in items or []:
+        text = str(msg_obj.get("msg") if isinstance(msg_obj, dict) else msg_obj)
+        out.append(
+            HardeningFinding("OPA-CONFTEST", sev, uri, 1, redact_sec06_text(text))
+        )
+    return out
+
+
 def _extract_conftest_entry(
     entry: dict[str, Any], sanitize_uri: Sanitizer
 ) -> list[HardeningFinding]:
     uri = sanitize_uri(str(entry.get("filename") or "conftest"))
-    out: list[HardeningFinding] = []
-    for key, sev in (("failures", "HIGH"), ("warnings", "MEDIUM")):
-        for msg_obj in entry.get(key, []):
-            text = str(msg_obj.get("msg") if isinstance(msg_obj, dict) else msg_obj)
-            out.append(
-                HardeningFinding("OPA-CONFTEST", sev, uri, 1, redact_sec06_text(text))
-            )
-    return out
+    return [
+        *_conftest_bucket(entry.get("failures"), "HIGH", uri),
+        *_conftest_bucket(entry.get("warnings"), "MEDIUM", uri),
+    ]
 
 
 def _convert_ansible_lint_entry(
@@ -262,6 +302,19 @@ def _resolve_external_path(ext_path: Path, workspace_root: Path | None) -> Path:
     return _assert_no_symlink_ancestors(root_real, candidate)
 
 
+_MAX_EXTERNAL_BYTES = 10 * 1024 * 1024
+
+
+def _read_external_text(safe_path: Path) -> str:
+    if not safe_path.is_file():
+        raise ValueError(f"External report not a regular file: {safe_path}")
+    if safe_path.stat().st_size > _MAX_EXTERNAL_BYTES:
+        raise ValueError(
+            f"External report exceeds {_MAX_EXTERNAL_BYTES} byte safety cap"
+        )
+    return safe_path.read_text(encoding="utf-8")
+
+
 def load_external_findings(
     external_sarif_paths: list[Path] | None,
     sanitize_uri: Sanitizer = sanitize_sarif_uri,
@@ -272,6 +325,6 @@ def load_external_findings(
     findings: list[HardeningFinding] = []
     for ext_path in external_sarif_paths or []:
         safe_path = _resolve_external_path(ext_path, workspace_root)
-        payload = strict_json_loads(safe_path.read_text(encoding="utf-8"))
+        payload = strict_json_loads(_read_external_text(safe_path))
         findings.extend(_extract_any_payload(payload, sanitize_uri))
     return findings

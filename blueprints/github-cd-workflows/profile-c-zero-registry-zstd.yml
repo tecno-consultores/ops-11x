@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-099: Profile C (GitHub Actions) — Zero-Registry BuildKit OCI tarball compressed with zstd + sha256.
+# REQ-099 / REQ-115: Profile C (GitHub Actions) — Zero-Registry BuildKit docker tarball compressed with zstd + sha256.
 name: ops-11x-profile-c-zero-registry-zstd
 
 on:
@@ -19,19 +19,27 @@ on:
         default: "."
     outputs:
       image_digest:
-        description: "Immutable sha256:<64-hex> digest of exported .tar.zst artifact"
+        description: "Immutable sha256:<64-hex> container image digest recorded by BuildKit"
         value: ${{ jobs.build_zstd.outputs.image_digest }}
+      archive_sha256:
+        description: "Immutable sha256:<64-hex> digest of exported .tar.zst archive for deploy-zstd stdin streaming"
+        value: ${{ jobs.build_zstd.outputs.archive_sha256 }}
+      artifact_name:
+        description: "GitHub artifact name containing the .tar.zst archive"
+        value: ${{ jobs.build_zstd.outputs.artifact_name }}
 
 permissions:
   contents: read
 
 jobs:
   build_zstd:
-    name: Build Zero-Registry OCI Artifact (.tar.zst + sha256)
+    name: Build Zero-Registry Docker Archive (.tar.zst + sha256)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
       image_digest: ${{ steps.build.outputs.image_digest }}
+      archive_sha256: ${{ steps.build.outputs.archive_sha256 }}
+      artifact_name: ${{ steps.build.outputs.artifact_name }}
     env:
       DOCKER_BUILDKIT: "1"
       OPS11X_ARTIFACT_PROFILE: "zero_registry_zstd"
@@ -45,35 +53,48 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build OCI archive compressed with zstd and record SHA-256
+      - name: Set up Docker Buildx (docker-container driver for tarball export)
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Build Docker archive compressed with zstd and record image & archive SHA-256
         id: build
         run: |
           set -euo pipefail
-          if [[ ! "${APP_SLUG}" =~ ^[a-z0-9][a-z0-9-]{1,62}$ ]]; then
+          if [[ ! "${APP_SLUG}" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]]; then
             printf 'BLOCKED: invalid app_slug\n' >&2
+            exit 1
+          fi
+          if [[ "${DOCKERFILE_PATH}" == -* ]] || [[ "${BUILD_CONTEXT}" == -* ]]; then
+            printf 'BLOCKED: dockerfile/context must not start with dash\n' >&2
             exit 1
           fi
           mkdir -p dist
           docker buildx build \
             --file "${DOCKERFILE_PATH}" \
-            --output "type=oci,dest=dist/${APP_SLUG}.oci.tar" \
+            --output "type=docker,name=${APP_SLUG}:${COMMIT_SHA::12},dest=dist/${APP_SLUG}.docker.tar" \
             --metadata-file build-metadata.json \
             "${BUILD_CONTEXT}"
-          zstd -T0 -19 --rm "dist/${APP_SLUG}.oci.tar" -o "dist/${APP_SLUG}-${COMMIT_SHA::12}.oci.tar.zst"
-          sha256sum "dist/${APP_SLUG}-${COMMIT_SHA::12}.oci.tar.zst" > "dist/${APP_SLUG}-${COMMIT_SHA::12}.oci.tar.zst.sha256"
-          raw_sha="$(awk '{print $1}' "dist/${APP_SLUG}-${COMMIT_SHA::12}.oci.tar.zst.sha256")"
-          digest="sha256:${raw_sha}"
-          if [[ ! "${digest}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+          zstd -T0 -19 --rm "dist/${APP_SLUG}.docker.tar" -o "dist/${APP_SLUG}-${COMMIT_SHA::12}.docker.tar.zst"
+          sha256sum "dist/${APP_SLUG}-${COMMIT_SHA::12}.docker.tar.zst" > "dist/${APP_SLUG}-${COMMIT_SHA::12}.docker.tar.zst.sha256"
+          archive_hex="$(awk '{print $1}' "dist/${APP_SLUG}-${COMMIT_SHA::12}.docker.tar.zst.sha256")"
+          archive_sha="sha256:${archive_hex}"
+          img_digest="$(sed -nE 's/.*"containerimage\.digest"[[:space:]]*:[[:space:]]*"(sha256:[a-f0-9]{64})".*/\1/p' build-metadata.json | head -n 1)"
+          if [[ ! "${img_digest}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            img_digest="${archive_sha}"
+          fi
+          if [[ ! "${archive_sha}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
             printf 'BLOCKED: invalid archive sha256 digest\n' >&2
             exit 1
           fi
-          printf 'image_digest=%s\n' "${digest}" >> "${GITHUB_OUTPUT}"
+          printf 'image_digest=%s\n' "${img_digest}" >> "${GITHUB_OUTPUT}"
+          printf 'archive_sha256=%s\n' "${archive_sha}" >> "${GITHUB_OUTPUT}"
+          printf 'artifact_name=ops11x-%s-docker-zstd\n' "${APP_SLUG}" >> "${GITHUB_OUTPUT}"
 
-      - name: Upload zstd OCI artifact and checksum
+      - name: Upload zstd archive and checksum
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ops11x-${{ inputs.app_slug }}-oci-zstd
+          name: ops11x-${{ inputs.app_slug }}-docker-zstd
           path: |
-            dist/*.oci.tar.zst
-            dist/*.oci.tar.zst.sha256
+            dist/*.docker.tar.zst
+            dist/*.docker.tar.zst.sha256
           retention-days: 7

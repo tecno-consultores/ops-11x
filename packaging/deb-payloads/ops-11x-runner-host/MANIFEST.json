@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "package": "ops-11x-runner-host",
-  "version": "2.0.0-2",
+  "version": "2.1.0-1",
   "section": "admin",
   "priority": "optional",
   "architecture": "all",
@@ -19,8 +19,12 @@
   "recommends": [
     "gitlab-runner"
   ],
-  "conflicts": [],
-  "breaks": [],
+  "conflicts": [
+    "ops-11x-target-host"
+  ],
+  "breaks": [
+    "ops-11x-target-host"
+  ],
   "postinst_script": "scripts/postinst.sh",
   "files": [
     {
@@ -41,7 +45,7 @@
     },
     {
       "source": "files/ops-11x-github-runner.service",
-      "destination": "/lib/systemd/system/ops-11x-github-runner.service",
+      "destination": "/usr/lib/systemd/system/ops-11x-github-runner.service",
       "mode": "0644",
       "owner": "root",
       "group": "root",

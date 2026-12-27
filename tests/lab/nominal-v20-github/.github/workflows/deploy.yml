@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+# REQ-120: Nominal v2.0 GitHub Actions deploy fixture passing OPS-GH-001..004.
+name: deploy-acme-v20
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy_production:
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Verify immutable digest
+        run: echo "ok"

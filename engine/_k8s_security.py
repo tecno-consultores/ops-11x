@@ -4,18 +4,23 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
-from engine._sarif_rules import HardeningFinding
+from engine._sarif_rules import HardeningFinding, is_synthetic_sha256_hex
 
 _ALLOWED_ADD_CAPS = frozenset({"NET_BIND_SERVICE"})
 _ALLOWED_SECCOMP = frozenset({"RuntimeDefault", "Localhost"})
-_SHA256_IMG_RE = re.compile(r"@sha256:[a-fA-F0-9]{64}$")
-_HEX64_RE = re.compile(r"^[a-fA-F0-9]{64}$")
+_SHA256_IMG_RE = re.compile(r"@sha256:([a-f0-9]{64})$")
+_HEX64_RE = re.compile(r"^[a-f0-9]{64}$")
 _K8S_QTY_RE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*([a-zA-Z]*)\s*$")
 _VALID_QTY_UNITS = frozenset(
     {"", "m", "k", "K", "Ki", "M", "Mi", "G", "Gi", "T", "Ti", "P", "Pi", "E", "Ei"}
+)
+_CPU_UNITS = frozenset({"", "m"})
+_MEM_UNITS = frozenset(
+    {"", "k", "K", "Ki", "M", "Mi", "G", "Gi", "T", "Ti", "P", "Pi", "E", "Ei"}
 )
 
 
@@ -24,29 +29,36 @@ def as_dict(val: Any) -> dict[str, Any]:
     return val if isinstance(val, dict) else {}
 
 
-def _is_positive_str_qty(raw: str) -> bool:
+def _is_positive_str_qty(raw: str, allowed_units: frozenset[str]) -> bool:
     match = _K8S_QTY_RE.match(raw)
-    if not match or match.group(2) not in _VALID_QTY_UNITS:
+    if not match or match.group(2) not in allowed_units:
         return False
-    return float(match.group(1)) > 0
+    val = float(match.group(1))
+    return math.isfinite(val) and val > 0
 
 
-def is_positive_k8s_quantity(raw: Any) -> bool:
-    """Return True when raw is a strictly positive Kubernetes CPU/memory quantity."""
+_QTY_UNIT_MAP: dict[str, frozenset[str]] = {
+    "cpu": _CPU_UNITS,
+    "memory": _MEM_UNITS,
+}
+
+
+def is_positive_k8s_quantity(raw: Any, kind: str = "any") -> bool:
+    """Return True when raw is a finite strictly positive Kubernetes CPU/memory quantity."""
     if isinstance(raw, bool):
         return False
     if isinstance(raw, (int, float)):
-        return raw > 0
-    return isinstance(raw, str) and _is_positive_str_qty(raw)
+        return math.isfinite(float(raw)) and raw > 0
+    units = _QTY_UNIT_MAP.get(kind, _VALID_QTY_UNITS)
+    return isinstance(raw, str) and _is_positive_str_qty(raw, units)
 
 
 def is_pinned_k8s_image(image: str) -> bool:
-    """Return True when image has a valid 64-hex @sha256 digest and zero :latest tag."""
-    return (
-        bool(image)
-        and ":latest" not in image.lower()
-        and bool(_SHA256_IMG_RE.search(image))
-    )
+    """Return True when image has a valid lowercase 64-hex @sha256 digest and zero :latest tag."""
+    if not image or ":latest" in image.lower():
+        return False
+    match = _SHA256_IMG_RE.search(image)
+    return match is not None and not is_synthetic_sha256_hex(match.group(1))
 
 
 def _is_non_positive_id(val: Any) -> bool:
@@ -213,10 +225,21 @@ def check_pod_level_security(
     return hits
 
 
+def _is_non_synthetic_hex64(value: str) -> bool:
+    return bool(_HEX64_RE.fullmatch(value)) and not is_synthetic_sha256_hex(value)
+
+
+def _is_valid_digest_field(raw_digest: Any) -> bool:
+    match = _SHA256_IMG_RE.search(f"x@{raw_digest or ''}")
+    return match is not None and not is_synthetic_sha256_hex(match.group(1))
+
+
 def _is_valid_helm_img_digest(img: dict[str, Any]) -> bool:
-    sha = str(img.get("digestSha256") or "")
-    dig = str(img.get("digest") or "")
-    return bool(_HEX64_RE.fullmatch(sha) or _SHA256_IMG_RE.search(f"x@{dig}"))
+    if str(img.get("tag") or "").strip().lower() == "latest":
+        return False
+    return _is_non_synthetic_hex64(
+        str(img.get("digestSha256") or "")
+    ) or _is_valid_digest_field(img.get("digest"))
 
 
 def audit_helm_values(uri: str, parsed: dict[str, Any]) -> list[HardeningFinding]:
@@ -259,8 +282,8 @@ def _check_helm_limits(uri: str, parsed: dict[str, Any]) -> list[HardeningFindin
     if "resources" not in parsed:
         return []
     limits = as_dict(as_dict(parsed.get("resources")).get("limits"))
-    if is_positive_k8s_quantity(limits.get("cpu")) and is_positive_k8s_quantity(
-        limits.get("memory")
+    if is_positive_k8s_quantity(limits.get("cpu"), "cpu") and is_positive_k8s_quantity(
+        limits.get("memory"), "memory"
     ):
         return []
     return [

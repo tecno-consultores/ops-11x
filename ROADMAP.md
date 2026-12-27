@@ -11,6 +11,6 @@
 
 | Milestone | Name | Specification / Blueprint | Status | Progress |
 | :--- | :--- | :--- | :---: | :---: |
-| `v2.0.1` | Slim Base Image Multi-Arch Release (`sinfallas/base-ops-11x:2.0.0` `linux/amd64` + `linux/arm64` & `ops-11x==2.0.0` wheel rotation) | Post-publish digest rotation via `qa-11x-fleet-sync` following `SPEC-V200-SIMPLIFIED-HYBRID-STACK` | Planned | `0%` |
+| `v2.1.1` | Multi-Arch Base Image & Package Publish Rotation (`sinfallas/base-ops-11x:2.1.0` `linux/amd64` + `linux/arm64`, PyPI `ops-11x==2.1.0`, npm `@sinfallas/mcp-ops-11x@2.1.0`, Launchpad `.deb` `2.1.0-1`) | Post-publish digest rotation via `qa-11x-fleet-sync` following `SPEC-V210-AUDIT-REMEDIATION-AND-REAL-QA` | Planned | `0%` |
 
-> *All `v0.1.0`–`v2.0.0` roadmap milestones have graduated into [`CHANGELOG.md`](CHANGELOG.md), and frozen contracts are tracked in [`CONTRACTS.md`](CONTRACTS.md).*
+> *All `v0.1.0`–`v2.1.0` roadmap milestones have graduated into [`CHANGELOG.md`](CHANGELOG.md), and frozen contracts are tracked in [`CONTRACTS.md`](CONTRACTS.md).*

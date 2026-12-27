@@ -10,9 +10,9 @@
 ## Security Controls Enforced (`OPS-K8S-001`..`OPS-K8S-003`)
 
 1. **Pod Security Admission `restricted` (`OPS-K8S-001`):**
-   - `Namespace` enforces `pod-security.kubernetes.io/enforce: restricted`, `audit: restricted`, and `warn: restricted`.
-   - `Deployment` enforces `automountServiceAccountToken: false`, `hostNetwork/hostPID/hostIPC: false`, `runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, and `seccompProfile.type: RuntimeDefault`.
-   - Default-deny `NetworkPolicy` isolates Ingress and Egress.
+   - Optional `Namespace` (`namespace.create: false` by default for ArgoCD compatibility) enforces `pod-security.kubernetes.io/enforce: restricted`, `audit: restricted`, and `warn: restricted`.
+   - Multi-release safe `_helpers.tpl` + real Traefik OSHP `Middleware` CRD (`templates/middleware.yaml`) + `Deployment` enforcing `automountServiceAccountToken: false`, `hostNetwork/hostPID/hostIPC: false`, `runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, `seccompProfile.type: RuntimeDefault`, `imagePullSecrets`, and `envFrom`.
+   - Default-deny `NetworkPolicy` isolates Ingress and multi-port datastore Egress (plus DNS UDP/TCP 53).
 2. **Immutable Supply Chain & Resource Bounds (`OPS-K8S-002`):**
    - Images require immutable `@sha256:` digests (`0` `:latest` tags) and explicit CPU/memory requests & limits.
 3. **Manual Human Promotion Gate (`OPS-K8S-003` / `OPS-DEPLOY-GATE-01`):**
@@ -30,5 +30,5 @@ helm template ops11x-app blueprints/k8s-helm/charts/ops11x-app \
 helm unittest blueprints/k8s-helm/charts/ops11x-app
 
 # Run ops-11x pure-Python offline SARIF hardening auditor (OPS-K8S-001..003)
-python3 -m engine.audit_hardening --workspace blueprints/k8s-helm
+ops-11x audit --workspace blueprints/k8s-helm --json
 ```

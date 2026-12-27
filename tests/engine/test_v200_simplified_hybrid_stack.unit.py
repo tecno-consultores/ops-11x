@@ -38,7 +38,7 @@ _BASE = Path(__file__).resolve().parents[2]
 REPO_ROOT = _BASE.parent if _BASE.name == "mutants" else _BASE
 _DIGEST_A = "sha256:" + "a" * 64
 _DIGEST_B = "sha256:" + "b" * 64
-_SHA40_RE = re.compile(r"uses:\s+[A-Za-z0-9._-]+/[A-Za-z0-9._-]+@[a-f0-9]{40}\b")
+_SHA40_RE = re.compile(r"uses:\s+[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+@[a-f0-9]{40}\b")
 
 
 class _FakeResp:
@@ -238,13 +238,13 @@ def test_req_095_req_096_cloud_only_opentofu_and_no_ansible_semaphore() -> None:
 
 
 def test_req_097_req_098_req_104_hardened_deb_payloads_manifests() -> None:
-    """REQ-097, REQ-098, REQ-104: Expanded 2.0.0-1 .deb payloads keep strictly 2 packages & Conflicts: gitlab-runner."""
+    """REQ-097, REQ-098, REQ-104, REQ-111, REQ-113: Symmetric 2.1.0-1 .deb payloads keep strictly 2 packages & Conflicts."""
     t_dir = REPO_ROOT / "packaging/deb-payloads/ops-11x-target-host"
     r_dir = REPO_ROOT / "packaging/deb-payloads/ops-11x-runner-host"
     t_man = json.loads((t_dir / "MANIFEST.json").read_text(encoding="utf-8"))
     r_man = json.loads((r_dir / "MANIFEST.json").read_text(encoding="utf-8"))
 
-    assert t_man["version"] == "2.0.0-1"
+    assert t_man["version"] == "2.1.0-1"
     assert "gitlab-runner" in t_man["conflicts"]
     assert "gitlab-runner" in t_man["breaks"]
     for item in t_man["files"]:
@@ -265,37 +265,43 @@ def test_req_097_req_098_req_104_hardened_deb_payloads_manifests() -> None:
     )
     assert "host-gateway" in fb_compose
     assert "/var/run/docker.sock" not in fb_compose
+    assert "myoung34/github-runner" in fb_compose
 
-    assert r_man["version"] == "2.0.0-2"
+    assert r_man["version"] == "2.1.0-1"
+    assert "ops-11x-target-host" in r_man["conflicts"]
     for item in r_man["files"]:
         assert (r_dir / item["source"]).is_file(), (
             f"Missing runner file {item['source']}"
         )
     gl_cfg = (r_dir / "files/config.toml.template").read_text(encoding="utf-8")
-    assert "--token glrt-" in gl_cfg
+    assert "CI_SERVER_TOKEN" in gl_cfg
     assert 'executor = "docker"' in gl_cfg
+    assert "disable_entrypoint_overwrite = true" in gl_cfg
     gh_compose = (r_dir / "files/github-runner.compose.yml.template").read_text(
         encoding="utf-8"
     )
     assert "self-hosted,linux,x64" in gh_compose
     assert "/var/run/docker.sock" not in gh_compose
+    assert "myoung34/github-runner" in gh_compose
 
 
 def test_req_099_github_cd_workflows_parity_and_sha_pinning() -> None:
-    """REQ-099: GitHub Actions CD blueprints provide GHCR/Zot/zstd + SSH forced-command with 40-char SHA pins."""
+    """REQ-099 & REQ-115: GitHub Actions CD blueprints provide GHCR/Zot/zstd + QA gate + consumer + SSH forced-command."""
     gh_dir = REPO_ROOT / "blueprints/github-cd-workflows"
     expected_files = (
         "profile-a-ghcr.yml",
         "profile-b-zot.yml",
         "profile-c-zero-registry-zstd.yml",
         "deploy-ssh-forced-command.yml",
+        "ops-11x-qa-gate.yml",
+        "app-repo-consumer.github-actions.yml",
         "README.md",
         "README.es.md",
     )
     for name in expected_files:
         assert (gh_dir / name).is_file()
 
-    for yml_name in expected_files[:4]:
+    for yml_name in expected_files[:6]:
         body = (gh_dir / yml_name).read_text(encoding="utf-8")
         assert "permissions:" in body
         for line in body.splitlines():
@@ -304,9 +310,10 @@ def test_req_099_github_cd_workflows_parity_and_sha_pinning() -> None:
 
     deploy_wf = (gh_dir / "deploy-ssh-forced-command.yml").read_text(encoding="utf-8")
     assert "environment: production" in deploy_wf
-    assert "runs-on: ubuntu-latest" in deploy_wf
+    assert "runs-on: ubuntu-24.04" in deploy_wf
     assert "self-hosted" in deploy_wf
     assert "ops-deploy@" in deploy_wf
+    assert "deploy-zstd" in deploy_wf
 
 
 def test_req_100_bootstrap_dual_forge_standalone_proxmox_and_runbook(
@@ -522,10 +529,15 @@ def test_req_101_verify_checks_ports_and_backups() -> None:
         True,
         [],
     )
-    assert check_backup_evidence({"status": "PASSED", "backup_sha256": "abc"}) == (
-        True,
-        [],
+    assert (
+        check_backup_evidence({"status": "PASSED", "backup_sha256": "abc"})[0] is False
     )
+    assert check_backup_evidence(
+        {
+            "status": "PASSED",
+            "backup_sha256": "9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d",
+        }
+    ) == (True, [])
     assert check_backup_evidence(None)[0] is False
     assert (
         check_backup_evidence(
@@ -788,7 +800,7 @@ def test_req_101_verify_checks_mutation_hardening() -> None:
     )
     assert ok_hb is False
     assert errs_hb == [
-        "OPS-VERIFY-HTTP: status_code=500 != 200",
+        "OPS-VERIFY-HTTP: status_code=500 not in (200, 204)",
         "OPS-VERIFY-TLS: TLS version below TLSv1.2",
         "OPS-VERIFY-TLS: certificate < 14 days remaining or missing",
         "OPS-VERIFY-OSHP: missing Strict-Transport-Security",
@@ -923,7 +935,7 @@ def test_req_101_verify_deploy_envelope_mutation_hardening(
     assert _SPY_CAPTURED["req"] == (
         "GET",
         "/healthz",
-        {"User-Agent": "ops-11x-verify-deploy/2.0.0"},
+        {"User-Agent": "ops-11x-verify-deploy/2.1.0"},
     )
     assert _SPY_CAPTURED["read_n"] == 4096
     assert _SPY_CAPTURED["closed"] is True
@@ -990,24 +1002,30 @@ def test_req_101_verify_deploy_envelope_mutation_hardening(
 
 
 def test_req_102_req_103_v200_freeze_historical_snapshots_and_mcp_ceiling() -> None:
-    """REQ-102 & REQ-103: v2.0.0 contract freeze matches live artifacts; v1.0.0 & v1.1.0 remain intact."""
-    assert engine.__version__ == "2.0.0"
+    """REQ-102, REQ-103 & REQ-120: v2.1.0 contract freeze matches live artifacts; v1.0.0, v1.1.0 & v2.0.0 remain intact."""
+    assert engine.__version__ == "2.1.0"
     for hist in ("contracts/v1.0.0-freeze.json", "contracts/v1.1.0-freeze.json"):
         doc = json.loads((REPO_ROOT / hist).read_text(encoding="utf-8"))
         assert doc["mcp_tools_ceiling"] == 8
-
-    freeze = json.loads(
+    hist_v2 = json.loads(
         (REPO_ROOT / "contracts/v2.0.0-freeze.json").read_text(encoding="utf-8")
     )
-    assert freeze["release"] == "v2.0.0"
-    assert freeze["previous_freeze"] == "contracts/v1.1.0-freeze.json"
+    assert hist_v2["release"] == "v2.0.0"
+    assert hist_v2["mcp_tools_ceiling"] == 9
+
+    freeze = json.loads(
+        (REPO_ROOT / "contracts/v2.1.0-freeze.json").read_text(encoding="utf-8")
+    )
+    assert freeze["release"] == "v2.1.0"
+    assert freeze["previous_freeze"] == "contracts/v2.0.0-freeze.json"
     assert freeze["mcp_tools_ceiling"] == 9
     assert len(freeze["mcp_tools"]) == 9
     assert "verify_live_deployment" in freeze["mcp_tools"]
+    assert "schemas/ops-verify-deploy.schema.json" in freeze["artifacts_sha256"]
     expected_cat = hashlib.sha256(
         json.dumps(sorted(freeze["mcp_tools"]), separators=(",", ":")).encode("utf-8")
     ).hexdigest()
     assert freeze["mcp_tools_catalog_sha256"] == expected_cat
     for rel_path, expected_sha in freeze["artifacts_sha256"].items():
         actual = hashlib.sha256((REPO_ROOT / rel_path).read_bytes()).hexdigest()
-        assert actual == expected_sha, f"v2.0.0 freeze drift: {rel_path}"
+        assert actual == expected_sha, f"v2.1.0 freeze drift: {rel_path}"

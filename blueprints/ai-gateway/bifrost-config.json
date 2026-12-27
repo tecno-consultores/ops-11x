@@ -1,40 +1,89 @@
 {
-  "schema_version": "1.0",
-  "gateway": "bifrost",
-  "budget_usd_monthly": 250,
-  "metrics": {
-    "enabled": true,
-    "path": "/metrics",
-    "port": 8085
+  "$schema": "https://www.getbifrost.ai/schema",
+  "client": {
+    "enable_logging": true,
+    "allow_direct_keys": false,
+    "initial_pool_size": 300
   },
   "providers": {
     "ollama": {
-      "enabled": true,
-      "base_url": "http://ollama:11434",
-      "default_model": "qwen2.5-coder:7b",
-      "air_gapped": true
+      "network_config": {
+        "base_url": "http://ollama:11434",
+        "default_request_timeout_in_seconds": 60
+      },
+      "keys": [
+        {
+          "name": "ollama-local-airgapped",
+          "value": "env.OLLAMA_LOCAL_KEY",
+          "models": [
+            "qwen2.5-coder:7b"
+          ],
+          "weight": 1.0
+        }
+      ]
     },
-    "openai_compatible_failover": {
-      "enabled": false,
-      "base_url": "https://api.internal.invalid/v1",
-      "api_key": "${BIFROST_PROVIDER_API_KEY}",
-      "timeout_seconds": 30
+    "openai": {
+      "network_config": {
+        "base_url": "https://api.internal.invalid/v1",
+        "default_request_timeout_in_seconds": 30
+      },
+      "keys": [
+        {
+          "name": "cloud-failover-sops-key",
+          "value": "env.BIFROST_PROVIDER_API_KEY",
+          "models": [],
+          "weight": 0.0
+        }
+      ]
     }
   },
-  "virtual_keys": [
-    {
-      "team": "engineering",
-      "key_ref": "${BIFROST_TEAM_KEY_ENG}",
-      "budget_usd_monthly": 100,
-      "rate_limit_rpm": 60
-    }
-  ],
-  "mcp_gateway": {
-    "enabled": true,
-    "allow_mutating_tools": false,
-    "allowed_servers": [
-      "ops-11x-ro",
-      "qa-11x-ro"
+  "governance": {
+    "budgets": [
+      {
+        "id": "ops11x-monthly-cap",
+        "max_limit": 250.0,
+        "reset_duration": "1M"
+      },
+      {
+        "id": "eng-team-cap",
+        "max_limit": 100.0,
+        "reset_duration": "1M"
+      }
+    ],
+    "rate_limits": [
+      {
+        "id": "eng-rpm-60",
+        "request_max_limit": 60,
+        "request_reset_duration": "1m"
+      }
+    ],
+    "virtual_keys": [
+      {
+        "id": "vk-engineering",
+        "name": "engineering",
+        "value": "env.BIFROST_TEAM_KEY_ENG",
+        "is_active": true,
+        "budget_id": "eng-team-cap",
+        "rate_limit_id": "eng-rpm-60"
+      }
+    ]
+  },
+  "mcp": {
+    "client_configs": [
+      {
+        "name": "ops-11x-ro",
+        "connection_type": "stdio",
+        "tools_to_execute": [
+          "inspect_infra_topology",
+          "audit_infra_hardening",
+          "evaluate_deploy_gate",
+          "generate_release_runbook",
+          "analyze_plan_blast_radius",
+          "verify_dr_backup_restore",
+          "audit_live_drift",
+          "verify_live_deployment"
+        ]
+      }
     ]
   }
 }

@@ -81,7 +81,7 @@ def test_h01_zero_vendored_references_in_makefile_ci_lefthook_and_graphify() -> 
     assert "contents: read" in ci_yml
     assert "persist-credentials: false" in ci_yml
     assert "--prefetch-dir /tmp/qa11x-cli" in ci_yml
-    assert "make validate-calm" in ci_yml
+    assert "make qa-spec" in ci_yml
 
     qa_cli = (REPO_ROOT / "scripts/run-qa11x-cli.sh").read_text(encoding="utf-8")
     assert "npm install" not in qa_cli

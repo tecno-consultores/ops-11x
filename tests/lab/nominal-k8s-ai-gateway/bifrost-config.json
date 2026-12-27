@@ -1,15 +1,43 @@
 {
-  "schema_version": "1.0",
-  "gateway": "bifrost",
-  "budget_usd_monthly": 250,
+  "client": {
+    "enable_logging": true,
+    "initial_pool_size": 100
+  },
   "providers": {
     "ollama": {
-      "enabled": true,
-      "base_url": "http://ollama:11434"
+      "network_config": {
+        "base_url": "http://ollama:11434",
+        "default_request_timeout_in_seconds": 60
+      },
+      "keys": []
     },
-    "openai_compatible": {
-      "enabled": false,
-      "api_key": "${BIFROST_PROVIDER_API_KEY}"
+    "openai": {
+      "keys": [
+        {
+          "name": "primary-provider-key",
+          "value": "env.BIFROST_PROVIDER_API_KEY",
+          "models": ["gpt-4o-mini"],
+          "weight": 1.0
+        }
+      ]
     }
+  },
+  "governance": {
+    "budgets": [
+      {
+        "id": "eng-monthly-budget",
+        "max_limit": 250.0,
+        "reset_duration": "1M"
+      }
+    ],
+    "virtual_keys": [
+      {
+        "id": "vk-eng",
+        "name": "engineering",
+        "value": "env.BIFROST_TEAM_KEY_ENG",
+        "is_active": true,
+        "budget_id": "eng-monthly-budget"
+      }
+    ]
   }
 }

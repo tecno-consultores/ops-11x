@@ -7,6 +7,7 @@ LC_ALL=C
 set -euo pipefail
 
 BASH_QA_IMAGE="${QA_BASH_IMAGE:-sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d}"
+DOCKER_BIN="${OPS11X_DOCKER_BIN:-docker}"
 QA_DOCKERENV_FILE="${QA11X_DOCKERENV_PATH:-/.dockerenv}"
 WORK_ROOT="$(pwd -P)"
 
@@ -83,12 +84,12 @@ if [ "${#CLI_TARGETS[@]}" -gt 0 ]; then
 fi
 
 if [ ! -f "${QA_DOCKERENV_FILE}" ] && [ "${QA11X_INSIDE_DOCKER:-0}" != "1" ]; then
-  if ! command -v docker >/dev/null 2>&1; then
+  if ! command -v "${DOCKER_BIN}" >/dev/null 2>&1; then
     echo "❌ [Secretos] Se requiere Docker para ejecutar verificar-secretos.sh bajo Regla Cero." >&2
     exit 1
   fi
   SCRIPT_ABS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
-  exec docker run --rm --network none --restart=no --cap-drop=ALL --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e QA11X_INSIDE_DOCKER=1 -e QA11X_EXPLICIT_TARGETS="${EXPLICIT_TARGETS}" -v "${WORK_ROOT}:/repo:ro" -v "${SCRIPT_ABS}:/qa-bin/verificar-secretos.sh:ro" -w /repo "${BASH_QA_IMAGE}" bash /qa-bin/verificar-secretos.sh -- "${REL_TARGETS[@]+"${REL_TARGETS[@]}"}"
+  exec "${DOCKER_BIN}" run --rm --network none --restart=no --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m --cap-drop=ALL --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e QA11X_INSIDE_DOCKER=1 -e QA11X_EXPLICIT_TARGETS="${EXPLICIT_TARGETS}" -v "${WORK_ROOT}:/repo:ro" -v "${SCRIPT_ABS}:/qa-bin/verificar-secretos.sh:ro" -w /repo "${BASH_QA_IMAGE}" bash /qa-bin/verificar-secretos.sh -- "${REL_TARGETS[@]+"${REL_TARGETS[@]}"}"
 fi
 
 if [ "${QA11X_EXPLICIT_TARGETS:-0}" -eq 1 ]; then
@@ -200,7 +201,7 @@ PLACEHOLDER_REGEX='(^|[^A-Za-z0-9_-])(TU_TOKEN|tu_clave_aqui|tu_token_aqui|CHANG
 
 MATCHED_FILES=()
 for f in "${FILTERED_FILES[@]}"; do
-  CANDIDATE_LINES=$(sed -E -e "s#${SAFE_URL_REGEX}#__QA_SAFE_URL__#g" -e 's#([=:][[:space:]]*)[A-Za-z_][A-Za-z0-9_.]*\(#\1__QA_CALL__(#g' -- "$f" 2>/dev/null | grep -niE -e "${SECRET_REGEX}" || true)
+  CANDIDATE_LINES=$(sed -E -e "s#${SAFE_URL_REGEX}#__QA_SAFE_URL__#g" -e 's#([=:][[:space:]]*)[A-Za-z_][A-Za-z0-9_.]*\(#\1__QA_CALL__(#g' -e 's#NOPASSWD:[[:space:]]+/[A-Za-z0-9._/-]+#__QA_SUDOERS_RULE__#g' -- "$f" 2>/dev/null | grep -niE -e "${SECRET_REGEX}" || true)
   if [ -n "${CANDIDATE_LINES}" ]; then
     CANDIDATE_LINES=$(printf '%s\n' "${CANDIDATE_LINES}" | grep -vE '(#|//|/\*|<!--)[[:space:]]*secret-scan-ignore\b' || true)
   fi

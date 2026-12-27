@@ -18,10 +18,10 @@
 
 | Law | Non-Negotiable Rule |
 | :--- | :--- |
-| **`OPS-RULE-ZERO`** | All audits, linters, Launchpad.net payload verifications, plan checks, and offline labs run in serialized non-root ephemeral Linux containers (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--rm --restart=no --cap-drop=ALL --network none`). Never mount `/var/run/docker.sock` inside agent or CI build containers. |
-| **`OPS-DEPLOY-GATE-01`** | AI agents and `@sinfallas/mcp-ops-11x` (`<= 8` strictly read-only/plan/gate tools) **never mutate live infrastructure**. They classify blast radius, verify gates, and emit deterministic operator runbooks and rollback commands for explicit human execution (or protected GitLab `when: manual` → Semaphore API / SSH forced-command). |
-| **`OPS-BACKUP-BEFORE-MUTATE-01`** | No stateful deployment passes the deploy gate without verified encrypted `Restic` backup policy + consistent logical dump (`pg_dump`/`mysqldump`) and retained `N-1` `@sha256:` image digest for deterministic rollback (`< 15s`). |
-| **`OPS-ZERO-CLEARTEXT-SECRETS-01`** | Zero `.env` files or private keys in Git or logs. Declarative secrets use `SOPS + age` in Git; runtime SSH/SOPS execution keys live strictly inside Semaphore Vault (or restricted SSH forced-command `ops-11x-deploy-gate`). |
+| **`OPS-RULE-ZERO`** | All audits, linters, Launchpad.net payload verifications, plan checks, and offline labs run in serialized non-root ephemeral Linux containers (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--rm --restart=no --read-only --cap-drop=ALL --network none`). Never mount `/var/run/docker.sock` inside agent or CI build containers. |
+| **`OPS-DEPLOY-GATE-01`** | AI agents and `@sinfallas/mcp-ops-11x` (`9/9` frozen ceiling: `8` strictly read-only/plan/gate/verify tools + `1` opt-in local scaffold) **never mutate live infrastructure**. They classify blast radius, verify gates, and emit deterministic operator runbooks and rollback commands for explicit human execution (or protected GitLab `when: manual` / GitHub `environment: production` → restricted SSH forced-command `ops-11x-deploy-gate`). |
+| **`OPS-BACKUP-BEFORE-MUTATE-01`** | No stateful deployment passes the deploy gate without verified encrypted `Restic` backup policy + consistent logical dump (`pg_dump`/`mysqldump`) receipt and retained `N-1` `@sha256:` image digest for deterministic rollback (`< 15s`). |
+| **`OPS-ZERO-CLEARTEXT-SECRETS-01`** | Zero `.env` files or private keys in Git or logs. Declarative secrets use `SOPS + age` in Git; runtime host secrets live strictly outside Git (`0600` via `ops-11x-host-init`) and deploy keys are locked by restricted SSH forced-command `ops-11x-deploy-gate` with least-privilege `sudoers`. |
 | **`OPS-ZERO-EXPOSURE-01`** | Databases (`PostgreSQL 17`, `KeyDB`, MySQL), admin sockets, and internal panels never bind to `0.0.0.0`. Production datastores run on Docker `internal: true` networks behind a hardened reverse proxy (`Traefik` via RO socket-proxy `POST=0` or per-app file provider, or optional `Nginx`) with TLS + OSHP headers and deny-by-default host firewall. |
 
 ---
@@ -36,11 +36,11 @@ ops-11x/
 │   ├── adr/                                # Architecture Decision Records (ADR-0001+)
 │   ├── architecture/ops-11x-blueprint.md   # Ratified 12/12 architectural blueprint (EN + ES)
 │   └── specs/features/                     # EARS REQ-NNN specifications (SDD lifecycle)
-├── schemas/                                # Versioned JSON Schemas (client-topology, ops-deploy-verdict, ops-blast-radius, ops-dr-report)
-├── packaging/deb-payloads/                 # Clean verified scripts, perms & MANIFEST.json for manual Launchpad.net .deb builds
+├── schemas/                                # Versioned JSON Schemas (client-topology, ops-deploy-verdict, ops-blast-radius, ops-dr-report, ops-verify-deploy)
+├── packaging/deb-payloads/                 # Clean verified scripts, perms & MANIFEST.json (2.1.0-1) for manual Launchpad.net .deb builds
 ├── docker/base-ops-11x/                    # Hardened non-root Dockerfile for sinfallas/base-ops-11x (2026 static toolset)
-├── blueprints/                             # Cloud-only OpenTofu (AWS/Azure + DEB822 cloud-init), GitLab CI, GitHub Actions CD, observability-lite (<1GB), k8s-helm (restricted), ai-gateway (Ollama+Bifrost)
-├── contracts/v2.0.0-freeze.json            # Frozen v2.0.0 SHA-256 ledger (v1.0.0 & v1.1.0 historical snapshots untouched)
+├── blueprints/                             # Cloud-only OpenTofu (AWS/Azure + S3/AzureRM/GitLab backends + DEB822 cloud-init), GitLab CI, GitHub Actions CD, observability-lite (<1GB), k8s-helm (v2.1.0 restricted), ai-gateway (Ollama+Bifrost v2.9.2)
+├── contracts/v2.1.0-freeze.json            # Frozen v2.1.0 SHA-256 ledger (v1.0.0, v1.1.0 & v2.0.0 historical snapshots untouched)
 ├── engine/                                 # Pure Python >= 3.12 stdlib engine (Docker 3.15; dependencies = [], CC <= 5, mypy --strict)
 ├── mcp-server/                             # TypeScript @sinfallas/mcp-ops-11x (frozen 9/9 RO/plan/gate/verify tools ceiling)
 ├── skills/ops-11x-architect/SKILL.md       # Progressive AI agent skill for ops-11x (9/9 tools)
@@ -79,7 +79,7 @@ You only install the pieces your workflow needs — they are complementary layer
 | **`ops-11x`** ([PyPI](https://pypi.org/project/ops-11x/)) | Core rule engine & CLI (`0` external deps) | Used directly by humans/CI **and** invoked underneath by the Node MCP server (`inspect`, `audit`, `gate`, `runbook`, `bootstrap`, `blast-radius`, `dr-verify`, `drift`, `verify-deploy`). |
 | **`@sinfallas/mcp-ops-11x`** ([npmjs](https://www.npmjs.com/package/@sinfallas/mcp-ops-11x)) | Thin Node/TS MCP facade (`9/9` tools) | Validates paths/args (`OPS11X_WORKSPACE_ROOTS`) and delegates to `ops-11x` (`OPS11X_PYTHON_BIN` → repo → `uv tool`/`pipx` shebang → `python3`). See [`mcp-server/README.md`](mcp-server/README.md). |
 | **`sinfallas/base-ops-11x:2.0.0`** ([Docker Hub](https://hub.docker.com/r/sinfallas/base-ops-11x)) | Slim offline Rule Zero toolbox (`UID 10001`, Python `3.15`) | Bundles 12 IaC/security binaries **plus** `ops-11x` CLI (`13` binaries / `15` probes; zero Ansible/collections). |
-| **`ops-11x-{target,runner}-host`** ([Launchpad PPA](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff)) | Signed host-role `.deb` packages (`2.0.0-1`) | Installed via native DEB822 + `myapt` on remote Ubuntu `24.04`/`26.04` target and dual-forge LAN runner hosts (`Conflicts: gitlab-runner`). |
+| **`ops-11x-{target,runner}-host`** ([Launchpad PPA](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff)) | Signed host-role `.deb` packages (`2.1.0-1`) | Installed via native DEB822 + `myapt` on remote Ubuntu `24.04`/`26.04` target and dual-forge LAN runner hosts (`Conflicts: gitlab-runner` / `ops-11x-target-host`). |
 
 ---
 
@@ -94,8 +94,8 @@ You only install the pieces your workflow needs — they are complementary layer
 
 ## 🗺️ Project Status & Documentation
 
-- **Current Release:** `v2.0.0` (Simplified Hybrid Delivery Stack: Cloud-Only OpenTofu + DEB822 `cloud-init`, Zero Ansible/Semaphore, Hardened `2.0.0-1` `.deb` Host Roles, GitHub Actions CD Parity, Standalone GitLab CI, `ops-11x verify-deploy` & `9/9` MCP Freeze — see [ADR-0002](docs/adr/0002-simplified-hybrid-stack-no-ansible-cloud-tofu.md))
-- **Frozen Contracts Ledger:** [CONTRACTS.md](CONTRACTS.md) ([ES](CONTRACTS.es.md)) · [contracts/v2.0.0-freeze.json](contracts/v2.0.0-freeze.json) · [v1.1.0](contracts/v1.1.0-freeze.json) · [v1.0.0](contracts/v1.0.0-freeze.json)
+- **Current Release:** `v2.1.0` (Full Audit Remediation, Unified Host `.env` / Least-Privilege `sudoers` / Profile C `deploy-zstd` / Fail-Closed Cosign, Real-World Integration QA & `kcov` 9/9, `OPS-GH-001..004`, Frozen `ops-verify-deploy.schema.json` & `contracts/v2.1.0-freeze.json` — building on [ADR-0002](docs/adr/0002-simplified-hybrid-stack-no-ansible-cloud-tofu.md))
+- **Frozen Contracts Ledger:** [CONTRACTS.md](CONTRACTS.md) ([ES](CONTRACTS.es.md)) · [contracts/v2.1.0-freeze.json](contracts/v2.1.0-freeze.json) · [v2.0.0](contracts/v2.0.0-freeze.json) · [v1.1.0](contracts/v1.1.0-freeze.json) · [v1.0.0](contracts/v1.0.0-freeze.json)
 - **Integration Guide:** [docs/guides/integration-guide.md](docs/guides/integration-guide.md) ([ES](docs/guides/integration-guide.es.md))
 - **AI Agent Skill:** [skills/ops-11x-architect/SKILL.md](skills/ops-11x-architect/SKILL.md)
 - **CI Workflow:** [.github/workflows/qa-11x-pr.yml](.github/workflows/qa-11x-pr.yml)

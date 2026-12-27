@@ -24,7 +24,8 @@
           "forbidden": [
             "mcp-server/src",
             "blueprints",
-            "packaging"
+            "packaging",
+            "scripts"
           ]
         },
         {

@@ -21,8 +21,11 @@ graphify-out/
 # OPS-ZERO-CLEARTEXT-SECRETS-01: Never commit cleartext secrets or keys
 .env
 .env.*
+mcp-server/.env
+mcp-server/.env.*
 !.env.example
 !.env.pypi.example
+!mcp-server/.env.example
 *.key
 *.pem
 *.p12

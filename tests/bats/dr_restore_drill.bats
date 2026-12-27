@@ -18,7 +18,7 @@ case "${sub}" in
     exit 0
     ;;
   run)
-    for req_flag in "--cap-drop=ALL" "--security-opt=no-new-privileges:true" "--user 999:999" "internal"; do
+    for req_flag in "--cap-drop=ALL" "--security-opt=no-new-privileges:true" "--read-only" "--user 999:999" "internal"; do
       if [[ "$*" != *"${req_flag}"* ]]; then
         echo "MISSING_DR_FLAG:${req_flag}" >&2
         exit 99
@@ -114,6 +114,8 @@ teardown() {
   [ "${status}" -eq 0 ]
   [ -f "${report}" ]
   grep -q '"schema_version": "1.0.0"' "${report}"
+  grep -q '"status": "PASSED"' "${report}"
+  grep -q '"backup_sha256":' "${report}"
   grep -q '"checksum_match": true' "${report}"
   grep -q '"container_destroyed": true' "${report}"
   grep -q '"row_count_source": 3' "${report}"

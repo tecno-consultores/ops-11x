@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-028: Unified Azure inventory outputs identical to Proxmox/AWS/ssh_existing.
+# REQ-028 / REQ-116: Unified Azure host inventory outputs (ADR-0002 neutral contract).
 
-output "ansible_inventory_ini" {
-  value = module.inventory.ansible_inventory_ini
+output "hosts_inventory_ini" {
+  description = "Deterministic INI host-group inventory for ops-11x SSH/HostGrid operations."
+  value       = module.inventory.hosts_inventory_ini
 }
 
-output "ansible_hosts_json" {
-  value = module.inventory.ansible_hosts_json
+output "hosts_json" {
+  description = "Structured JSON host-group inventory identical across AWS, Azure, and ssh_existing."
+  value       = module.inventory.hosts_json
 }

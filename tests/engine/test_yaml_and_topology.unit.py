@@ -329,7 +329,7 @@ def test_req_004_inspect_workspace_detects_qa11x_contracts_and_cli(
 
     empty_ws = tmp_path / "empty"
     empty_ws.mkdir()
-    assert main(["--workspace", str(empty_ws)]) == 1
+    assert main(["--workspace", str(empty_ws)]) == 2
 
 
 def test_req_004_inspect_handles_malformed_optional_contracts(tmp_path: Path) -> None:

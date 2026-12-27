@@ -24,7 +24,8 @@ _OBS_SERVICE_TOKENS = (
     "beszel",
 )
 _DOC_SEP_RE = re.compile(r"(?m)^---\s*$")
-_FORBIDDEN_SOCK_DIRS = frozenset({"/var/run", "/run"})
+_FORBIDDEN_SOCK_DIRS = frozenset({"/var/run", "/run", "/var", "/"})
+_OBS_NAME_RE = re.compile(r"(?:^|[._-])(obs|observability|crowdsec)(?:$|[._-])")
 
 
 def is_crowdsec_acquis_file(path: Path) -> bool:
@@ -40,11 +41,7 @@ def is_obs_compose_path(path: Path) -> bool:
         return False
     lower_name = path.name.lower()
     lower_posix = path.as_posix().lower()
-    return (
-        "obs" in lower_name
-        or "crowdsec" in lower_name
-        or "observability" in lower_posix
-    )
+    return bool(_OBS_NAME_RE.search(lower_name)) or "observability" in lower_posix
 
 
 def _is_obs_service(name: str, svc_cfg: dict[str, Any]) -> bool:
@@ -115,7 +112,8 @@ def _env_has_docker_host(env_cfg: Any) -> bool:
         return any(str(k).strip().upper() == "DOCKER_HOST" for k in env_cfg)
     if isinstance(env_cfg, list):
         return any(
-            str(item).strip().upper().startswith("DOCKER_HOST=") for item in env_cfg
+            str(item).strip().upper().split("=", 1)[0] == "DOCKER_HOST"
+            for item in env_cfg
         )
     return False
 

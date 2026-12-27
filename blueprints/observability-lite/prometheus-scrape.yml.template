@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-050: VictoriaMetrics internal-only Prometheus scrape configuration.
+# REQ-050, REQ-114: VictoriaMetrics internal-only Prometheus scrape configuration.
+# VictoriaMetrics natively expands %{ENV_VAR} inside -promscrape.config files.
 global:
   scrape_interval: 15s
   scrape_timeout: 10s
@@ -17,4 +18,4 @@ scrape_configs:
   - job_name: "qa11x-apps"
     metrics_path: "/metrics"
     static_configs:
-      - targets: ["${APP_INTERNAL_METRICS_TARGET:-app.obs_internal:9090}"]
+      - targets: ["%{APP_INTERNAL_METRICS_TARGET}"]

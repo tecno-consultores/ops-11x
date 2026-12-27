@@ -34,6 +34,21 @@
       "type": "string",
       "pattern": "^sha256:[a-f0-9]{64}$"
     },
+    "status": {
+      "type": "string",
+      "enum": [
+        "PASSED",
+        "FAILED"
+      ]
+    },
+    "backup_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "snapshot_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
     "dump_sha256": {
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-014 / REQ-096: 3-Layer App Repository Consumer Template (include: from protected RO ops-11x-templates only)
+# REQ-014 / REQ-096 / REQ-115: 3-Layer App Repository Consumer Template (include: from protected RO ops-11x-templates only)
 include:
   - project: "ops-11x-templates/gitlab-cd-components"
-    ref: "v2.0.0"
+    ref: "v2.1.0"
     file:
       - "/ops-11x-qa-gate.yml"
       - "/profile-a-gitlab-registry.yml"
@@ -17,6 +17,7 @@ stages:
 variables:
   OPS11X_APP_SLUG: "my-service"
   REQUIRE_QA11X_VERDICT: "true"
+  OPS11X_DR_RECEIPT_PATH: ".agents/artifacts/dr-restore-receipt.json"
 
 qa_verdict_gate:
   extends: .ops11x_qa_verdict_gate

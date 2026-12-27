@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# REQ-070: Nominal rendered Kubernetes Namespace + Deployment (Pod Security restricted, @sha256, limits).
+# REQ-070 / REQ-120: Nominal rendered Kubernetes Namespace + Deployment (Pod Security restricted, valid selector/labels, @sha256, limits).
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -14,9 +14,17 @@ kind: Deployment
 metadata:
   name: ops11x-app
   namespace: ops11x-app
+  labels:
+    app.kubernetes.io/name: ops11x-app
 spec:
   replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ops11x-app
   template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ops11x-app
     spec:
       automountServiceAccountToken: false
       hostNetwork: false

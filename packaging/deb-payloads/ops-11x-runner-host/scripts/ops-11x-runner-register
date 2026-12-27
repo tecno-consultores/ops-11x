@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-098: Dual-forge LAN Runner Hub registration helper (GitLab --token glrt-... & GitHub Actions).
+# REQ-098, REQ-113: Dual-forge LAN Runner Hub registration helper (GitLab CI_SERVER_TOKEN env & GitHub Actions).
 set -euo pipefail
 
 readonly ROOT_PREFIX="${OPS11X_ROOT_PREFIX:-}"
@@ -16,6 +16,16 @@ CLIENT_SLUG="client"
 DRY_RUN=1
 JSON_MODE=0
 
+json_escape() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\n'/\\n}"
+  s="${s//$'\r'/\\r}"
+  s="${s//$'\t'/\\t}"
+  printf '%s' "${s}"
+}
+
 usage() {
   cat <<'EOF'
 Usage: ops-11x-runner-register --forge gitlab|github --url <https://...> --token-file <path> [options]
@@ -23,7 +33,7 @@ Usage: ops-11x-runner-register --forge gitlab|github --url <https://...> --token
 Options:
   --forge gitlab|github   Target forge (GitLab Docker executor or GitHub Actions LAN Runner Hub)
   --url <https://...>     Forge URL or GitHub repository/org URL
-  --token-file <path>     File holding glrt-... (GitLab) or runner token (never pass token in argv)
+  --token-file <path>     File holding glrt-... (GitLab) or PAT/GitHub App token (never pass token in argv)
   --client <slug>         Lowercase client slug for scoped tags (<client>-lan)
   --apply                 Execute registration / write 0600 github-runner.env (default: dry-run)
   --json                  Emit compact minified JSON output
@@ -38,7 +48,7 @@ emit_out() {
   local detail="$4"
   if [ "${JSON_MODE}" = "1" ]; then
     printf '{"schema_version":"1.0.0","command":"ops-11x-runner-register","status":"%s","exit_code":%s,"diagnostic_code":"%s","forge":"%s","dry_run":%s,"detail":"%s"}\n' \
-      "${status}" "${code}" "${diag}" "${FORGE}" "$([ "${DRY_RUN}" = "1" ] && echo "true" || echo "false")" "${detail}"
+      "$(json_escape "${status}")" "${code}" "$(json_escape "${diag}")" "$(json_escape "${FORGE}")" "$([ "${DRY_RUN}" = "1" ] && echo "true" || echo "false")" "$(json_escape "${detail}")"
   else
     printf '[%s] ops-11x-runner-register (%s): %s\n' "${status}" "${diag}" "${detail}"
   fi
@@ -131,14 +141,20 @@ read_token() {
 register_gitlab() {
   local tok="$1"
   if [ "${DRY_RUN}" = "1" ]; then
-    emit_out "PASS" 0 "OPS-RUNNER-DRY" "Would register GitLab Docker runner via --token (glrt-*) for ${CLIENT_SLUG}-lan"
+    emit_out "PASS" 0 "OPS-RUNNER-DRY" "Would register GitLab Docker runner via CI_SERVER_TOKEN (glrt-*) for ${CLIENT_SLUG}-lan"
     return 0
   fi
-  "${RUNNER_BIN}" register --non-interactive \
-    --executor docker \
-    --docker-image "sinfallas/base-ops-11x:2.0.0@sha256:9ff60a28930bfddd936eb60946a6033fe77d3b90cca68297c01bd1856d2465b3" \
-    --url "${FORGE_URL}" \
-    --token "${tok}" >/dev/null
+  local tpl_cfg="${ROOT_PREFIX}/etc/ops-11x/runner/config.toml.template"
+  local -a reg_args=(
+    register --non-interactive
+    --executor docker
+    --docker-image "sinfallas/base-ops-11x:2.0.0@sha256:9ff60a28930bfddd936eb60946a6033fe77d3b90cca68297c01bd1856d2465b3"
+    --url "${FORGE_URL}"
+  )
+  if [ -f "${tpl_cfg}" ] && [ ! -L "${tpl_cfg}" ]; then
+    reg_args+=(--template-config "${tpl_cfg}")
+  fi
+  CI_SERVER_TOKEN="${tok}" "${RUNNER_BIN}" "${reg_args[@]}" >/dev/null
   emit_out "PASS" 0 "OPS-RUNNER-000" "Registered GitLab Docker runner for ${CLIENT_SLUG}-lan"
 }
 
@@ -159,10 +175,12 @@ register_github() {
   umask 0077
   cat >"${env_file}" <<EOF
 REPO_URL=${FORGE_URL}
-RUNNER_TOKEN=${tok}
+ACCESS_TOKEN=${tok}
+RUNNER_SCOPE=repo
 OPS11X_CLIENT_SLUG=${CLIENT_SLUG}
-RUNNER_LABELS=self-hosted,linux,x64,${CLIENT_SLUG}-lan
-RUNNER_EPHEMERAL=true
+LABELS=self-hosted,linux,x64,${CLIENT_SLUG}-lan
+EPHEMERAL=true
+DISABLE_AUTO_UPDATE=true
 EOF
   chmod 0600 "${env_file}"
   if [ -f "${compose_tpl}" ]; then

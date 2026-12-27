@@ -5,7 +5,7 @@
 
 > 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](README.es.md) · 📚 **[Full Documentation (`docs-11x`)](https://docs-11x.tecnoconsultores.net/mcp/ops-11x-tools/)**
 
-Thin TypeScript MCP adapter (`@modelcontextprotocol/sdk` + `zod`) exposing the frozen **`9/9` tool ceiling** of [`tecno-consultores/ops-11x`](https://github.com/tecno-consultores/ops-11x) (`v2.0.0`) over `stdio` under **`OPS-DEPLOY-GATE-01`** (zero live SSH, zero `tofu apply`, zero autonomous production mutations).
+Thin TypeScript MCP adapter (`@modelcontextprotocol/sdk` + `zod`) exposing the frozen **`9/9` tool ceiling** of [`tecno-consultores/ops-11x`](https://github.com/tecno-consultores/ops-11x) (`v2.1.0`) over `stdio` under **`OPS-DEPLOY-GATE-01`** (zero live SSH, zero `tofu apply`, zero autonomous production mutations).
 
 ## How It Works (Thin Adapter → Python `ops-11x` Engine)
 
@@ -34,8 +34,11 @@ pip install ops-11x
 ## Quick Usage
 
 ```bash
-# Inspect frozen 9-tool catalog as deterministic JSON
+# Inspect frozen 9-tool catalog, diagnose installation, or upgrade offline/online
 npx -y @sinfallas/mcp-ops-11x --json
+npx -y @sinfallas/mcp-ops-11x doctor --live --json
+npx -y @sinfallas/mcp-ops-11x upgrade --cache-only --dry-run --json
+npx -y @sinfallas/mcp-ops-11x --version
 
 # Run MCP server over stdio scoped to approved client workspaces
 OPS11X_WORKSPACE_ROOTS="/path/to/client-ops" \
@@ -63,7 +66,7 @@ OPS11X_WORKSPACE_ROOTS="/path/to/client-ops" \
 | Tool | Mode | Purpose |
 | :--- | :--- | :--- |
 | `inspect_infra_topology` | Read-Only | Validate `client-topology.yml` against schema `v2.0` (`v1.0` compat) & resolve `provisioner` |
-| `audit_infra_hardening` | Read-Only | Audit Compose/GitLab/K8s/AI/Greenmask/Obs → redacted `SARIF 2.1.0` (`SEC-06`) |
+| `audit_infra_hardening` | Read-Only | Audit Compose/Dockerfiles/GitLab/GitHub/K8s/AI/Greenmask/Obs → redacted `SARIF 2.1.0` (`SEC-06`) |
 | `analyze_plan_blast_radius` | Read-Only | Classify Cloud OpenTofu, Compose & Squawk PG17 plans (`LOW..DESTRUCTIVE`) |
 | `evaluate_deploy_gate` | Read-Only Gate | Emit `GO` / `NO_GO` verdict checking backups, `N-1` `@sha256:`, and optional QA-11X attestations |
 | `generate_release_runbook` | Plan / Runbook | Emit `shlex`-safe human deploy (`ssh_forced_command`), DEB822 bootstrap, and `< 15s` rollback commands |

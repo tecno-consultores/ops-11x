@@ -3,7 +3,7 @@
 // REQ-022 / SEC-PATH-01: Workspace confinement guard blocking traversal and symlink escapes.
 
 import { existsSync, lstatSync, readlinkSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
 export class PathSecurityError extends Error {
   constructor(message: string) {
@@ -49,16 +49,21 @@ function parseAllowedRootEntry(entry: string): string | null {
     return null;
   }
   const resolved = resolve(trimmed);
-  if (!existsSync(resolved) || !statSync(resolved).isDirectory()) {
+  try {
+    if (!statSync(resolved).isDirectory()) {
+      return null;
+    }
+    return realpathSync(resolved);
+  } catch {
     return null;
   }
-  return realpathSync(resolved);
 }
 
 export function getAllowedWorkspaceRoots(
   envValue: string | undefined = process.env.OPS11X_WORKSPACE_ROOTS,
 ): string[] {
-  const rawEntries = envValue === undefined ? [process.cwd()] : envValue.split(":");
+  const rawEntries =
+    envValue === undefined ? [process.cwd()] : envValue.split(delimiter);
   const roots: string[] = [];
   for (const entry of rawEntries) {
     const canonical = parseAllowedRootEntry(entry);
@@ -90,10 +95,18 @@ export function resolveSafeWorkspaceRoot(workspacePath: string): string {
     throw new PathSecurityError("Path traversal segments ('..') are forbidden");
   }
   const resolved = resolve(workspacePath);
-  if (!existsSync(resolved) || !statSync(resolved).isDirectory()) {
+  let canonical: string;
+  try {
+    if (!statSync(resolved).isDirectory()) {
+      throw new PathSecurityError(`Workspace directory does not exist: ${resolved}`);
+    }
+    canonical = realpathSync(resolved);
+  } catch (err) {
+    if (err instanceof PathSecurityError) {
+      throw err;
+    }
     throw new PathSecurityError(`Workspace directory does not exist: ${resolved}`);
   }
-  const canonical = realpathSync(resolved);
   const allowedRoots = getAllowedWorkspaceRoots();
   if (!allowedRoots.some((root) => isWithinDirectory(canonical, root))) {
     throw new PathSecurityError(

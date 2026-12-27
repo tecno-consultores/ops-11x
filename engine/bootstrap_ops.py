@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -27,8 +27,41 @@ _FORGES = frozenset({"gitlab_ci", "github_actions"})
 _CI_MODES = frozenset({"standalone", "include"})
 _CLOUD_PROVIDERS = frozenset({"aws", "azure"})
 _CHECKOUT_SHA = "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0"
+_BUILDX_SHA = (
+    "docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0"
+)
+_UPLOAD_ART_SHA = (
+    "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2"
+)
+_DOWNLOAD_ART_SHA = (
+    "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0"
+)
 _BASH_IMG = "sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d"
 _BUILDKIT_IMG = "moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+
+_GITLAB_INCLUDE_MAP: dict[str, tuple[str, str]] = {
+    "gitlab_registry": (
+        "profile-a-gitlab-registry.yml",
+        ".ops11x_build_profile_a_registry",
+    ),
+    "ghcr": ("profile-a-gitlab-registry.yml", ".ops11x_build_profile_a_registry"),
+    "zot": ("profile-b-zot-registry.yml", ".ops11x_build_profile_b_zot"),
+    "zero_registry_zstd": (
+        "profile-c-zero-registry-zstd.yml",
+        ".ops11x_build_profile_c_zstd",
+    ),
+}
+_GITLAB_TARGET_IMAGES: dict[str, str] = {
+    "gitlab_registry": "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHORT_SHA}",
+    "ghcr": "${OPS11X_IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}",
+    "zot": "${OPS11X_ZOT_REGISTRY}/${OPS11X_APP_SLUG}:${CI_COMMIT_SHORT_SHA}",
+}
+_GITHUB_INCLUDE_MAP: dict[str, str] = {
+    "gitlab_registry": "profile-a-ghcr.yml",
+    "ghcr": "profile-a-ghcr.yml",
+    "zot": "profile-b-zot.yml",
+    "zero_registry_zstd": "profile-c-zero-registry-zstd.yml",
+}
 
 
 class BootstrapError(ValueError):
@@ -129,29 +162,65 @@ def _render_topology(client: str, provider: str, profile: str) -> str:
 
 
 def _render_gitlab_ci_include(client: str, profile: str) -> str:
-    comp_map = {
-        "gitlab_registry": "profile-a-gitlab-registry.yml",
-        "ghcr": "profile-a-gitlab-registry.yml",
-        "zot": "profile-b-zot-registry.yml",
-        "zero_registry_zstd": "profile-c-zero-registry-zstd.yml",
-    }
-    comp = comp_map[profile]
+    comp, build_tpl = _GITLAB_INCLUDE_MAP[profile]
     return (
+        "stages:\n"
+        "  - build\n"
+        "  - deploy\n"
         "include:\n"
-        '  - project: "ops-11x-templates/cd-components"\n'
-        '    ref: "v2.0.0"\n'
+        '  - project: "ops-11x-templates/gitlab-cd-components"\n'
+        '    ref: "v2.1.0"\n'
         "    file:\n"
         f'      - "{comp}"\n'
         '      - "deploy-ssh-forced-command.yml"\n'
         "variables:\n"
         f'  OPS11X_APP_SLUG: "{client}"\n'
         '  REQUIRE_QA11X_VERDICT: "false"\n'
+        "build_immutable:\n"
+        f"  extends: {build_tpl}\n"
+        "deploy_production:\n"
+        "  extends: .ops11x_deploy_ssh_forced_command\n"
+        "  needs:\n"
+        "    - job: build_immutable\n"
+        "      artifacts: true\n"
     )
 
 
+def _gitlab_build_lines(profile: str) -> tuple[str, str]:
+    if profile == "zero_registry_zstd":
+        build = (
+            '      buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=. --local dockerfile=. --output "type=oci,dest=image.oci.tar" --metadata-file build-metadata.json\n'
+            '      digest="$(sed -nE \'s/.*"containerimage\\.digest"[[:space:]]*:[[:space:]]*"(sha256:[a-f0-9]{64})".*/\\1/p\' build-metadata.json | head -n 1)"\n'
+            '      test -n "${digest}"\n'
+            "      zstd -T0 -3 -f image.oci.tar -o image.oci.tar.zst\n"
+            "      arch_sha=\"$(sha256sum image.oci.tar.zst | awk '{print $1}')\"\n"
+            '      printf \'OPS11X_IMAGE_DIGEST=%s\\nOPS11X_ARCHIVE_SHA256=sha256:%s\\n\' "${digest}" "${arch_sha}" > ops11x-artifact.env\n'
+        )
+        deploy = (
+            '      [[ "${OPS11X_ARCHIVE_SHA256}" =~ ^sha256:[a-f0-9]{64}$ ]]\n'
+            '      ssh -i "${OPS11X_DEPLOY_SSH_KEY_FILE}" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="${OPS11X_KNOWN_HOSTS_FILE}" -p "${OPS11X_SSH_PORT:-22}" "ops-deploy@${OPS11X_TARGET_HOST}" "deploy-zstd ${OPS11X_APP_SLUG} ${OPS11X_IMAGE_DIGEST} ${OPS11X_ARCHIVE_SHA256}" < image.oci.tar.zst\n'
+        )
+        return build, deploy
+    target_img = _GITLAB_TARGET_IMAGES[profile]
+    build = (
+        f'      buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=. --local dockerfile=. --output "type=image,name={target_img},push=true" --metadata-file build-metadata.json\n'
+        '      digest="$(sed -nE \'s/.*"containerimage\\.digest"[[:space:]]*:[[:space:]]*"(sha256:[a-f0-9]{64})".*/\\1/p\' build-metadata.json | head -n 1)"\n'
+        '      test -n "${digest}"\n'
+        "      printf 'OPS11X_IMAGE_DIGEST=%s\\n' \"${digest}\" > ops11x-artifact.env\n"
+    )
+    deploy = '      ssh -i "${OPS11X_DEPLOY_SSH_KEY_FILE}" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="${OPS11X_KNOWN_HOSTS_FILE}" -p "${OPS11X_SSH_PORT:-22}" "ops-deploy@${OPS11X_TARGET_HOST}" "deploy ${OPS11X_APP_SLUG} ${OPS11X_IMAGE_DIGEST}"\n'
+    return build, deploy
+
+
 def _render_gitlab_ci_standalone(client: str, profile: str) -> str:
+    build_lines, deploy_lines = _gitlab_build_lines(profile)
+    extra_art = (
+        "    paths:\n      - image.oci.tar.zst\n"
+        if profile == "zero_registry_zstd"
+        else ""
+    )
     return (
-        "# Self-contained ops-11x v2.0.0 GitLab CI pipeline (REQ-100 standalone mode)\n"
+        "# Self-contained ops-11x v2.1.0 GitLab CI pipeline (REQ-100 standalone mode)\n"
         "stages:\n"
         "  - build\n"
         "  - deploy\n"
@@ -161,15 +230,15 @@ def _render_gitlab_ci_standalone(client: str, profile: str) -> str:
         '  DOCKER_BUILDKIT: "1"\n'
         "build_immutable:\n"
         "  stage: build\n"
-        f'  image: "{_BUILDKIT_IMG}"\n'
+        "  image:\n"
+        f'    name: "{_BUILDKIT_IMG}"\n'
+        '    entrypoint: [""]\n'
         "  script:\n"
         "    - |\n"
         "      set -euo pipefail\n"
-        '      buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=. --local dockerfile=. --output "type=image,name=${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHORT_SHA},push=true" --metadata-file build-metadata.json\n'
-        '      digest="$(sed -nE \'s/.*"containerimage\\.digest"[[:space:]]*:[[:space:]]*"(sha256:[a-f0-9]{64})".*/\\1/p\' build-metadata.json | head -n 1)"\n'
-        '      test -n "${digest}"\n'
-        "      printf 'OPS11X_IMAGE_DIGEST=%s\\n' \"${digest}\" > ops11x-artifact.env\n"
+        f"{build_lines}"
         "  artifacts:\n"
+        f"{extra_art}"
         "    reports:\n"
         "      dotenv: ops11x-artifact.env\n"
         "    expire_in: 7 days\n"
@@ -187,16 +256,105 @@ def _render_gitlab_ci_standalone(client: str, profile: str) -> str:
         "    - |\n"
         "      set -euo pipefail\n"
         '      [[ "${OPS11X_IMAGE_DIGEST}" =~ ^sha256:[a-f0-9]{64}$ ]]\n'
-        '      ssh -i "${OPS11X_DEPLOY_SSH_KEY_FILE}" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="${OPS11X_KNOWN_HOSTS_FILE}" -p "${OPS11X_SSH_PORT:-22}" "ops-deploy@${OPS11X_TARGET_HOST}" "deploy ${OPS11X_APP_SLUG} ${OPS11X_IMAGE_DIGEST}"\n'
+        f"{deploy_lines}"
     )
 
 
-def _render_github_workflow(client: str, provider: str, profile: str) -> str:
+def _render_github_include(client: str, profile: str) -> str:
+    wf_file = _GITHUB_INCLUDE_MAP[profile]
+    return (
+        "# Reusable ops-11x v2.1.0 GitHub Actions caller workflow (REQ-099 / REQ-100)\n"
+        "name: ops-11x-deploy\n"
+        "on:\n"
+        "  push:\n"
+        "    branches: [main]\n"
+        "  workflow_dispatch: {}\n"
+        "permissions:\n"
+        "  contents: read\n"
+        "jobs:\n"
+        "  release:\n"
+        f"    uses: tecno-consultores/ops-11x/.github/workflows/{wf_file}@v2.1.0\n"
+        "    with:\n"
+        f'      app_slug: "{client}"\n'
+        '      environment_name: "production"\n'
+        "    secrets: inherit\n"
+    )
+
+
+def _github_build_step(profile: str) -> tuple[str, str]:
+    if profile == "zero_registry_zstd":
+        build_cmd = (
+            '          docker buildx build --output "type=oci,dest=image.oci.tar" --metadata-file build-metadata.json -- .\n'
+            '          digest="$(sed -nE \'s/.*"containerimage\\.digest"[[:space:]]*:[[:space:]]*"(sha256:[a-f0-9]{64})".*/\\1/p\' build-metadata.json | head -n 1)"\n'
+            '          [[ "${digest}" =~ ^sha256:[a-f0-9]{64}$ ]]\n'
+            "          zstd -T0 -3 -f image.oci.tar -o image.oci.tar.zst\n"
+            "          arch_sha=\"$(sha256sum image.oci.tar.zst | awk '{print $1}')\"\n"
+            '          printf \'image_digest=%s\\narchive_sha256=sha256:%s\\n\' "${digest}" "${arch_sha}" >> "${GITHUB_OUTPUT}"\n'
+            f"      - uses: {_UPLOAD_ART_SHA}\n"
+            "        with:\n"
+            "          name: ops11x-oci-zstd\n"
+            "          path: image.oci.tar.zst\n"
+            "          retention-days: 7\n"
+        )
+        deploy_steps = (
+            f"      - uses: {_DOWNLOAD_ART_SHA}\n"
+            "        with:\n"
+            "          name: ops11x-oci-zstd\n"
+            "      - run: |\n"
+            "          set -euo pipefail\n"
+            '          [[ "${OPS11X_IMAGE_DIGEST}" =~ ^sha256:[a-f0-9]{64}$ ]]\n'
+            '          [[ "${OPS11X_ARCHIVE_SHA256}" =~ ^sha256:[a-f0-9]{64}$ ]]\n'
+            '          tmp_ssh="$(mktemp -d)"\n'
+            "          trap 'rm -rf \"${tmp_ssh}\"' EXIT INT TERM\n"
+            '          chmod 0700 "${tmp_ssh}" && umask 0077\n'
+            '          printf \'%s\\n\' "${OPS11X_DEPLOY_SSH_KEY}" > "${tmp_ssh}/id_deploy"\n'
+            '          printf \'%s\\n\' "${OPS11X_KNOWN_HOSTS}" > "${tmp_ssh}/known_hosts"\n'
+            '          ssh -i "${tmp_ssh}/id_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="${tmp_ssh}/known_hosts" -p "${OPS11X_SSH_PORT}" "ops-deploy@${OPS11X_TARGET_HOST}" "deploy-zstd ${OPS11X_APP_SLUG} ${OPS11X_IMAGE_DIGEST} ${OPS11X_ARCHIVE_SHA256}" < image.oci.tar.zst\n'
+        )
+        return build_cmd, deploy_steps
+    build_cmd = (
+        '          printf \'%s\' "${REGISTRY_TOKEN}" | docker login "${REGISTRY_HOST}" -u "${REGISTRY_USER}" --password-stdin\n'
+        '          docker buildx build --tag "${IMAGE_NAME}:${COMMIT_SHA::12}" --metadata-file build-metadata.json --push -- .\n'
+        '          digest="$(sed -nE \'s/.*"containerimage\\.digest"[[:space:]]*:[[:space:]]*"(sha256:[a-f0-9]{64})".*/\\1/p\' build-metadata.json | head -n 1)"\n'
+        '          [[ "${digest}" =~ ^sha256:[a-f0-9]{64}$ ]]\n'
+        '          printf \'image_digest=%s\\n\' "${digest}" >> "${GITHUB_OUTPUT}"\n'
+    )
+    deploy_steps = (
+        "      - run: |\n"
+        "          set -euo pipefail\n"
+        '          [[ "${OPS11X_IMAGE_DIGEST}" =~ ^sha256:[a-f0-9]{64}$ ]]\n'
+        '          tmp_ssh="$(mktemp -d)"\n'
+        "          trap 'rm -rf \"${tmp_ssh}\"' EXIT INT TERM\n"
+        '          chmod 0700 "${tmp_ssh}" && umask 0077\n'
+        '          printf \'%s\\n\' "${OPS11X_DEPLOY_SSH_KEY}" > "${tmp_ssh}/id_deploy"\n'
+        '          printf \'%s\\n\' "${OPS11X_KNOWN_HOSTS}" > "${tmp_ssh}/known_hosts"\n'
+        '          ssh -i "${tmp_ssh}/id_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="${tmp_ssh}/known_hosts" -p "${OPS11X_SSH_PORT}" "ops-deploy@${OPS11X_TARGET_HOST}" "deploy ${OPS11X_APP_SLUG} ${OPS11X_IMAGE_DIGEST}"\n'
+    )
+    return build_cmd, deploy_steps
+
+
+def _render_github_workflow(opts: BootstrapOptions) -> str:
+    if opts.ci_mode == "include":
+        return _render_github_include(opts.client, opts.profile)
     deploy_runner = (
-        f"[self-hosted, {client}-lan]" if provider == "proxmox" else "ubuntu-latest"
+        f"[self-hosted, {opts.client}-lan]"
+        if opts.provider == "proxmox"
+        else "ubuntu-24.04"
+    )
+    build_cmd, deploy_steps = _github_build_step(opts.profile)
+    is_zstd = opts.profile == "zero_registry_zstd"
+    extra_out = (
+        "      archive_sha256: ${{ steps.build.outputs.archive_sha256 }}\n"
+        if is_zstd
+        else ""
+    )
+    extra_env = (
+        "      OPS11X_ARCHIVE_SHA256: ${{ needs.build.outputs.archive_sha256 }}\n"
+        if is_zstd
+        else ""
     )
     return (
-        "# Self-contained ops-11x v2.0.0 GitHub Actions CD workflow (REQ-099 / REQ-100)\n"
+        "# Self-contained ops-11x v2.1.0 GitHub Actions CD workflow (REQ-099 / REQ-100)\n"
         "name: ops-11x-deploy\n"
         "on:\n"
         "  push:\n"
@@ -213,45 +371,40 @@ def _render_github_workflow(client: str, provider: str, profile: str) -> str:
         "      packages: write\n"
         "    outputs:\n"
         "      image_digest: ${{ steps.build.outputs.image_digest }}\n"
+        f"{extra_out}"
         "    env:\n"
-        f'      OPS11X_ARTIFACT_PROFILE: "{profile}"\n'
-        f'      OPS11X_APP_SLUG: "{client}"\n'
+        f'      OPS11X_ARTIFACT_PROFILE: "{opts.profile}"\n'
+        f'      OPS11X_APP_SLUG: "{opts.client}"\n'
         "    steps:\n"
         f"      - uses: {_CHECKOUT_SHA}\n"
         "        with:\n"
         "          persist-credentials: false\n"
+        f"      - uses: {_BUILDX_SHA}\n"
         "      - id: build\n"
         "        env:\n"
         "          IMAGE_NAME: ${{ vars.OPS11X_IMAGE_NAME }}\n"
+        "          REGISTRY_HOST: ${{ vars.OPS11X_REGISTRY_HOST || 'ghcr.io' }}\n"
+        "          REGISTRY_USER: ${{ github.actor }}\n"
+        "          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n"
         "          COMMIT_SHA: ${{ github.sha }}\n"
         "        run: |\n"
         "          set -euo pipefail\n"
-        '          docker buildx build --tag "${IMAGE_NAME}:${COMMIT_SHA::12}" --metadata-file build-metadata.json --push .\n'
-        '          digest="$(sed -nE \'s/.*"containerimage\\.digest"[[:space:]]*:[[:space:]]*"(sha256:[a-f0-9]{64})".*/\\1/p\' build-metadata.json | head -n 1)"\n'
-        '          [[ "${digest}" =~ ^sha256:[a-f0-9]{64}$ ]]\n'
-        '          printf \'image_digest=%s\\n\' "${digest}" >> "${GITHUB_OUTPUT}"\n'
+        f"{build_cmd}"
         "  deploy_production:\n"
         "    needs: [build]\n"
         f"    runs-on: {deploy_runner}\n"
         "    environment: production\n"
         "    timeout-minutes: 10\n"
         "    env:\n"
-        f'      OPS11X_APP_SLUG: "{client}"\n'
+        f'      OPS11X_APP_SLUG: "{opts.client}"\n'
         "      OPS11X_IMAGE_DIGEST: ${{ needs.build.outputs.image_digest }}\n"
+        f"{extra_env}"
         "      OPS11X_TARGET_HOST: ${{ vars.OPS11X_TARGET_HOST }}\n"
         "      OPS11X_SSH_PORT: ${{ vars.OPS11X_SSH_PORT || '22' }}\n"
         "      OPS11X_DEPLOY_SSH_KEY: ${{ secrets.OPS11X_DEPLOY_SSH_KEY }}\n"
         "      OPS11X_KNOWN_HOSTS: ${{ secrets.OPS11X_KNOWN_HOSTS }}\n"
         "    steps:\n"
-        "      - run: |\n"
-        "          set -euo pipefail\n"
-        '          [[ "${OPS11X_IMAGE_DIGEST}" =~ ^sha256:[a-f0-9]{64}$ ]]\n'
-        '          tmp_ssh="$(mktemp -d)"\n'
-        "          trap 'rm -rf \"${tmp_ssh}\"' EXIT INT TERM\n"
-        '          chmod 0700 "${tmp_ssh}" && umask 0077\n'
-        '          printf \'%s\\n\' "${OPS11X_DEPLOY_SSH_KEY}" > "${tmp_ssh}/id_deploy"\n'
-        '          printf \'%s\\n\' "${OPS11X_KNOWN_HOSTS}" > "${tmp_ssh}/known_hosts"\n'
-        '          ssh -i "${tmp_ssh}/id_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="${tmp_ssh}/known_hosts" -p "${OPS11X_SSH_PORT}" "ops-deploy@${OPS11X_TARGET_HOST}" "deploy ${OPS11X_APP_SLUG} ${OPS11X_IMAGE_DIGEST}"\n'
+        f"{deploy_steps}"
     )
 
 
@@ -259,23 +412,47 @@ def _render_ci_entry(opts: BootstrapOptions) -> tuple[str, str]:
     if opts.forge == "github_actions":
         return (
             ".github/workflows/ops-11x-deploy.yml",
-            _render_github_workflow(opts.client, opts.provider, opts.profile),
+            _render_github_workflow(opts),
         )
     if opts.ci_mode == "include":
         return (".gitlab-ci.yml", _render_gitlab_ci_include(opts.client, opts.profile))
     return (".gitlab-ci.yml", _render_gitlab_ci_standalone(opts.client, opts.profile))
 
 
-def _render_backend_tf() -> str:
+def _render_backend_tf(opts: BootstrapOptions) -> tuple[str, str] | None:
+    if opts.provider not in _CLOUD_PROVIDERS:
+        return None
+    if opts.forge == "gitlab_ci":
+        return (
+            "opentofu/backend-gitlab.tf",
+            "terraform {\n"
+            '  required_version = ">= 1.8.0"\n'
+            '  backend "http" {\n'
+            '    lock_method    = "POST"\n'
+            '    unlock_method  = "DELETE"\n'
+            "    retry_wait_min = 5\n"
+            "  }\n"
+            "}\n",
+        )
+    if opts.provider == "aws":
+        return (
+            "opentofu/backend-s3.tf",
+            "terraform {\n"
+            '  required_version = ">= 1.8.0"\n'
+            '  backend "s3" {\n'
+            "    encrypt      = true\n"
+            "    use_lockfile = true\n"
+            "  }\n"
+            "}\n",
+        )
     return (
+        "opentofu/backend-azurerm.tf",
         "terraform {\n"
         '  required_version = ">= 1.8.0"\n'
-        '  backend "http" {\n'
-        '    lock_method    = "POST"\n'
-        '    unlock_method  = "DELETE"\n'
-        "    retry_wait_min = 5\n"
+        '  backend "azurerm" {\n'
+        "    use_oidc = true\n"
         "  }\n"
-        "}\n"
+        "}\n",
     )
 
 
@@ -283,7 +460,7 @@ def _render_compose_prod(client: str) -> str:
     return (
         "services:\n"
         f"  {client}-app:\n"
-        '    image: "${OPS11X_APP_IMAGE:-registry.internal/app@sha256:0000000000000000000000000000000000000000000000000000000000000000}"\n'
+        '    image: "${OPS11X_APP_IMAGE_REPO:?required}@${OPS11X_IMAGE_DIGEST:?required}"\n'
         '    user: "10001:10001"\n'
         "    read_only: true\n"
         "    cap_drop:\n"
@@ -307,8 +484,9 @@ def _build_templates(opts: BootstrapOptions) -> list[tuple[str, str]]:
         ("docker-compose.prod.yml", _render_compose_prod(opts.client)),
         _render_ci_entry(opts),
     ]
-    if opts.provider != "proxmox":
-        items.append(("opentofu/backend-gitlab.tf", _render_backend_tf()))
+    backend = _render_backend_tf(opts)
+    if backend is not None:
+        items.append(backend)
     return items
 
 
@@ -317,12 +495,19 @@ def _is_unsafe_rel(rel: str) -> bool:
     return ".." in rel_path.parts or rel_path.is_absolute()
 
 
+def _assert_no_symlink_parts(root: Path, rel: str) -> Path:
+    probe = root
+    for part in Path(rel).parts:
+        probe = probe / part
+        if probe.is_symlink():
+            raise BootstrapError(f"Symlink target forbidden: {rel}")
+    return probe
+
+
 def _safe_target_file(root: Path, rel: str) -> Path:
     if _is_unsafe_rel(rel):
         raise BootstrapError(f"Path traversal forbidden: {rel}")
-    candidate = root / rel
-    if candidate.is_symlink():
-        raise BootstrapError(f"Symlink target forbidden: {rel}")
+    candidate = _assert_no_symlink_parts(root, rel)
     resolved = candidate.resolve()
     if resolved != root and root not in resolved.parents:
         raise BootstrapError(f"Target escapes confined workspace root: {rel}")
@@ -337,6 +522,23 @@ def _assert_valid_target_dir(target_dir: Path) -> Path:
     return target_dir.resolve()
 
 
+def _write_conflict_entry(
+    root: Path, rel: str, content: str, opts: BootstrapOptions
+) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "path": rel,
+        "status": "skipped_existing",
+        "sha256": _sha256_text(content),
+    }
+    if opts.write_examples_on_conflict:
+        example_rel = f"{rel}.ops-11x.example"
+        sidecar = _safe_target_file(root, example_rel)
+        sidecar.parent.mkdir(parents=True, exist_ok=True)
+        sidecar.write_text(content, encoding="utf-8")
+        entry["example_path"] = example_rel
+    return entry
+
+
 def _write_single_entry(
     root: Path, rel: str, content: str, opts: BootstrapOptions
 ) -> dict[str, Any]:
@@ -347,11 +549,7 @@ def _write_single_entry(
         status = "would_skip_existing" if exists else "would_create"
         return {"path": rel, "status": status, "sha256": digest}
     if exists:
-        if opts.write_examples_on_conflict:
-            sidecar = _safe_target_file(root, f"{rel}.ops-11x.example")
-            sidecar.parent.mkdir(parents=True, exist_ok=True)
-            sidecar.write_text(content, encoding="utf-8")
-        return {"path": rel, "status": "skipped_existing", "sha256": digest}
+        return _write_conflict_entry(root, rel, content, opts)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
     return {"path": rel, "status": "created", "sha256": digest}
@@ -416,14 +614,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     try:
         out = bootstrap_workspace(Path(args.target), opts)
-    except BootstrapError as exc:
+    except (BootstrapError, OSError) as exc:
         err = {
             "status": "ERROR",
             "diagnostic_code": "OPS-BOOT-001",
             "error": str(exc),
             "remediation": "Use a valid lowercase client slug, provider, profile, forge, ci_mode, and local directory.",
         }
-        print(json.dumps(err, indent=2))
+        env = build_envelope(
+            "engine.bootstrap_ops",
+            CliOutcome("ERROR", 2, "OPS-BOOT-001", err["remediation"]),
+            err,
+        )
+        emit_dual_output(
+            human_mode=args.human, envelope=env, raw_payload=err, stream=sys.stderr
+        )
         return 2
     env = build_envelope(
         "engine.bootstrap_ops",

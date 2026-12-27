@@ -1,15 +1,28 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-014: Profile A — GitLab Container Registry immutable @sha256 build (Docker executor, zero shell executor)
+# REQ-014 / REQ-115: Profile A — GitLab Container Registry immutable @sha256 build (Docker executor, authenticated push)
 .ops11x_build_profile_a_registry:
   stage: build
-  image: "moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+  image:
+    name: "moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+    entrypoint: [""]
   variables:
     DOCKER_BUILDKIT: "1"
     OPS11X_ARTIFACT_PROFILE: "gitlab_registry"
+    BUILDKITD_FLAGS: "--oci-worker-no-process-sandbox"
   script:
     - |
       set -euo pipefail
+      test -n "${CI_REGISTRY}"
+      test -n "${CI_REGISTRY_IMAGE}"
+      test -n "${CI_REGISTRY_USER}"
+      test -n "${CI_REGISTRY_PASSWORD}"
+      mkdir -p "${HOME}/.docker"
+      chmod 0700 "${HOME}/.docker"
+      auth_b64="$(printf '%s:%s' "${CI_REGISTRY_USER}" "${CI_REGISTRY_PASSWORD}" | base64 | tr -d '\n')"
+      umask 0077
+      printf '{"auths":{"%s":{"auth":"%s"}}}\n' "${CI_REGISTRY}" "${auth_b64}" > "${HOME}/.docker/config.json"
+      chmod 0600 "${HOME}/.docker/config.json"
       buildctl-daemonless.sh build \
         --frontend dockerfile.v0 \
         --local context=. \

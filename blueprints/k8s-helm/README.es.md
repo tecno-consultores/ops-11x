@@ -10,9 +10,9 @@
 ## Controles de Seguridad Exigidos (`OPS-K8S-001`..`OPS-K8S-003`)
 
 1. **Pod Security Admission `restricted` (`OPS-K8S-001`):**
-   - `Namespace` impone `pod-security.kubernetes.io/enforce: restricted`, `audit: restricted` y `warn: restricted`.
-   - `Deployment` exige `automountServiceAccountToken: false`, `hostNetwork/hostPID/hostIPC: false`, `runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]` y `seccompProfile.type: RuntimeDefault`.
-   - `NetworkPolicy` default-deny aísla Ingress y Egress (permitiendo DNS UDP/TCP 53).
+   - `Namespace` opcional (`namespace.create: false` por defecto para compatibilidad con ArgoCD) impone `pod-security.kubernetes.io/enforce: restricted`, `audit: restricted` y `warn: restricted`.
+   - `_helpers.tpl` seguro multi-release + CRD `Middleware` OSHP real de Traefik (`templates/middleware.yaml`) + `Deployment` exigiendo `automountServiceAccountToken: false`, `hostNetwork/hostPID/hostIPC: false`, `runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, `seccompProfile.type: RuntimeDefault`, `imagePullSecrets` y `envFrom`.
+   - `NetworkPolicy` default-deny aísla Ingress y Egress multi-puerto de almacén de datos (permitiendo DNS UDP/TCP 53).
 2. **Cadena de Suministro Inmutable y Límites de Recursos (`OPS-K8S-002`):**
    - Las imágenes requieren digests inmutables `@sha256:` (`0` etiquetas `:latest`) y requests/limits explícitos de CPU y memoria.
 3. **Compuerta Manual de Promoción Humana (`OPS-K8S-003` / `OPS-DEPLOY-GATE-01`):**

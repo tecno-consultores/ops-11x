@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -79,28 +80,43 @@ def _is_valid_manifest_sha(manifest: Any) -> bool:
     return isinstance(manifest, str) and bool(_HEX64_RE.fullmatch(manifest))
 
 
+def _read_safe_json_dict(path: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _is_valid_v1_attestation(data: dict[str, Any]) -> bool:
+    ver = data.get("schema_version")
+    return (
+        type(ver) is int
+        and ver == 1
+        and _is_valid_manifest_sha(data.get("manifest_sha256"))
+    )
+
+
 def _inspect_qa11x_attestation(workspace: Path) -> dict[str, Any]:
     att_path = workspace / ".agents" / "artifacts" / "pr_verdict_attestation.json"
-    if not att_path.is_file():
+    if not att_path.is_file() or att_path.is_symlink():
         return {"present": False, "valid_v1": False}
-    try:
-        data = json.loads(att_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    data = _read_safe_json_dict(att_path)
+    if data is None:
         return {"present": True, "valid_v1": False}
-    is_v1 = type(data.get("schema_version")) is int and data.get("schema_version") == 1
-    valid = is_v1 and _is_valid_manifest_sha(data.get("manifest_sha256"))
-    return {"present": True, "valid_v1": valid, "verdict": data.get("verdict")}
+    return {
+        "present": True,
+        "valid_v1": _is_valid_v1_attestation(data),
+        "verdict": data.get("verdict"),
+    }
 
 
 def _inspect_fleet_lock(workspace: Path) -> dict[str, Any]:
     for rel in ("dist/fleet.lock.json", "fleet.lock.json"):
         lock_path = workspace / rel
-        if lock_path.is_file():
-            try:
-                data = json.loads(lock_path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
-                return {"present": True, "valid_v1_0": False, "path": rel}
-            valid = data.get("schema_version") == "1.0"
+        if lock_path.is_file() and not lock_path.is_symlink():
+            data = _read_safe_json_dict(lock_path)
+            valid = data is not None and data.get("schema_version") == "1.0"
             return {"present": True, "valid_v1_0": valid, "path": rel}
     return {"present": False, "valid_v1_0": False}
 
@@ -130,6 +146,23 @@ def _resolve_provisioner(provider: str) -> str:
     return "ssh_existing"
 
 
+_SOPS_SKIP_DIRS = frozenset({".git", "node_modules", ".venv", "__pycache__", "dist"})
+
+
+def _prune_sops_dirs(dirnames: list[str]) -> None:
+    dirnames[:] = [d for d in dirnames if d not in _SOPS_SKIP_DIRS]
+
+
+def _has_sops_config(workspace: Path) -> bool:
+    if (workspace / ".sops.yaml").is_file():
+        return True
+    for _, dirnames, filenames in os.walk(workspace):
+        _prune_sops_dirs(dirnames)
+        if any(name.endswith(".sops.yaml") for name in filenames):
+            return True
+    return False
+
+
 def inspect_workspace_topology(
     workspace: Path, topology_path: Path | None = None
 ) -> dict[str, Any]:
@@ -141,9 +174,7 @@ def inspect_workspace_topology(
     )
     topology = load_topology(topo_file)
     roles = sorted({role for node in topology["nodes"] for role in node["roles"]})
-    sops_present = (workspace / ".sops.yaml").is_file() or any(
-        workspace.rglob("*.sops.yaml")
-    )
+    sops_present = _has_sops_config(workspace)
     return {
         "schema_version": topology["schema_version"],
         "client": topology["client"],
@@ -192,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     topo_path = Path(args.topology).resolve() if args.topology else None
     try:
         report = inspect_workspace_topology(workspace, topo_path)
-    except TopologyValidationError as exc:
+    except (TopologyValidationError, OSError) as exc:
         err = {
             "status": "ERROR",
             "diagnostic_code": "OPS-TOPO-001",
@@ -201,13 +232,13 @@ def main(argv: list[str] | None = None) -> int:
         }
         env = build_envelope(
             "engine.inspect_topology",
-            CliOutcome("ERROR", 1, "OPS-TOPO-001", err["remediation"]),
+            CliOutcome("ERROR", 2, "OPS-TOPO-001", err["remediation"]),
             err,
         )
         emit_dual_output(
             human_mode=args.human, envelope=env, raw_payload=err, stream=sys.stderr
         )
-        return 1
+        return 2
     env = build_envelope(
         "engine.inspect_topology",
         CliOutcome("PASS", 0, "OPS-TOPO-000"),

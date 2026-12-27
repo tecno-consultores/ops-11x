@@ -168,9 +168,7 @@ def _register_ops_subcommands(sub: Any) -> None:
     p_vd.add_argument("--timeout", type=float, default=5.0)
     _add_global_json_flag(p_vd)
 
-    p_br = sub.add_parser(
-        "blast-radius", help="Classify OpenTofu/Ansible/Compose/Squawk plan."
-    )
+    p_br = sub.add_parser("blast-radius", help="Classify OpenTofu/Compose/Squawk plan.")
     p_br.add_argument("--plan", required=True)
     p_br.add_argument("--backup-override-verified", action="store_true")
     _add_global_json_flag(p_br)

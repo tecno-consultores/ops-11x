@@ -1,12 +1,16 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-014: Profile C — Zero-Registry BuildKit cache + docker save | zstd (zero builds on prod host)
+# REQ-014 / REQ-115: Profile C — Zero-Registry BuildKit tarball export + separate zstd compression stage
+# (moby/buildkit intentionally omits zstd; .ops11x_compress_profile_c_zstd uses sinfallas/base-ops-11x with zstd).
 .ops11x_build_profile_c_zstd:
   stage: build
-  image: "moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+  image:
+    name: "moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+    entrypoint: [""]
   variables:
     DOCKER_BUILDKIT: "1"
     OPS11X_ARTIFACT_PROFILE: "zero_registry_zstd"
+    BUILDKITD_FLAGS: "--oci-worker-no-process-sandbox"
   script:
     - |
       set -euo pipefail
@@ -19,13 +23,36 @@
         --import-cache type=local,src=.buildkit-cache \
         --output type=docker,name="${OPS11X_APP_SLUG}:${CI_COMMIT_SHORT_SHA}",dest=dist-oci/image.tar \
         --metadata-file dist-oci/build-metadata.json
-      zstd -T0 -9 --rm dist-oci/image.tar -o "dist-oci/${OPS11X_APP_SLUG}-${CI_COMMIT_SHORT_SHA}.tar.zst"
-      digest="sha256:$(sha256sum "dist-oci/${OPS11X_APP_SLUG}-${CI_COMMIT_SHORT_SHA}.tar.zst" | awk '{print $1}')"
-      printf 'OPS11X_IMAGE_DIGEST=%s\n' "${digest}" > ops11x-artifact.env
+      img_digest="$(sed -nE 's/.*"containerimage\.digest"[[:space:]]*:[[:space:]]*"(sha256:[a-f0-9]{64})".*/\1/p' dist-oci/build-metadata.json | head -n 1)"
+      if [ -z "${img_digest}" ]; then
+        img_digest="sha256:$(sha256sum dist-oci/image.tar | awk '{print $1}')"
+      fi
+      printf 'OPS11X_IMAGE_DIGEST=%s\n' "${img_digest}" > ops11x-image.env
   cache:
     key: "buildkit-${CI_PROJECT_ID}"
     paths:
       - .buildkit-cache/
+  artifacts:
+    paths:
+      - dist-oci/image.tar
+      - dist-oci/build-metadata.json
+    reports:
+      dotenv: ops11x-image.env
+    expire_in: 1 day
+
+.ops11x_compress_profile_c_zstd:
+  stage: build
+  image:
+    name: "sinfallas/base-ops-11x:2.0.0@sha256:9ff60a28930bfddd936eb60946a6033fe77d3b90cca68297c01bd1856d2465b3"
+    entrypoint: [""]
+  script:
+    - |
+      set -euo pipefail
+      test -f dist-oci/image.tar
+      out_file="dist-oci/${OPS11X_APP_SLUG}-${CI_COMMIT_SHORT_SHA}.tar.zst"
+      zstd -T0 -9 --rm dist-oci/image.tar -o "${out_file}"
+      archive_sha="sha256:$(sha256sum "${out_file}" | awk '{print $1}')"
+      printf 'OPS11X_IMAGE_DIGEST=%s\nOPS11X_ARCHIVE_SHA256=%s\n' "${OPS11X_IMAGE_DIGEST}" "${archive_sha}" > ops11x-artifact.env
   artifacts:
     paths:
       - dist-oci/*.tar.zst

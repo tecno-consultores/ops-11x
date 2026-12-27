@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-089: Nightly & manual full 27/27 Python mutation testing (serialized Rule Zero).
+# REQ-089 / REQ-118: Nightly & manual full engine mutation testing (zero in-place pyproject.toml mutation, :ro repo mount).
 
 name: QA-11X Mutation Nightly
 
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   mutation-full:
-    name: Full Engine Mutation Suite (MSI >= 80%)
+    name: Full Engine Mutation Suite (All Modules, MSI >= 80%)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -36,27 +36,28 @@ jobs:
           set -euo pipefail
           docker pull sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7
 
-      - name: Run full 27/27 engine mutation testing
+      - name: Run full engine mutation testing in isolated tmpfs copy (zero workspace mutation)
         run: |
           set -euo pipefail
-          docker run --rm --restart=no --network none \
+          docker run --rm --restart=no --network none --read-only \
+            --tmpfs /tmp:rw,exec,nosuid,nodev,size=2g \
             --cap-drop=ALL --security-opt=no-new-privileges:true \
             -u "$(id -u):$(id -g)" \
             -e HOME=/tmp \
             -e PYTHONDONTWRITEBYTECODE=1 \
-            -v "$(pwd):/app:rw" \
-            -w /app \
+            -v "$(pwd):/src:ro" \
+            -w /tmp \
             sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7 \
             bash -euo pipefail -c '
-              cp pyproject.toml /tmp/pyproject.orig.toml
-              trap "cp /tmp/pyproject.orig.toml pyproject.toml 2>/dev/null || true; rm -rf mutants .mutmut-cache /tmp/pyproject.full.toml /tmp/pyproject.orig.toml" EXIT
+              cp -r /src /tmp/mut-work
+              cd /tmp/mut-work
               python3 - <<PY
           import pathlib, re
-          text = pathlib.Path("pyproject.toml").read_text(encoding="utf-8")
+          p = pathlib.Path("pyproject.toml")
+          text = p.read_text(encoding="utf-8")
           text = re.sub(r"only_mutate\s*=\s*\[.*?\]\n", "", text, flags=re.S)
-          pathlib.Path("/tmp/pyproject.full.toml").write_text(text, encoding="utf-8")
+          p.write_text(text, encoding="utf-8")
           PY
-              cp /tmp/pyproject.full.toml pyproject.toml
               mutmut run --max-children 4
               python3 mutmut_gates.py
             '

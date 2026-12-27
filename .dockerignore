@@ -15,6 +15,14 @@ mcp-server/node_modules/
 mcp-server/dist/
 mcp-server/coverage/
 mcp-server/.stryker-tmp/
+mcp-server/.env
+mcp-server/.env.*
+!mcp-server/.env.example
+*.key
+*.pem
+*age.key
+*.deb
+*.tar.zst
 __pycache__/
 **/__pycache__/
 *.pyc

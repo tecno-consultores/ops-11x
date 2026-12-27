@@ -1,17 +1,25 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-029 / OPS-ZERO-EXPOSURE-01: Rego v1 policy denying public exposure of datastore ports (5432, 6379, 3306).
+# REQ-029 / REQ-116 / OPS-ZERO-EXPOSURE-01: Rego v1 policy denying public exposure of datastore ports and managed DBs.
 
 package ops11x.opentofu.exposure
 
 import rego.v1
 
-datastore_ports := {5432, 6379, 3306}
+datastore_ports := {5432, 6379, 3306, 27017, 9200, 1433}
 public_cidrs := {"0.0.0.0/0", "::/0"}
-azure_public_prefixes := {"*", "0.0.0.0/0", "::/0", "Internet"}
+azure_public_prefixes_lower := {"*", "0.0.0.0/0", "::/0", "internet", "any"}
+
+is_delete_only(rc) if {
+  object.get(rc.change, "actions", []) == ["delete"]
+}
 
 aws_rule_exposes_datastore(rule) if {
-  tostring(rule.protocol) == "-1"
+  tostring(object.get(rule, "protocol", "")) == "-1"
+}
+
+aws_rule_exposes_datastore(rule) if {
+  tostring(object.get(rule, "ip_protocol", "")) == "-1"
 }
 
 aws_rule_exposes_datastore(rule) if {
@@ -42,6 +50,7 @@ tostring(val) := sprintf("%v", [val])
 
 deny contains msg if {
   some rc in input.resource_changes
+  not is_delete_only(rc)
   rc.type == "aws_security_group"
   some rule in object.get(rc.change.after, "ingress", [])
   aws_rule_has_public_cidr(rule)
@@ -51,6 +60,7 @@ deny contains msg if {
 
 deny contains msg if {
   some rc in input.resource_changes
+  not is_delete_only(rc)
   rc.type in {"aws_security_group_rule", "aws_vpc_security_group_ingress_rule"}
   lower(object.get(rc.change.after, "type", "ingress")) == "ingress"
   aws_rule_has_public_cidr(rc.change.after)
@@ -59,16 +69,17 @@ deny contains msg if {
 }
 
 azure_rule_has_public_source(rule) if {
-  object.get(rule, "source_address_prefix", "") in azure_public_prefixes
+  lower(object.get(rule, "source_address_prefix", "")) in azure_public_prefixes_lower
 }
 
 azure_rule_has_public_source(rule) if {
   some prefix in object.get(rule, "source_address_prefixes", [])
-  prefix in azure_public_prefixes
+  lower(prefix) in azure_public_prefixes_lower
 }
 
 deny contains msg if {
   some rc in input.resource_changes
+  not is_delete_only(rc)
   rc.type == "azurerm_network_security_group"
   some rule in object.get(rc.change.after, "security_rule", [])
   lower(object.get(rule, "direction", "")) == "inbound"
@@ -80,12 +91,29 @@ deny contains msg if {
 
 deny contains msg if {
   some rc in input.resource_changes
+  not is_delete_only(rc)
   rc.type == "azurerm_network_security_rule"
   lower(object.get(rc.change.after, "direction", "")) == "inbound"
   lower(object.get(rc.change.after, "access", "")) == "allow"
   azure_rule_has_public_source(rc.change.after)
   azure_rule_exposes_datastore(rc.change.after)
   msg := sprintf("OPS-ZERO-EXPOSURE-01: Azure NSG rule %s exposes datastore ports publicly", [rc.address])
+}
+
+deny contains msg if {
+  some rc in input.resource_changes
+  not is_delete_only(rc)
+  rc.type in {"aws_db_instance", "aws_rds_cluster"}
+  object.get(rc.change.after, "publicly_accessible", false) == true
+  msg := sprintf("OPS-ZERO-EXPOSURE-01: Managed AWS database %s must set publicly_accessible = false", [rc.address])
+}
+
+deny contains msg if {
+  some rc in input.resource_changes
+  not is_delete_only(rc)
+  rc.type in {"azurerm_postgresql_flexible_server", "azurerm_mysql_flexible_server"}
+  object.get(rc.change.after, "public_network_access_enabled", false) == true
+  msg := sprintf("OPS-ZERO-EXPOSURE-01: Managed Azure database %s must disable public_network_access_enabled", [rc.address])
 }
 
 port_expr_exposes_datastore(expr) if {

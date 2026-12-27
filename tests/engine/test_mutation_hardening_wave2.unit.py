@@ -695,13 +695,9 @@ def test_deploy_gate_stateful_attestation_and_hmac_required(
     )
     assert res_req_hmac["verdict"] == "NO_GO"
     assert any(
-        "OPS11X_REQUIRE_HMAC=1 requires an attestation HMAC key" in b
-        for b in res_req_hmac["blockers"]
+        "Attestation HMAC signing key required" in b for b in res_req_hmac["blockers"]
     )
-    assert any(
-        "OPS11X_REQUIRE_HMAC=1 requires a fleet HMAC signing key" in b
-        for b in res_req_hmac["blockers"]
-    )
+    assert any("Fleet HMAC signing key required" in b for b in res_req_hmac["blockers"])
     assert res_req_hmac["qa11x_attestation"]["manifest_sha256"] == HEX64_A
 
 
@@ -777,7 +773,7 @@ def test_deploy_gate_key_file_and_cli_main(
             "../escape.json",
         ]
     )
-    assert rc_bad_out == 1
+    assert rc_bad_out == 2
     err_payload = json.loads(capsys.readouterr().err)
     assert err_payload["verdict"] == "NO_GO"
     assert err_payload["diagnostic_code"] == "OPS-DEPLOY-GATE-01"
@@ -798,5 +794,5 @@ def test_deploy_gate_key_file_and_cli_main(
             str(sym_out),
         ]
     )
-    assert rc_sym == 1
-    assert "symlink output rejected" in capsys.readouterr().err
+    assert rc_sym == 2
+    assert "SEC-PATH-01 symlink in path rejected" in capsys.readouterr().err

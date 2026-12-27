@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-016, REQ-085 & C-01: SSOT QA-11X Attestation Gate delegating to ops-11x (zero duplicated crypto logic)
+# REQ-016, REQ-085, REQ-115 & C-01: SSOT QA-11X Attestation Gate delegating to ops-11x (zero hardcoded --backup-verified)
 .ops11x_qa_verdict_gate:
   stage: verify
-  image: "sinfallas/base-ops-11x:2.0.0@sha256:9ff60a28930bfddd936eb60946a6033fe77d3b90cca68297c01bd1856d2465b3"
+  image:
+    name: "sinfallas/base-ops-11x:2.0.0@sha256:9ff60a28930bfddd936eb60946a6033fe77d3b90cca68297c01bd1856d2465b3"
+    entrypoint: [""]
   variables:
     REQUIRE_QA11X_VERDICT: "false"
     QA11X_ATTESTATION_PATH: ".agents/artifacts/pr_verdict_attestation.json"
@@ -16,6 +18,7 @@
     OPS11X_COSIGN_CERT_IDENTITY: ""
     OPS11X_COSIGN_CERT_OIDC_ISSUER: ""
     OPS11X_DR_RECEIPT_PATH: ""
+    OPS11X_ALLOW_EXPLICIT_BACKUP_FLAG: "false"
     OPS11X_REQUIRE_HMAC: "1"
   script:
     - |
@@ -29,10 +32,11 @@
           --topology "${OPS11X_TOPOLOGY_PATH}"
           --target-app "${OPS11X_APP_SLUG}"
           --image-digest "${OPS11X_IMAGE_DIGEST}"
-          --attestation "${QA11X_ATTESTATION_PATH}"
-          --backup-verified)
+          --attestation "${QA11X_ATTESTATION_PATH}")
         if [ -n "${OPS11X_DR_RECEIPT_PATH}" ]; then
           cmd+=(--dr-receipt "${OPS11X_DR_RECEIPT_PATH}")
+        elif [ "${OPS11X_ALLOW_EXPLICIT_BACKUP_FLAG,,}" = "true" ]; then
+          cmd+=(--backup-verified)
         fi
         if [ -f "${QA11X_FLEET_LOCK_PATH}" ]; then
           cmd+=(--fleet-lock "${QA11X_FLEET_LOCK_PATH}")

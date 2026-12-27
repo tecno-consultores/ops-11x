@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Tecno Consultores
-// REQ-038, REQ-081 / OPS-DEPLOY-GATE-01: Async read-only/plan/gate Python engine bridge (zero shell, minimal env).
+// REQ-038, REQ-081, REQ-110 / OPS-DEPLOY-GATE-01: Async read-only/plan/gate Python engine bridge (zero shell, minimal env).
 
 import { execFile } from "node:child_process";
 import {
@@ -10,6 +10,7 @@ import {
   existsSync,
   openSync,
   readSync,
+  realpathSync,
   statSync,
 } from "node:fs";
 import { basename, delimiter, isAbsolute, join, resolve } from "node:path";
@@ -18,6 +19,7 @@ export interface EngineExecResult {
   exitCode: number;
   stdout: string;
   stderr: string;
+  crashed?: boolean;
 }
 
 export type EngineExecutor = (
@@ -28,6 +30,12 @@ export type EngineExecutor = (
 export interface PythonRuntimeResolution {
   pythonBin: string;
   useRepoPythonPath: boolean;
+}
+
+export interface PythonVersionProbeResult {
+  readonly ok: boolean;
+  readonly version?: string;
+  readonly error?: string;
 }
 
 const ALLOWED_MODULES = new Set<string>([
@@ -51,10 +59,13 @@ const ENV_ALLOWLIST = [
   "LANG",
   "LC_ALL",
   "LC_CTYPE",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
   "OPS11X_PYTHON_BIN",
   "OPS11X_DRIFT_ALLOW_CIDRS",
   "OPS11X_DRIFT_ALLOW_PORTS",
   "OPS11X_REQUIRE_HMAC",
+  "OPS11X_ALLOW_UNSIGNED_ATTESTATION",
   "OPS11X_COSIGN_BIN",
   "OPS11X_COSIGN_PUBLIC_KEY",
   "OPS11X_COSIGN_CERT_IDENTITY",
@@ -77,14 +88,19 @@ const ANSI_RE = /\x1b\[[0-9;]*[A-Za-z]/g;
 const STDERR_SECRET_RES = [
   /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
   /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
-  /\bpypi-[A-Za-z0-9_-]{16,}\b/g,
+  /\b(?:pypi-|ghp_|github_pat_|glpat-|glrt-|npm_|hf_)[A-Za-z0-9_-]{10,}\b/g,
+  /\bAIza[0-9A-Za-z_-]{35}\b/g,
+  /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{12,}\b/g,
+  /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
   /\bAGE-SECRET-KEY-1[0-9A-Z]{20,}\b/g,
+  /\b(?:postgres(?:ql)?|mysql|mariadb|rediss?|mongodb(?:\+srv)?|amqps?):\/\/[^/\s:@"'${}]+:[^/\s@"'${}]+@/gi,
   /\b[a-z0-9_]*(?:password|passwd|secret|api_key|private_key|access_key|client_secret|passphrase|token)\s*[:=]\s*(?:'[^']{6,}'|"[^"]{6,}"|[^\s'"]{6,})/gi,
 ];
 
 const MISSING_ENGINE_HINT =
   "Install the Python engine via 'uv tool install ops-11x' or 'pip install ops-11x', or set OPS11X_PYTHON_BIN.";
 const MAX_STDERR_CHARS = 2048;
+const ENGINE_TIMEOUT_MS = 45_000;
 
 export function resolveDefaultRepoRoot(): string {
   return resolve(__dirname, "..", "..", "..");
@@ -106,7 +122,15 @@ function isValidPythonExecutable(candidate: string): boolean {
   if (!isAbsolute(candidate) || !isExecutableFile(candidate)) {
     return false;
   }
-  return PYTHON_BIN_NAME_RE.test(basename(candidate));
+  if (!PYTHON_BIN_NAME_RE.test(basename(candidate))) {
+    return false;
+  }
+  try {
+    const resolved = realpathSync(candidate);
+    return PYTHON_BIN_NAME_RE.test(basename(resolved));
+  } catch {
+    return false;
+  }
 }
 
 export function findExecutableInPath(
@@ -125,20 +149,28 @@ export function findExecutableInPath(
   return null;
 }
 
+function extractPolyglotExecPython(headerText: string): string | null {
+  const match = /'''exec'\s+(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(headerText);
+  if (!match) return null;
+  const candidate = match[1] ?? match[2] ?? match[3] ?? "";
+  return isValidPythonExecutable(candidate) ? candidate : null;
+}
+
 function extractShebangExecutable(shebangBody: string): string | null {
   const trimmed = shebangBody.trim();
   if (!trimmed) return null;
   if (trimmed.startsWith('"') || trimmed.startsWith("'")) {
     const quote = trimmed[0];
     const endIdx = trimmed.indexOf(quote, 1);
-    return endIdx > 1 ? trimmed.slice(1, endIdx) : null;
+    const quoted = endIdx > 1 ? trimmed.slice(1, endIdx) : null;
+    return quoted && isValidPythonExecutable(quoted) ? quoted : null;
   }
   const tokens = trimmed.split(/\s+/);
+  if (tokens[0] === "env" || tokens[0].endsWith("/env")) {
+    return null;
+  }
   for (let i = tokens.length; i >= 1; i -= 1) {
     const candidate = tokens.slice(0, i).join(" ");
-    if (candidate.endsWith("/env") || candidate === "env") {
-      return null;
-    }
     if (isValidPythonExecutable(candidate)) {
       return candidate;
     }
@@ -152,12 +184,14 @@ export function parsePythonShebang(scriptPath: string): string | null {
     fd = openSync(scriptPath, "r");
     const buf = Buffer.alloc(1024);
     const bytesRead = readSync(fd, buf, 0, buf.length, 0);
-    const firstLine =
-      buf.subarray(0, bytesRead).toString("utf-8").split(/\r?\n/)[0] ?? "";
+    const headerText = buf.subarray(0, bytesRead).toString("utf-8");
+    const firstLine = headerText.split(/\r?\n/)[0] ?? "";
     if (!firstLine.startsWith("#!")) return null;
-    const exe = extractShebangExecutable(firstLine.slice(2));
-    if (!exe || exe.endsWith("/env") || exe === "env") return null;
-    return isValidPythonExecutable(exe) ? exe : null;
+    const shebangBody = firstLine.slice(2).trim();
+    if (shebangBody === "/bin/sh" || shebangBody.startsWith("/bin/sh ")) {
+      return extractPolyglotExecPython(headerText);
+    }
+    return extractShebangExecutable(shebangBody);
   } catch {
     return null;
   } finally {
@@ -174,7 +208,7 @@ export function parsePythonShebang(scriptPath: string): string | null {
 function pickMonorepoPython(pathEnv: string | undefined): string {
   for (const name of PYTHON_CANDIDATES) {
     const found = findExecutableInPath(name, pathEnv);
-    if (found) return found;
+    if (found && isValidPythonExecutable(found)) return found;
   }
   return "python3";
 }
@@ -214,6 +248,7 @@ function buildMinimalChildEnv(
 ): NodeJS.ProcessEnv {
   const childEnv: NodeJS.ProcessEnv = {
     PYTHONDONTWRITEBYTECODE: "1",
+    PYTHONSAFEPATH: "1",
     QA_OFFLINE: "1",
     NO_COLOR: "1",
   };
@@ -244,6 +279,52 @@ export function sanitizeEngineStderr(rawStderr: string): string {
     : clean;
 }
 
+export function probeInstalledPythonEngineVersion(
+  runtime: PythonRuntimeResolution,
+  repoRoot: string = resolveDefaultRepoRoot(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<PythonVersionProbeResult> {
+  const childEnv = buildMinimalChildEnv(env, repoRoot, runtime.useRepoPythonPath);
+  return new Promise((resolvePromise) => {
+    execFile(
+      runtime.pythonBin,
+      ["-P", "-c", "import engine; print(engine.__version__)"],
+      {
+        cwd: runtime.useRepoPythonPath ? repoRoot : process.cwd(),
+        env: childEnv,
+        encoding: "utf-8",
+        timeout: 5_000,
+        maxBuffer: 64 * 1024,
+      },
+      (error, stdout, stderr) => {
+        if (!error) {
+          const ver = stdout.trim();
+          if (ver) {
+            resolvePromise({ ok: true, version: ver });
+            return;
+          }
+          resolvePromise({ ok: false, error: "Empty engine.__version__ output" });
+          return;
+        }
+        const rawErr = stderr || error.message || "Python engine probe failed";
+        resolvePromise({ ok: false, error: sanitizeEngineStderr(rawErr) });
+      },
+    );
+  });
+}
+
+function isProcessCrash(execErr: {
+  code?: number | string;
+  killed?: boolean;
+  signal?: string | null;
+}): boolean {
+  return (
+    Boolean(execErr.killed) ||
+    Boolean(execErr.signal) ||
+    typeof execErr.code !== "number"
+  );
+}
+
 export function createPythonEngineExecutor(
   repoRoot: string = resolveDefaultRepoRoot(),
   env: NodeJS.ProcessEnv = process.env,
@@ -260,12 +341,12 @@ export function createPythonEngineExecutor(
     return new Promise((resolvePromise) => {
       execFile(
         pythonBin,
-        ["-m", moduleName, ...args],
+        ["-P", "-m", moduleName, ...args],
         {
           cwd: useRepoPythonPath ? repoRoot : process.cwd(),
           env: childEnv,
           encoding: "utf-8",
-          timeout: 30_000,
+          timeout: ENGINE_TIMEOUT_MS,
           maxBuffer: 8 * 1024 * 1024,
         },
         (error, stdout, stderr) => {
@@ -273,13 +354,20 @@ export function createPythonEngineExecutor(
             resolvePromise({ exitCode: 0, stdout, stderr: "" });
             return;
           }
-          const execErr = error as { code?: number | string; message?: string };
+          const execErr = error as {
+            code?: number | string;
+            killed?: boolean;
+            signal?: string | null;
+            message?: string;
+          };
+          const crashed = isProcessCrash(execErr);
           const exitCode = typeof execErr.code === "number" ? execErr.code : 1;
           const rawErr = stderr || execErr.message || "engine error";
           resolvePromise({
             exitCode,
             stdout: stdout || "",
             stderr: sanitizeEngineStderr(rawErr),
+            crashed,
           });
         },
       );

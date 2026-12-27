@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-099: Profile A (GitHub Actions) — Immutable @sha256 build & push to GHCR (SEC-CI-* compliant).
+# REQ-099 / REQ-115: Profile A (GitHub Actions) — Immutable @sha256 build & push to GHCR (SEC-CI-* compliant).
 name: ops-11x-profile-a-ghcr
 
 on:
@@ -48,6 +48,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Docker Buildx (docker-container driver for registry cache)
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
       - name: Authenticate to GHCR via ephemeral GITHUB_TOKEN
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -62,6 +65,10 @@ jobs:
           set -euo pipefail
           if [[ ! "${IMAGE_NAME}" =~ ^ghcr\.io/[a-z0-9._/-]+$ ]]; then
             printf 'BLOCKED: image_name must target ghcr.io lowercase path\n' >&2
+            exit 1
+          fi
+          if [[ "${DOCKERFILE_PATH}" == -* ]] || [[ "${BUILD_CONTEXT}" == -* ]]; then
+            printf 'BLOCKED: dockerfile/context must not start with dash\n' >&2
             exit 1
           fi
           docker buildx build \

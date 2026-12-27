@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: MIT
-# REQ-060: PodDisruptionBudget guaranteeing availability during cluster maintenance when replicaCount > 1.
+# REQ-060 / REQ-116: PodDisruptionBudget guaranteeing availability during cluster maintenance when replicaCount > 1.
 {{- if gt (int .Values.replicaCount) 1 }}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: {{ .Chart.Name }}
-  namespace: {{ .Values.namespace }}
+  name: {{ include "ops11x-app.fullname" . }}
+  namespace: {{ include "ops11x-app.namespace" . }}
+  labels:
+    {{- include "ops11x-app.labels" . | nindent 4 }}
 spec:
   minAvailable: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: {{ .Chart.Name }}
+      {{- include "ops11x-app.selectorLabels" . | nindent 6 }}
 {{- end }}

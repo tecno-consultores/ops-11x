@@ -91,31 +91,50 @@ def validate_cosign_doc(doc: Any, raw_bytes: bytes, bundle_name: str) -> str | N
     return _validate_cosign_signature(doc, raw_bytes, bundle_name)
 
 
-def _cosign_verifier_args(artifact_path: Path, bundle_path: Path) -> list[str] | None:
-    pub_key = os.environ.get("OPS11X_COSIGN_PUBLIC_KEY", "").strip()
+def _has_leading_dash(values: tuple[str, ...]) -> bool:
+    return any(val.startswith("-") for val in values)
+
+
+def _pubkey_verify_args(
+    pub_key: str, artifact_path: Path, bundle_path: Path
+) -> list[str] | None:
+    if not pub_key or _has_leading_dash(
+        (pub_key, str(bundle_path), str(artifact_path))
+    ):
+        return None
+    return [
+        "verify-blob",
+        "--key",
+        pub_key,
+        "--bundle",
+        str(bundle_path),
+        str(artifact_path),
+    ]
+
+
+def _oidc_verify_args(artifact_path: Path, bundle_path: Path) -> list[str] | None:
     ident = os.environ.get("OPS11X_COSIGN_CERT_IDENTITY", "").strip()
     issuer = os.environ.get("OPS11X_COSIGN_CERT_OIDC_ISSUER", "").strip()
-    if pub_key:
-        return [
-            "verify-blob",
-            "--key",
-            pub_key,
-            "--bundle",
-            str(bundle_path),
-            str(artifact_path),
-        ]
-    if ident and issuer:
-        return [
-            "verify-blob",
-            "--certificate-identity",
-            ident,
-            "--certificate-oidc-issuer",
-            issuer,
-            "--bundle",
-            str(bundle_path),
-            str(artifact_path),
-        ]
-    return None
+    if not (ident and issuer):
+        return None
+    if _has_leading_dash((ident, issuer, str(bundle_path), str(artifact_path))):
+        return None
+    return [
+        "verify-blob",
+        "--certificate-identity",
+        ident,
+        "--certificate-oidc-issuer",
+        issuer,
+        "--bundle",
+        str(bundle_path),
+        str(artifact_path),
+    ]
+
+
+def _cosign_verifier_args(artifact_path: Path, bundle_path: Path) -> list[str] | None:
+    pub_key = os.environ.get("OPS11X_COSIGN_PUBLIC_KEY", "").strip()
+    args = _pubkey_verify_args(pub_key, artifact_path, bundle_path)
+    return args if args is not None else _oidc_verify_args(artifact_path, bundle_path)
 
 
 def _exec_cosign(
@@ -145,7 +164,7 @@ def _is_valid_cosign_path(bin_path: Path) -> bool:
         return False
     if not _SAFE_COSIGN_NAME_RE.fullmatch(bin_path.name):
         return False
-    return not (bin_path.exists() and bin_path.is_symlink())
+    return not bin_path.is_symlink() and not bin_path.is_dir()
 
 
 def validate_cosign_bin(raw_bin: str) -> str | None:

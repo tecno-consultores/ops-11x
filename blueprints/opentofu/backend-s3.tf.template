@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-116: Hardened AWS S3 OpenTofu State backend template (OIDC auth + SSE encryption + native S3 lockfile).
+# Supply bucket/key/region via -backend-config or CI variables; authenticate strictly via OIDC IAM Role (zero static keys).
+
+terraform {
+  required_version = ">= 1.8.0"
+
+  backend "s3" {
+    encrypt      = true
+    use_lockfile = true
+  }
+}

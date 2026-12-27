@@ -43,7 +43,9 @@ _REQUIRED_REPORT_KEYS = frozenset(
         "verified_at_utc",
     }
 )
-_OPTIONAL_REPORT_KEYS = frozenset({"image_digest"})
+_OPTIONAL_REPORT_KEYS = frozenset(
+    {"image_digest", "status", "backup_sha256", "snapshot_sha256"}
+)
 OPERATOR_DRILL_CMD = "./scripts/run-dr-restore-drill.sh --output dr_restore_report.json"
 
 
@@ -118,6 +120,21 @@ def _check_row_counts(src: Any, dst: Any) -> list[str]:
     return []
 
 
+def _invalid_optional_hash(data: dict[str, Any], key: str) -> bool:
+    return key in data and not _is_hex64(data[key])
+
+
+def _check_optional_unified_fields(data: dict[str, Any]) -> list[str]:
+    errs = [
+        f"Invalid 64-hex SHA-256 in {key}"
+        for key in ("backup_sha256", "snapshot_sha256")
+        if _invalid_optional_hash(data, key)
+    ]
+    if "status" in data and data["status"] != "PASSED":
+        errs.append("DR report status must equal 'PASSED'")
+    return errs
+
+
 def _check_integrity_fields(data: dict[str, Any]) -> list[str]:
     hash_errs = [
         f"Invalid 64-hex SHA-256 in {key}"
@@ -140,6 +157,7 @@ def _check_integrity_fields(data: dict[str, Any]) -> list[str]:
     )
     return [
         *hash_errs,
+        *_check_optional_unified_fields(data),
         *(msg for failed, msg in checks if failed),
         *_check_row_counts(
             data.get("row_count_source"), data.get("row_count_restored")
@@ -260,13 +278,42 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--report", default=None)
     parser.add_argument("--max-age-hours", type=int, default=168)
     parser.add_argument("--max-rto-seconds", type=float, default=300.0)
+    parser.add_argument("--allow-stateless-na", action="store_true")
     add_dual_ux_flags(parser)
     return parser
+
+
+def _maybe_stateless_na(args: argparse.Namespace) -> int | None:
+    if not (args.allow_stateless_na and args.report is None):
+        return None
+    topo = load_topology(Path(args.topology))
+    from engine.inspect_topology import is_topology_stateful
+
+    if is_topology_stateful(topo):
+        return None
+    out = {"schema_version": "1.0.0", "client": topo["client"], "stateful": False}
+    from engine._cli_ux import EXIT_NOT_APPLICABLE, CliOutcome
+
+    outcome = CliOutcome(
+        "NOT_APPLICABLE",
+        EXIT_NOT_APPLICABLE,
+        "OPS-DR-NA-001",
+        "Topology is stateless; stateful PG17 DR drill is optional.",
+    )
+    env = build_envelope("engine.dr_restore", outcome, out)
+    emit_dual_output(human_mode=args.human, envelope=env, raw_payload=out)
+    return EXIT_NOT_APPLICABLE
 
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for offline DR restore verification."""
     args = _build_parser().parse_args(argv)
+    try:
+        na_code = _maybe_stateless_na(args)
+        if na_code is not None:
+            return na_code
+    except (TopologyValidationError, OSError):
+        pass
     opts = DrVerifyOptions(
         report_path=Path(args.report) if args.report else None,
         max_age_hours=args.max_age_hours,
@@ -276,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
     outcome = outcome_for(
         out["verdict"] == "VERIFIED",
         "OPS-DR-000",
-        (2, "OPS-DR-001", f"Run `{out['operator_drill_command']}` and re-verify."),
+        (1, "OPS-DR-001", f"Run `{out['operator_drill_command']}` and re-verify."),
     )
     env = build_envelope("engine.dr_restore", outcome, out)
     emit_dual_output(human_mode=args.human, envelope=env, raw_payload=out)

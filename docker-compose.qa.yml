@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# OPS-RULE-ZERO: Serialized non-root ephemeral containers (--network none offline, 0 docker.sock)
+# OPS-RULE-ZERO / REQ-118: Serialized non-root ephemeral containers (--network none offline, 0 docker.sock)
 
 services:
   qa-python:
@@ -87,7 +87,7 @@ services:
     working_dir: /app
 
   qa-trivy:
-    image: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+    image: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
     hostname: ops11x_qa_trivy
     pull_policy: if_not_present
     mem_limit: 1g
@@ -131,10 +131,87 @@ services:
     security_opt:
       - no-new-privileges:true
     tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev
+      - /tmp:rw,exec,nosuid,nodev,size=256m
     environment:
       HOME: /tmp
       QA_OFFLINE: "${QA_OFFLINE:-1}"
+    volumes:
+      - .:/app:ro
+    working_dir: /app
+
+  qa-helm:
+    profiles:
+      - extra-qa
+    image: helmunittest/helm-unittest:4.3.2-1.3.0@sha256:417b0cd795f7448a0489d4434997b032074a8c89268abc35f37a334621dd224e
+    hostname: ops11x_qa_helm
+    pull_policy: if_not_present
+    mem_limit: 1g
+    restart: "no"
+    cpus: "${QA_CPU_LIMIT:-2.0}"
+    pids_limit: 128
+    network_mode: none
+    read_only: true
+    user: "${QA_UID:-1000}:${QA_GID:-1000}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    environment:
+      HOME: /tmp
+      HELM_CACHE_HOME: /tmp/helm-cache
+      HELM_CONFIG_HOME: /tmp/helm-config
+    volumes:
+      - .:/app:ro
+    working_dir: /app
+
+  qa-actionlint:
+    profiles:
+      - extra-qa
+    image: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+    hostname: ops11x_qa_actionlint
+    pull_policy: if_not_present
+    mem_limit: 512m
+    restart: "no"
+    cpus: "${QA_CPU_LIMIT:-2.0}"
+    pids_limit: 128
+    network_mode: none
+    read_only: true
+    user: "${QA_UID:-1000}:${QA_GID:-1000}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    environment:
+      HOME: /tmp
+    volumes:
+      - .:/app:ro
+    working_dir: /app
+
+  qa-host-syntax:
+    profiles:
+      - extra-qa
+    image: ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+    hostname: ops11x_qa_host_syntax
+    pull_policy: if_not_present
+    mem_limit: 512m
+    restart: "no"
+    cpus: "${QA_CPU_LIMIT:-2.0}"
+    pids_limit: 128
+    network_mode: none
+    read_only: true
+    user: "${QA_UID:-1000}:${QA_GID:-1000}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    environment:
+      HOME: /tmp
     volumes:
       - .:/app:ro
     working_dir: /app

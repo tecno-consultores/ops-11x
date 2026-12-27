@@ -1,13 +1,22 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-060: Hardened default values (immutable @sha256 digest, non-root, readOnlyRootFilesystem, cap drop ALL).
-namespace: ops11x-app
+# REQ-060 / REQ-116: Hardened default values (immutable @sha256 digest, non-root, readOnlyRootFilesystem, cap drop ALL).
+nameOverride: ""
+fullnameOverride: ""
+
+namespace:
+  create: false
+  name: ""
+
 replicaCount: 2
 
 image:
   repository: "registry.internal/ops11x-app"
   digestSha256: "3a8f6c2e9d1b4a75e2c8f0d3b6a9e4c1f7d2b5a8e3c6f9d1a4b7e2c5f8a1d6b9"
   pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+envFrom: []
 
 serviceAccount:
   create: true
@@ -47,10 +56,12 @@ resources:
 networkPolicy:
   ingressNamespace: traefik-system
   datastoreNamespace: ops11x-data
-  datastorePort: 5432
+  datastorePorts:
+    - 5432
 
 ingress:
   enabled: true
   className: traefik
   host: app.internal.invalid
   tlsSecretName: ops11x-app-tls
+  createTraefikMiddleware: true

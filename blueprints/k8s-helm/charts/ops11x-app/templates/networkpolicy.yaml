@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: MIT
-# REQ-060: Default-deny NetworkPolicy allowing strictly ingress proxy, internal datastore, and DNS.
+# REQ-060 / REQ-116: Default-deny NetworkPolicy allowing strictly ingress proxy, internal datastore ports, and DNS.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ .Chart.Name }}-default-deny
-  namespace: {{ .Values.namespace }}
+  name: {{ include "ops11x-app.fullname" . }}-default-deny
+  namespace: {{ include "ops11x-app.namespace" . }}
+  labels:
+    {{- include "ops11x-app.labels" . | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: {{ .Chart.Name }}
+      {{- include "ops11x-app.selectorLabels" . | nindent 6 }}
   policyTypes:
     - Ingress
     - Egress
@@ -26,8 +28,10 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: {{ .Values.networkPolicy.datastoreNamespace }}
       ports:
+        {{- range .Values.networkPolicy.datastorePorts }}
         - protocol: TCP
-          port: {{ .Values.networkPolicy.datastorePort }}
+          port: {{ . }}
+        {{- end }}
     - to:
         - namespaceSelector:
             matchLabels:

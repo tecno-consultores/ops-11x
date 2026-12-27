@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Tecno Consultores
-// REQ-092, REQ-093 / OPS-DEPLOY-GATE-01: SSRF-guarded offline-aware dual update check (npm + PyPI).
+// REQ-092, REQ-093, REQ-110 / OPS-DEPLOY-GATE-01: SSRF-guarded offline-aware dual update check with IP pinning.
 
 import { promises as dnsPromises } from "node:dns";
+import { request as httpsRequest } from "node:https";
 import { isIP, isIPv4, isIPv6 } from "node:net";
 
 export const PACKAGE_NAME = "@sinfallas/mcp-ops-11x";
-export const PACKAGE_VERSION = "2.0.0";
-export const PYPI_PACKAGE_NAME = "ops-11x";
+export const PACKAGE_VERSION = "2.1.0";
 
 export const NPM_REGISTRY_ORIGIN = "https://registry.npmjs.org";
 export const NPM_PACKAGE_LATEST_PATH = "/@sinfallas/mcp-ops-11x/latest";
@@ -18,7 +18,7 @@ export const PYPI_PACKAGE_JSON_PATH = "/pypi/ops-11x/json";
 export const PYPI_PACKAGE_JSON_URL = `${PYPI_ORIGIN}${PYPI_PACKAGE_JSON_PATH}`;
 
 export const MAX_NPM_REGISTRY_BYTES = 64 * 1024;
-export const MAX_PYPI_REGISTRY_BYTES = 128 * 1024;
+export const MAX_PYPI_REGISTRY_BYTES = 512 * 1024;
 export const DEFAULT_REGISTRY_TIMEOUT_MS = 5_000;
 
 export const RECOMMENDED_NPM_UPGRADE_CMD =
@@ -29,6 +29,8 @@ export const RECOMMENDED_PYPI_UPGRADE_CMD =
 export type DnsLookupAllFn = (
   hostname: string,
 ) => Promise<readonly { readonly address: string }[]>;
+
+export type PinnedHttpsRequestFn = typeof httpsRequest;
 
 export interface UpdateCheckResult {
   readonly status: "up_to_date" | "update_available" | "error" | "skipped_offline";
@@ -53,6 +55,7 @@ export interface RegistryFetchOptions {
   readonly allowedRedirectValidator?: (rawUrl: string) => URL;
   readonly fetchFn?: typeof fetch;
   readonly dnsLookupFn?: DnsLookupAllFn;
+  readonly httpsRequestFn?: PinnedHttpsRequestFn;
 }
 
 export interface ProbeRegistryOptions {
@@ -60,6 +63,7 @@ export interface ProbeRegistryOptions {
   readonly currentVersion?: string;
   readonly fetchFn?: typeof fetch;
   readonly dnsLookupFn?: DnsLookupAllFn;
+  readonly httpsRequestFn?: PinnedHttpsRequestFn;
 }
 
 export interface ProbeDualUpdateOptions {
@@ -75,7 +79,7 @@ export interface ProbeDualUpdateOptions {
 const STRICT_SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const REDACT_SECRET_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
-const REDACT_TOKEN_RE = /\b(?:pypi-|npm_|ghp_|glpat-)[A-Za-z0-9_-]{8,}/gi;
+const REDACT_TOKEN_RE = /\b(?:pypi-|npm_|ghp_|glpat-|glrt-|hf_)[A-Za-z0-9_-]{8,}/gi;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 
 interface Ipv4PrefixBlock {
@@ -112,35 +116,96 @@ function ipv4ToUint32(ip: string): number {
   return acc >>> 0;
 }
 
+function isBlockedIpv4Uint32(val: number): boolean {
+  const u32 = val >>> 0;
+  return BLOCKED_IPV4_BLOCKS.some((b) => ((u32 & b.mask) >>> 0) === b.network);
+}
+
 function isBlockedIpv4(ip: string): boolean {
-  const val = ipv4ToUint32(ip);
-  return BLOCKED_IPV4_BLOCKS.some((b) => ((val & b.mask) >>> 0) === b.network);
+  return isBlockedIpv4Uint32(ipv4ToUint32(ip));
+}
+
+function parseIpv6GroupList(raw: string): number[] | null {
+  if (raw === "") {
+    return [];
+  }
+  const parts = raw.split(":");
+  const out: number[] = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const token = parts[i];
+    if (i === parts.length - 1 && token.includes(".") && isIPv4(token)) {
+      const v4 = ipv4ToUint32(token);
+      out.push((v4 >>> 16) & 0xffff, v4 & 0xffff);
+      continue;
+    }
+    if (!/^[0-9a-f]{1,4}$/.test(token)) {
+      return null;
+    }
+    out.push(Number.parseInt(token, 16));
+  }
+  return out;
+}
+
+function parseIpv6Hextets(rawIp: string): readonly number[] | null {
+  const zoneIdx = rawIp.indexOf("%");
+  const clean = (zoneIdx === -1 ? rawIp : rawIp.slice(0, zoneIdx)).toLowerCase();
+  const halves = clean.split("::");
+  if (halves.length > 2) {
+    return null;
+  }
+  const left = parseIpv6GroupList(halves[0]);
+  if (left === null) {
+    return null;
+  }
+  if (halves.length === 1) {
+    return left.length === 8 ? left : null;
+  }
+  const right = parseIpv6GroupList(halves[1]);
+  if (right === null || left.length + right.length >= 8) {
+    return null;
+  }
+  const missing = 8 - left.length - right.length;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+function isAllZeroRange(h: readonly number[], count: number): boolean {
+  for (let i = 0; i < count; i += 1) {
+    if (h[i] !== 0) return false;
+  }
+  return true;
+}
+
+function isBlockedEmbeddedIpv4(h: readonly number[]): boolean {
+  if (isAllZeroRange(h, 5) && (h[5] === 0xffff || h[5] === 0x0000)) {
+    return isBlockedIpv4Uint32((h[6] << 16) | h[7]);
+  }
+  if (h[0] === 0x2002) {
+    return isBlockedIpv4Uint32((h[1] << 16) | h[2]);
+  }
+  if (h[0] === 0x2001 && h[1] === 0x0000) {
+    const inverted = (~((h[6] << 16) | h[7])) >>> 0;
+    return isBlockedIpv4Uint32(inverted);
+  }
+  return h[0] === 0x0064 && h[1] === 0xff9b;
+}
+
+function isBlockedIpv6Prefix(h: readonly number[]): boolean {
+  if (isAllZeroRange(h, 7) && (h[7] === 0 || h[7] === 1)) {
+    return true;
+  }
+  const lead = h[0];
+  if ((lead & 0xfe00) === 0xfc00 || (lead & 0xffc0) === 0xfe80) return true;
+  if ((lead & 0xffc0) === 0xfec0 || (lead & 0xff00) === 0xff00) return true;
+  if (lead === 0x0100 && h[1] === 0 && h[2] === 0 && h[3] === 0) return true;
+  return lead === 0x2001 && h[1] === 0x0db8;
 }
 
 function isBlockedIpv6(rawIp: string): boolean {
-  const zoneIdx = rawIp.indexOf("%");
-  const normalized = (zoneIdx === -1 ? rawIp : rawIp.slice(0, zoneIdx)).toLowerCase();
-  if (normalized === "::" || normalized === "::1") {
+  const hextets = parseIpv6Hextets(rawIp);
+  if (hextets === null) {
     return true;
   }
-  const v4Mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(normalized);
-  if (v4Mapped !== null) {
-    return isBlockedIpv4(v4Mapped[1]);
-  }
-  if (
-    normalized.startsWith("fc") ||
-    normalized.startsWith("fd") ||
-    normalized.startsWith("fe8") ||
-    normalized.startsWith("fe9") ||
-    normalized.startsWith("fea") ||
-    normalized.startsWith("feb") ||
-    normalized.startsWith("ff") ||
-    normalized.startsWith("64:ff9b:") ||
-    normalized.startsWith("2001:db8:")
-  ) {
-    return true;
-  }
-  return false;
+  return isBlockedIpv6Prefix(hextets) || isBlockedEmbeddedIpv4(hextets);
 }
 
 export function isBlockedNonPublicIp(rawIp: string): boolean {
@@ -190,6 +255,35 @@ function extractRawPath(candidate: string): string {
   return pathStart === -1 ? "/" : (candidate.slice(pathStart).split(/[?#]/, 1)[0] ?? "/");
 }
 
+function assertParsedHttpsUrlAllowed(
+  parsed: URL,
+  allowedHost: string,
+  allowedPath: string,
+): URL {
+  if (parsed.protocol !== "https:") {
+    throw new Error("SSRF_BLOCKED: Only HTTPS is permitted for external registry checks.");
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new Error("SSRF_BLOCKED: Userinfo credentials are forbidden in external URLs.");
+  }
+  if (parsed.port !== "" && parsed.port !== "443") {
+    throw new Error("SSRF_BLOCKED: Only standard HTTPS port 443 is permitted.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    isIP(host) !== 0 ||
+    host !== allowedHost ||
+    parsed.pathname !== allowedPath ||
+    parsed.search !== "" ||
+    parsed.hash !== ""
+  ) {
+    throw new Error(
+      `SSRF_BLOCKED: External URL '${parsed.origin}${parsed.pathname}' is outside the allowlist.`,
+    );
+  }
+  return parsed;
+}
+
 function assertCleanExactHttpsUrl(
   rawUrl: string,
   allowedHost: string,
@@ -213,28 +307,7 @@ function assertCleanExactHttpsUrl(
   } catch {
     throw new Error("SSRF_BLOCKED: Invalid external URL.");
   }
-  if (parsed.protocol !== "https:") {
-    throw new Error("SSRF_BLOCKED: Only HTTPS is permitted for external registry checks.");
-  }
-  if (parsed.username !== "" || parsed.password !== "") {
-    throw new Error("SSRF_BLOCKED: Userinfo credentials are forbidden in external URLs.");
-  }
-  if (parsed.port !== "" && parsed.port !== "443") {
-    throw new Error("SSRF_BLOCKED: Only standard HTTPS port 443 is permitted.");
-  }
-  const host = parsed.hostname.toLowerCase();
-  if (
-    isIP(host) !== 0 ||
-    host !== allowedHost ||
-    parsed.pathname !== allowedPath ||
-    parsed.search !== "" ||
-    parsed.hash !== ""
-  ) {
-    throw new Error(
-      `SSRF_BLOCKED: External URL '${parsed.origin}${parsed.pathname}' is outside the allowlist.`,
-    );
-  }
-  return parsed;
+  return assertParsedHttpsUrlAllowed(parsed, allowedHost, allowedPath);
 }
 
 export function assertAllowedNpmRegistryUrl(
@@ -294,16 +367,21 @@ async function defaultDnsLookup(
 }
 /* node:coverage enable */
 
-async function assertPublicDns(hostname: string, lookupFn: DnsLookupAllFn): Promise<void> {
+async function resolvePublicPinnedIp(
+  hostname: string,
+  lookupFn: DnsLookupAllFn,
+): Promise<string> {
   const records = await lookupFn(hostname);
   if (records.length === 0 || records.some((r) => isBlockedNonPublicIp(r.address))) {
     throw new Error(`SSRF_BLOCKED: DNS for '${hostname}' resolved to a blocked IP.`);
   }
+  return records[0].address;
 }
 
 async function readBoundedBody(response: Response, maxBytes: number): Promise<string> {
   const contentLen = Number(response.headers.get("content-length") ?? "0");
   if (Number.isFinite(contentLen) && contentLen > maxBytes) {
+    await response.body?.cancel().catch(() => undefined);
     throw new Error(`RESPONSE_TOO_LARGE: External response exceeded ${maxBytes} bytes.`);
   }
   if (!response.body) {
@@ -319,11 +397,137 @@ async function readBoundedBody(response: Response, maxBytes: number): Promise<st
     }
     total += step.value.byteLength;
     if (total > maxBytes) {
-      await reader.cancel();
+      await reader.cancel().catch(() => undefined);
       throw new Error(`RESPONSE_TOO_LARGE: External response exceeded ${maxBytes} bytes.`);
     }
     chunks.push(step.value);
   }
+}
+
+interface HttpStepResult {
+  readonly status: number;
+  readonly location: string | null;
+  readonly body: string;
+}
+
+function resolveRedirectUrl(location: string, currentUrl: URL): string {
+  try {
+    return new URL(location, currentUrl).toString();
+  } catch {
+    throw new Error("SSRF_BLOCKED: Malformed redirect Location header.");
+  }
+}
+
+function pinnedHttpsStep(
+  url: URL,
+  pinnedIp: string,
+  timeoutMs: number,
+  maxBytes: number,
+  requestFn: PinnedHttpsRequestFn,
+): Promise<HttpStepResult> {
+  const family = isIPv6(pinnedIp) ? 6 : 4;
+  return new Promise((resolvePromise, rejectPromise) => {
+    let settled = false;
+    const finishErr = (err: Error): void => {
+      if (!settled) {
+        settled = true;
+        rejectPromise(err);
+      }
+    };
+    const req = requestFn(
+      {
+        hostname: url.hostname,
+        port: 443,
+        path: `${url.pathname}${url.search}`,
+        method: "GET",
+        servername: url.hostname,
+        rejectUnauthorized: true,
+        timeout: timeoutMs,
+        headers: {
+          "user-agent": `mcp-ops-11x/${PACKAGE_VERSION}`,
+          accept: "application/json",
+        },
+        lookup: (_h, _o, cb) => {
+          cb(null, pinnedIp, family);
+        },
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        const rawLoc = res.headers.location;
+        const location = typeof rawLoc === "string" ? rawLoc : null;
+        if (REDIRECT_STATUSES.has(status)) {
+          res.resume();
+          if (!settled) {
+            settled = true;
+            resolvePromise({ status, location, body: "" });
+          }
+          return;
+        }
+        const contentLen = Number(res.headers["content-length"] ?? "0");
+        if (Number.isFinite(contentLen) && contentLen > maxBytes) {
+          res.destroy();
+          finishErr(
+            new Error(`RESPONSE_TOO_LARGE: External response exceeded ${maxBytes} bytes.`),
+          );
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on("data", (chunk: Buffer) => {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          total += buf.byteLength;
+          if (total > maxBytes) {
+            res.destroy();
+            finishErr(
+              new Error(`RESPONSE_TOO_LARGE: External response exceeded ${maxBytes} bytes.`),
+            );
+            return;
+          }
+          chunks.push(buf);
+        });
+        res.on("end", () => {
+          if (!settled) {
+            settled = true;
+            resolvePromise({
+              status,
+              location,
+              body: Buffer.concat(chunks).toString("utf8"),
+            });
+          }
+        });
+        res.on("error", (err) => finishErr(err));
+      },
+    );
+    req.on("timeout", () => {
+      req.destroy(new Error("External registry request timed out."));
+    });
+    req.on("error", (err) => finishErr(err));
+    req.end();
+  });
+}
+
+async function fetchStepWithMock(
+  url: URL,
+  timeoutMs: number,
+  maxBytes: number,
+  fetchImpl: typeof fetch,
+): Promise<HttpStepResult> {
+  const response = await fetchImpl(url.toString(), {
+    method: "GET",
+    headers: {
+      "user-agent": `mcp-ops-11x/${PACKAGE_VERSION}`,
+      accept: "application/json",
+    },
+    redirect: "manual",
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const location = response.headers.get("location");
+  if (REDIRECT_STATUSES.has(response.status)) {
+    await response.body?.cancel().catch(() => undefined);
+    return { status: response.status, location, body: "" };
+  }
+  const body = await readBoundedBody(response, maxBytes);
+  return { status: response.status, location, body };
 }
 
 export async function safeRegistryFetch(
@@ -333,36 +537,32 @@ export async function safeRegistryFetch(
   const timeoutMs = options.timeoutMs ?? DEFAULT_REGISTRY_TIMEOUT_MS;
   const maxBytes = options.maxBytes ?? MAX_NPM_REGISTRY_BYTES;
   const maxRedirects = options.maxRedirects ?? 1;
-  const fetchImpl = options.fetchFn ?? fetch;
   const lookupFn = options.dnsLookupFn ?? defaultDnsLookup;
 
   let currentUrl = initialUrl;
   let redirectsLeft = maxRedirects;
   for (;;) {
-    await assertPublicDns(currentUrl.hostname, lookupFn);
-    const response = await fetchImpl(currentUrl.toString(), {
-      method: "GET",
-      headers: {
-        "user-agent": `mcp-ops-11x/${PACKAGE_VERSION}`,
-        accept: "application/json",
-      },
-      redirect: "manual",
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (REDIRECT_STATUSES.has(response.status)) {
-      const location = response.headers.get("location");
-      if (redirectsLeft <= 0 || !location || !options.allowedRedirectValidator) {
+    const pinnedIp = await resolvePublicPinnedIp(currentUrl.hostname, lookupFn);
+    const step = options.fetchFn
+      ? await fetchStepWithMock(currentUrl, timeoutMs, maxBytes, options.fetchFn)
+      : await pinnedHttpsStep(
+          currentUrl,
+          pinnedIp,
+          timeoutMs,
+          maxBytes,
+          options.httpsRequestFn ?? httpsRequest,
+        );
+    if (REDIRECT_STATUSES.has(step.status)) {
+      if (redirectsLeft <= 0 || !step.location || !options.allowedRedirectValidator) {
         throw new Error("SSRF_BLOCKED: Disallowed or excessive external redirect.");
       }
-      await response.body?.cancel().catch(() => undefined);
       currentUrl = options.allowedRedirectValidator(
-        new URL(location, currentUrl).toString(),
+        resolveRedirectUrl(step.location, currentUrl),
       );
       redirectsLeft -= 1;
       continue;
     }
-    const body = await readBoundedBody(response, maxBytes);
-    return { status: response.status, body };
+    return { status: step.status, body: step.body };
   }
 }
 
@@ -425,6 +625,7 @@ export async function probeNpmUpdateCheck(
       allowedRedirectValidator: assertAllowedNpmRegistryUrl,
       fetchFn: opts.fetchFn,
       dnsLookupFn: opts.dnsLookupFn,
+      httpsRequestFn: opts.httpsRequestFn,
     });
     if (res.status !== 200) {
       return buildErrorResult(currentVersion, `npm registry returned HTTP ${res.status}`);
@@ -457,6 +658,7 @@ export async function probePypiUpdateCheck(
       allowedRedirectValidator: assertAllowedPypiUrl,
       fetchFn: opts.fetchFn,
       dnsLookupFn: opts.dnsLookupFn,
+      httpsRequestFn: opts.httpsRequestFn,
     });
     if (res.status !== 200) {
       return buildErrorResult(currentVersion, `PyPI registry returned HTTP ${res.status}`);

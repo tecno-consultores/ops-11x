@@ -127,9 +127,10 @@ teardown() {
   [[ "${output}" == *'"trivy_status":"SKIPPED"'* ]]
 
   OPS11X_FAKE_NO_TRIVY=1 OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --json
-  [ "${status}" -eq 0 ]
+  [ "${status}" -eq 1 ]
   [[ "${output}" == *'"trivy_ok":false'* ]]
-  [[ "${output}" == *'"trivy_status":"SKIPPED_UNAVAILABLE"'* ]]
+  [[ "${output}" == *'"trivy_status":"UNAVAILABLE"'* ]]
+  [[ "${output}" == *'"dockerfile_ok":true'* ]]
 }
 
 @test "Mandate 2: exits 20 NOT_APPLICABLE when image is absent from offline cache, and exits 1 on Trivy or probe failure" {

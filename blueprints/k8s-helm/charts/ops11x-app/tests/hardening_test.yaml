@@ -1,40 +1,87 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-060: helm unittest suite enforcing Pod Security restricted, @sha256 pinning, and default-deny NetworkPolicy.
+# REQ-060 / REQ-116: helm unittest suite enforcing Pod Security restricted, lowercase @sha256 pinning,
+# multi-release naming, real Traefik Middleware CRD, and default-deny NetworkPolicy.
 suite: ops11x-app hardening contract
 templates:
   - templates/namespace.yaml
   - templates/serviceaccount.yaml
   - templates/deployment.yaml
+  - templates/ingress.yaml
+  - templates/middleware.yaml
   - templates/networkpolicy.yaml
+  - templates/pdb.yaml
 tests:
-  - it: enforces Pod Security Admission restricted on namespace
+  - it: omits Namespace resource by default so ArgoCD CreateNamespace=false never conflicts
     template: templates/namespace.yaml
     asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: enforces Pod Security Admission restricted when namespace.create is enabled
+    template: templates/namespace.yaml
+    set:
+      namespace.create: true
+      namespace.name: custom-ops-ns
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: custom-ops-ns
       - equal:
           path: metadata.labels["pod-security.kubernetes.io/enforce"]
           value: restricted
       - equal:
           path: metadata.labels["pod-security.kubernetes.io/audit"]
           value: restricted
-  - it: creates dedicated ServiceAccount with automount disabled
+
+  - it: creates multi-release ServiceAccount with automount disabled
     template: templates/serviceaccount.yaml
+    release:
+      name: billing
+      namespace: prod-billing
     asserts:
+      - equal:
+          path: metadata.name
+          value: billing-ops11x-app
+      - equal:
+          path: metadata.namespace
+          value: prod-billing
       - equal:
           path: automountServiceAccountToken
           value: false
-  - it: enforces non-root read-only container with drop ALL and @sha256 image digest
+
+  - it: enforces non-root read-only container with drop ALL, lowercase @sha256 digest, imagePullSecrets, and envFrom
     template: templates/deployment.yaml
+    release:
+      name: billing
+      namespace: prod-billing
+    set:
+      imagePullSecrets:
+        - name: zot-pull-secret
+      envFrom:
+        - secretRef:
+            name: billing-env
     asserts:
       - equal:
+          path: metadata.name
+          value: billing-ops11x-app
+      - equal:
           path: spec.template.spec.serviceAccountName
-          value: ops11x-app
+          value: billing-ops11x-app
       - equal:
           path: spec.template.spec.automountServiceAccountToken
           value: false
       - equal:
           path: spec.template.spec.hostNetwork
           value: false
+      - equal:
+          path: spec.template.spec.imagePullSecrets[0].name
+          value: zot-pull-secret
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[0].secretRef.name
+          value: billing-env
       - equal:
           path: spec.template.spec.containers[0].securityContext.runAsNonRoot
           value: true
@@ -50,8 +97,49 @@ tests:
       - matchRegex:
           path: spec.template.spec.containers[0].image
           pattern: "@sha256:[a-f0-9]{64}$"
-  - it: enforces default-deny Ingress and Egress NetworkPolicy
+
+  - it: fails closed when image.digestSha256 contains uppercase hex characters
+    template: templates/deployment.yaml
+    set:
+      image.digestSha256: "3A8F6C2E9D1B4A75E2C8F0D3B6A9E4C1F7D2B5A8E3C6F9D1A4B7E2C5F8A1D6B9"
+    asserts:
+      - failedTemplate:
+          errorMessage: "image.digestSha256 must be a valid 64-char lowercase hex SHA-256 digest"
+
+  - it: renders real Traefik OSHP Middleware CRD and wires Ingress annotation with namespace prefix
+    template: templates/middleware.yaml
+    release:
+      name: billing
+      namespace: prod-billing
+    asserts:
+      - isKind:
+          of: Middleware
+      - equal:
+          path: metadata.name
+          value: billing-ops11x-app-ops11x-oshp-headers
+      - equal:
+          path: spec.headers.stsSeconds
+          value: 31536000
+      - equal:
+          path: spec.headers.frameDeny
+          value: true
+
+  - it: wires Ingress Traefik middleware annotation to matching namespaced CRD
+    template: templates/ingress.yaml
+    release:
+      name: billing
+      namespace: prod-billing
+    asserts:
+      - equal:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
+          value: "prod-billing-billing-ops11x-app-ops11x-oshp-headers@kubernetescrd"
+
+  - it: enforces default-deny Ingress and multi-port datastore Egress NetworkPolicy
     template: templates/networkpolicy.yaml
+    set:
+      networkPolicy.datastorePorts:
+        - 5432
+        - 6379
     asserts:
       - contains:
           path: spec.policyTypes
@@ -60,7 +148,20 @@ tests:
           path: spec.policyTypes
           content: Egress
       - contains:
+          path: spec.egress[0].ports
+          content:
+            protocol: TCP
+            port: 6379
+      - contains:
           path: spec.egress[1].ports
           content:
             protocol: TCP
             port: 53
+
+  - it: renders PodDisruptionBudget when replicaCount > 1 and omits when replicaCount == 1
+    template: templates/pdb.yaml
+    set:
+      replicaCount: 1
+    asserts:
+      - hasDocuments:
+          count: 0

@@ -1,9 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-015: OPS-DEPLOY-GATE-01 — Protected branch + when: manual -> SSH forced-command fallback (ops-11x-deploy-gate)
+# REQ-015 / REQ-115: OPS-DEPLOY-GATE-01 — Protected branch + when: manual -> SSH forced-command (deploy|rollback|deploy-zstd)
 .ops11x_deploy_ssh_forced_command:
   stage: deploy
-  image: "sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d"
+  image:
+    name: "sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d"
+    entrypoint: [""]
+  variables:
+    OPS11X_DEPLOY_ACTION: "deploy"
   rules:
     - if: '$CI_COMMIT_REF_PROTECTED == "true"'
       when: manual
@@ -11,6 +15,14 @@
   script:
     - |
       set -euo pipefail
+      action="${OPS11X_DEPLOY_ACTION:-deploy}"
+      case "${action}" in
+        deploy | rollback | deploy-zstd) ;;
+        *)
+          printf 'BLOCKED: unsupported OPS11X_DEPLOY_ACTION\n' >&2
+          exit 1
+          ;;
+      esac
       if [[ ! "${OPS11X_IMAGE_DIGEST}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
         printf 'BLOCKED: invalid image digest format\n' >&2
         exit 1
@@ -28,10 +40,42 @@
         printf 'BLOCKED: invalid SSH port\n' >&2
         exit 1
       fi
-      ssh -i "${OPS11X_DEPLOY_SSH_KEY_FILE}" \
-        -o IdentitiesOnly=yes \
-        -o StrictHostKeyChecking=yes \
-        -o UserKnownHostsFile="${OPS11X_KNOWN_HOSTS_FILE}" \
-        -p "${ssh_port}" \
-        "ops-deploy@${OPS11X_TARGET_HOST}" \
-        "deploy ${OPS11X_APP_SLUG} ${OPS11X_IMAGE_DIGEST}"
+      tmp_ssh="$(mktemp -d)"
+      trap 'rm -rf "${tmp_ssh}"' EXIT INT TERM
+      chmod 0700 "${tmp_ssh}"
+      umask 0077
+      cp -- "${OPS11X_DEPLOY_SSH_KEY_FILE}" "${tmp_ssh}/id_deploy"
+      chmod 0600 "${tmp_ssh}/id_deploy"
+      cp -- "${OPS11X_KNOWN_HOSTS_FILE}" "${tmp_ssh}/known_hosts"
+      chmod 0600 "${tmp_ssh}/known_hosts"
+      if [ "${action}" = "deploy-zstd" ]; then
+        if [[ ! "${OPS11X_ARCHIVE_SHA256:-}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+          printf 'BLOCKED: invalid OPS11X_ARCHIVE_SHA256 format\n' >&2
+          exit 1
+        fi
+        archive_file="$(find dist-oci -maxdepth 2 -type f -name '*.tar.zst' | head -n 1)"
+        if [ -z "${archive_file}" ] || [ ! -f "${archive_file}" ]; then
+          printf 'BLOCKED: missing .tar.zst archive in dist-oci\n' >&2
+          exit 1
+        fi
+        actual_sha="sha256:$(sha256sum "${archive_file}" | awk '{print $1}')"
+        if [ "${actual_sha}" != "${OPS11X_ARCHIVE_SHA256}" ]; then
+          printf 'BLOCKED: local archive checksum mismatch\n' >&2
+          exit 1
+        fi
+        ssh -i "${tmp_ssh}/id_deploy" \
+          -o IdentitiesOnly=yes \
+          -o StrictHostKeyChecking=yes \
+          -o UserKnownHostsFile="${tmp_ssh}/known_hosts" \
+          -p "${ssh_port}" \
+          "ops-deploy@${OPS11X_TARGET_HOST}" \
+          "deploy-zstd ${OPS11X_APP_SLUG} ${OPS11X_IMAGE_DIGEST} ${OPS11X_ARCHIVE_SHA256}" < "${archive_file}"
+      else
+        ssh -i "${tmp_ssh}/id_deploy" \
+          -o IdentitiesOnly=yes \
+          -o StrictHostKeyChecking=yes \
+          -o UserKnownHostsFile="${tmp_ssh}/known_hosts" \
+          -p "${ssh_port}" \
+          "ops-deploy@${OPS11X_TARGET_HOST}" \
+          "${action} ${OPS11X_APP_SLUG} ${OPS11X_IMAGE_DIGEST}"
+      fi

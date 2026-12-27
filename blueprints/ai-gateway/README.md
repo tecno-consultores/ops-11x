@@ -9,8 +9,8 @@
 
 ## Architectural Decision: `Ollama` (MIT) + `Bifrost` (Go, Apache-2.0)
 
-- **`Ollama` (MIT):** Air-gapped local LLM runtime running non-root (`read_only: true`, `cap_drop: [ALL]`, `127.0.0.1:11434` loopback + `ai_internal` `internal: true` network).
-- **`Bifrost` (Go, Apache-2.0):** Lightweight multi-provider LLM & MCP gateway supporting virtual team keys, mandatory `budget_usd_monthly` caps, automatic failover, and Prometheus `/metrics` (`127.0.0.1:8085`).
+- **`Ollama` (MIT):** Air-gapped local LLM runtime running non-root (`read_only: true`, `cap_drop: [ALL]`, `127.0.0.1:11434` loopback + `ai_internal` `internal: true` network + `/tmp` `exec` tmpfs + `ollama list` healthcheck).
+- **`Bifrost` (`maximhq/bifrost:v2.9.2`, Go, Apache-2.0):** Lightweight multi-provider LLM & MCP gateway configured via official `bifrost-config.json` (`env.VAR` references, `governance.virtual_keys`, `governance.budgets`, `APP_PORT=8085`, `/app/data`), automatic failover, and Prometheus `/metrics` (`127.0.0.1:8085`).
 - **`LiteLLM Proxy` Permanently Excluded (`OPS-AI-001`):** Following 2026 PyPI supply-chain compromises, CISA KEV authorization/file-read vulnerabilities, and commercial `enterprise/` licensing requirements, any `LiteLLM` image, service, or `LITELLM_MASTER_KEY` is mechanically blocked by `OPS-AI-001`.
 
 ## Integration with `qa-11x` (`ai-evals/`) & `observability-lite/`
@@ -21,4 +21,4 @@
    export BIFROST_BASE_URL="https://ai.<client-domain>/v1"
    ```
 2. **`VictoriaMetrics` (`/metrics`):** Scrape `bifrost:8085/metrics` over the internal Docker network (`prometheus-scrape.yml`).
-3. **Secrets (`OPS-ZERO-CLEARTEXT-SECRETS-01`):** Inject `BIFROST_PROVIDER_API_KEY` and `BIFROST_TEAM_KEY_*` strictly from SOPS+age / Semaphore Vault at runtime (`no_log: true`); cleartext keys or missing spending caps fail `OPS-AI-003`.
+3. **Secrets (`OPS-ZERO-CLEARTEXT-SECRETS-01`):** Inject `BIFROST_PROVIDER_API_KEY` and `BIFROST_TEAM_KEY_*` strictly from `SOPS + age` / `0600` `/etc/ops-11x/secrets/` env files at runtime (`env.VAR` syntax); cleartext keys or missing spending caps fail `OPS-AI-003`.

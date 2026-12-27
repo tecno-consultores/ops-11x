@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-040 / OPS-RULE-ZERO / OPS-BACKUP-BEFORE-MUTATE-01:
+# REQ-040 / REQ-112 / OPS-RULE-ZERO / OPS-BACKUP-BEFORE-MUTATE-01:
 # Host-orchestrated disposable PostgreSQL 17 DR backup restore drill on a Docker --internal network.
-# Serialized (QA_MAX_CONCURRENT_CONTAINERS=1), non-root UID 999:999, --cap-drop=ALL, 0 docker.sock.
+# Serialized (QA_MAX_CONCURRENT_CONTAINERS=1), non-root UID 999:999, --read-only, --cap-drop=ALL, 0 docker.sock.
 set -euo pipefail
 
 readonly PG_IMAGE="${OPS11X_PG_IMAGE:-postgres@sha256:d3244e8ce3f165ee3c93d9c4a4b1d0fe48b3a89e2287b717fdcbbde92d405065}"
 readonly DOCKER_BIN="${OPS11X_DOCKER_BIN:-docker}"
 readonly MAX_READY_ATTEMPTS="${OPS11X_MAX_READY_ATTEMPTS:-30}"
 readonly READY_SLEEP_SECS="${OPS11X_READY_SLEEP_SECS:-1}"
-readonly SUMMARY_SQL="SELECT schemaname || '.' || tablename || '=' || (xpath('/row/cnt/text()', query_to_xml(format('SELECT count(*) AS cnt FROM %I.%I', schemaname, tablename), false, true, '')))[1]::text FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1;"
+readonly SUMMARY_SQL="SELECT schemaname || '.' || tablename || '=' || COALESCE((xpath('/row/h/text()', query_to_xml(format('SELECT md5(COALESCE(string_agg(t::text, E''\\n'' ORDER BY t::text), '''')) AS h FROM %I.%I AS t', schemaname, tablename), false, true, '')))[1]::text, 'empty') FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1;"
 readonly ROW_SUM_SQL="SELECT COALESCE(SUM((xpath('/row/cnt/text()', query_to_xml(format('SELECT count(*) AS cnt FROM %I.%I', schemaname, tablename), false, true, '')))[1]::text::bigint), 0) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema');"
 readonly SEED_SQL="CREATE TABLE ops_dr_records (id INTEGER PRIMARY KEY, slug TEXT NOT NULL, payload_hash TEXT NOT NULL); INSERT INTO ops_dr_records (id, slug, payload_hash) VALUES (1, 'qa-11x-hub', 'a1b2c3d4e5f60718293a4b5c6d7e8f90'), (2, 'ops-11x-core', '09f8e7d6c5b4a39281706f5e4d3c2b1a'), (3, 'restic-vault', '11223344556677889900aabbccddeeff');"
 readonly DRILL_ID="ops11x-dr-$$"
@@ -27,10 +27,11 @@ WORK_DIR=""
 usage() {
   cat <<'EOF'
 Usage: run-dr-restore-drill.sh [--output <path>] [--dump-file <sql>] [--dry-run] [--json] [--help]
-Runs a serialized non-root ephemeral PG17 backup restore drill over a Docker --internal network.
+Runs a serialized non-root ephemeral PG17 backup restore drill over a Docker --internal network,
+verifying actual row-content SHA-256 parity and emitting a unified schema-compatible DR receipt.
 
 Exit codes (QA-CLI-DUAL-UX-01):
-  0  PASS (SHA-256 restore parity verified or dry-run emitted)
+  0  PASS (SHA-256 row-content restore parity verified or dry-run emitted)
   1  FAIL (PG17 readiness failure or checksum/row mismatch)
   2  CLI usage or path-guard error (OPS-CLI-001; run with --help)
 EOF
@@ -119,6 +120,7 @@ start_pg_container() {
   "${DOCKER_BIN}" run -d --rm --restart=no \
     --name "${ctr_name}" \
     --network "${NET_NAME}" \
+    --read-only \
     --user "999:999" \
     --cap-drop=ALL \
     --security-opt=no-new-privileges:true \
@@ -144,8 +146,7 @@ wait_pg_ready() {
     attempt=$((attempt + 1))
     sleep "${READY_SLEEP_SECS}"
   done
-  echo "BLOCKED: Disposable PG17 container ${ctr_name} failed readiness check" >&2
-  exit 1
+  emit_drill_error 1 "BLOCKED: Disposable PG17 container ${ctr_name} failed readiness check"
 }
 
 compute_dataset_summary() {
@@ -177,8 +178,10 @@ write_report() {
   local dst_rows="$5"
   local dur_secs="$6"
   local matched="false"
+  local status_str="FAILED"
   if [ "${src_sha}" = "${dst_sha}" ] && [ "${src_rows}" = "${dst_rows}" ] && [ "${src_rows}" -ge 1 ]; then
     matched="true"
+    status_str="PASSED"
   fi
   local img_digest="${PG_IMAGE#*@}"
   local now_utc
@@ -187,8 +190,10 @@ write_report() {
   cat >"${OUTPUT_PATH}" <<EOF
 {
   "schema_version": "1.0.0",
+  "status": "${status_str}",
   "engine": "postgres17",
   "image_digest": "${img_digest}",
+  "backup_sha256": "${dump_sha}",
   "dump_sha256": "${dump_sha}",
   "source_dataset_sha256": "${src_sha}",
   "restored_dataset_sha256": "${dst_sha}",
@@ -204,13 +209,12 @@ EOF
 
 run_drill() {
   if [ -n "${DUMP_FILE_IN}" ] && [ ! -f "${DUMP_FILE_IN}" ]; then
-    echo "BLOCKED: Dump file not found: ${DUMP_FILE_IN}" >&2
-    exit 2
+    emit_drill_error 2 "BLOCKED: Dump file not found: ${DUMP_FILE_IN}"
   fi
   WORK_DIR="$(mktemp -d)"
   "${DOCKER_BIN}" network create --internal "${NET_NAME}" >/dev/null
 
-  # Step 1: Seed source disposable PG17, record dataset hash, execute logical pg_dump, then destroy (QA_MAX_CONCURRENT_CONTAINERS=1).
+  # Step 1: Seed source disposable PG17, hash actual row contents, execute logical pg_dump, then destroy (QA_MAX_CONCURRENT_CONTAINERS=1).
   start_pg_container "${SRC_CTR}"
   wait_pg_ready "${SRC_CTR}"
   seed_source_db "${SRC_CTR}"
@@ -218,7 +222,7 @@ run_drill() {
   "${DOCKER_BIN}" exec -u 999:999 "${SRC_CTR}" pg_dump -U ops11x -d ops11x_dr >"${WORK_DIR}/backup.sql"
   "${DOCKER_BIN}" rm -f "${SRC_CTR}" >/dev/null
 
-  # Step 2: Launch fresh empty disposable PG17, restore dump, measure RTO, verify SHA-256 parity, then destroy.
+  # Step 2: Launch fresh empty disposable PG17, restore dump, measure RTO, verify SHA-256 row-content parity, then destroy.
   local start_ts end_ts dur_secs
   start_ts="$(date +%s)"
   start_pg_container "${DST_CTR}"
@@ -240,8 +244,7 @@ run_drill() {
 
   write_report "${dump_sha}" "${src_sha}" "${dst_sha}" "${src_rows}" "${dst_rows}" "${dur_secs}"
   if [ "${src_sha}" != "${dst_sha}" ] || [ "${src_rows}" != "${dst_rows}" ] || [ "${src_rows}" -lt 1 ]; then
-    echo "BLOCKED: DR restore verification mismatch" >&2
-    exit 1
+    emit_drill_error 1 "BLOCKED: DR restore verification mismatch"
   fi
   if [ "${JSON_MODE}" = "1" ]; then
     cat "${OUTPUT_PATH}"

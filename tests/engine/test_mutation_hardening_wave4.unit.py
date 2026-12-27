@@ -284,7 +284,7 @@ def test_analyze_plan_opentofu_ansible_compose_squawk(
     with pytest.raises(PlanAnalysisError, match="must be a JSON/YAML object or array"):
         _detect_and_analyze("plain-scalar")
 
-    assert plan_main(["--plan", str(tf_p), "--human"]) == 2
+    assert plan_main(["--plan", str(tf_p), "--human"]) == 1
     assert "[FAIL] engine.analyze_plan (OPS-BLAST-001)" in capsys.readouterr().out
     assert plan_main(["--plan", str(tf_p), "--backup-override-verified"]) == 0
     assert json.loads(capsys.readouterr().out)["blocked"] is False
@@ -390,7 +390,7 @@ def test_bootstrap_workspace_profiles_conflicts_errors_and_cli(
     )
     assert "Pass --apply" not in capsys.readouterr().out
     assert boot_main(["--target", str(cli_dir), "--client", "BAD"]) == 2
-    assert json.loads(capsys.readouterr().out)["diagnostic_code"] == "OPS-BOOT-001"
+    assert json.loads(capsys.readouterr().err)["diagnostic_code"] == "OPS-BOOT-001"
 
 
 # ---------------------------------------------------------------------------
@@ -470,7 +470,7 @@ def test_inspect_topology_discovery_contracts_and_cli(
 
     assert inspect_main(["--workspace", str(ws), "--human"]) == 0
     assert "[PASS] engine.inspect_topology (OPS-TOPO-000)" in capsys.readouterr().out
-    assert inspect_main(["--workspace", str(tmp_path / "empty-ws")]) == 1
+    assert inspect_main(["--workspace", str(tmp_path / "empty-ws")]) == 2
     assert json.loads(capsys.readouterr().err)["diagnostic_code"] == "OPS-TOPO-001"
 
 
@@ -503,11 +503,11 @@ def test_runbook_gen_modes_markdown_and_cli(
     assert meta["trigger_mode"] == "ssh_forced_command"
     assert meta["live_mutations_executed"] == 0
     assert (
-        f'ssh -o IdentitiesOnly=yes ops-deploy@10.0.0.10 "deploy hub-api {DIGEST_A}"'
+        f"ssh -p 22 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 ops-deploy@10.0.0.10 'deploy hub-api {DIGEST_A}'"
         == meta["deploy_command"]
     )
     assert (
-        f'ssh -o IdentitiesOnly=yes ops-deploy@10.0.0.10 "rollback hub-api {DIGEST_B}"'
+        f"ssh -p 22 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 ops-deploy@10.0.0.10 'rollback hub-api {DIGEST_B}'"
         == meta["rollback_command"]
     )
     assert (
@@ -533,7 +533,7 @@ def test_runbook_gen_modes_markdown_and_cli(
     assert "Stateless service 'web'" in rb_sem["metadata"]["rollback_command"]
 
     rb_sem_rb = generate_release_runbook(topo_sem, verdict_go)
-    assert "Semaphore rollback template" in rb_sem_rb["metadata"]["rollback_command"]
+    assert "Legacy v1.0 rollback trigger" in rb_sem_rb["metadata"]["rollback_command"]
 
     verdict_p = tmp_path / "verdict.json"
     verdict_p.write_text(json.dumps(verdict_go), encoding="utf-8")

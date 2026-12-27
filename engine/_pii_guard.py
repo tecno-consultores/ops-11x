@@ -68,8 +68,24 @@ def _is_safe_secret_ref(value: str) -> bool:
     return bool(_ENV_REF_RE.match(trimmed) or _SOPS_REF_RE.match(trimmed))
 
 
+_METADATA_KEY_SUFFIXES = (
+    "_column",
+    "_col",
+    "_field",
+    "_length",
+    "_len",
+    "_size",
+    "_type",
+    "_name",
+    "_mode",
+)
+_IP_DOMAIN_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
+
+
 def _is_secret_key_name(key: str) -> bool:
     lower = key.lower()
+    if lower.endswith(_METADATA_KEY_SUFFIXES):
+        return False
     return any(tok in lower for tok in _SECRET_KEY_TOKENS)
 
 
@@ -153,6 +169,12 @@ def _walk_greenmask_node(
         _check_leaf_str(node, ctx, findings)
 
 
+def _has_cleartext_secret_item(val: Any) -> bool:
+    if isinstance(val, list):
+        return any(_is_cleartext_secret_val(item) for item in val)
+    return _is_cleartext_secret_val(val)
+
+
 def _check_dict_entry(
     key: str,
     val: Any,
@@ -160,7 +182,7 @@ def _check_dict_entry(
     findings: list[HardeningFinding],
 ) -> bool:
     uri, lines, used = ctx
-    if _is_secret_key_name(key) and _is_cleartext_secret_val(val):
+    if _is_secret_key_name(key) and _has_cleartext_secret_item(val):
         findings.append(_make_pii001(uri, _find_next_key_line(lines, key, used)))
         return True
     if isinstance(val, str) and _has_cleartext_dsn_pass(val):
@@ -203,6 +225,8 @@ def audit_greenmask_config(uri: str, text: str) -> list[HardeningFinding]:
 
 def _is_synthetic_email_domain(domain: str) -> bool:
     lower = domain.lower().rstrip(".")
+    if _IP_DOMAIN_RE.fullmatch(lower):
+        return True
     return lower in _SAFE_EMAIL_EXACT or lower.endswith(_SAFE_EMAIL_SUFFIXES)
 
 

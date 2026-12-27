@@ -1125,7 +1125,7 @@ def test_req_019_req_020_cli_entrypoints(tmp_path: Path) -> None:
                 DIGEST_NEW,
             ]
         )
-        == 1
+        == 2
     )
     assert (
         rb_main(["--topology", str(topo), "--verdict", str(tmp_path / "nope.json")])

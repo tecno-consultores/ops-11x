@@ -260,7 +260,7 @@ def test_req075_req076_req079_cli_token_budgets_pass_fail_and_full_mode(
                 "--summary",
             ]
         )
-        == 0
+        == 1
     )
     drift_sum_raw = capsys.readouterr().out
     assert len(drift_sum_raw.encode("utf-8")) <= 2048
@@ -276,7 +276,9 @@ def test_req078_req079_ai_docs_byte_budgets_and_lab_gate() -> None:
     assert 0 < llms_bytes <= 4096
     assert 0 < agents_bytes <= 8192
 
-    lab_script = (REPO_ROOT / "scripts/run-ops-lab.sh").read_text(encoding="utf-8")
+    lab_script = (REPO_ROOT / "scripts/run_ops_lab_scenarios.py").read_text(
+        encoding="utf-8"
+    )
     assert "OPS-AI-TOKEN-ECON-01" in lab_script
     assert "<= 2048" in lab_script
     assert "<= 8192" in lab_script

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Tecno Consultores
+# REQ-116: Hardened Azure Blob Storage OpenTofu State backend template (OIDC federated auth, zero storage access keys).
+# Supply resource_group_name/storage_account_name/container_name/key via -backend-config or ARM_* environment variables.
+
+terraform {
+  required_version = ">= 1.8.0"
+
+  backend "azurerm" {
+    use_oidc = true
+  }
+}

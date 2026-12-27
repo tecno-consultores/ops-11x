@@ -4,16 +4,28 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 _DIGEST_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
+_HEX64_RE = re.compile(r"^[a-f0-9]{64}$")
 _VALID_TLS = frozenset({"TLSv1.2", "TLSv1.3"})
+_VALID_HTTP_STATUSES = frozenset({200, 204})
 _SENSITIVE_PORTS = frozenset({5432, 3306, 6379, 27017, 9200, 2375, 2376})
 _WILDCARD_IPV4 = ".".join(("0", "0", "0", "0"))
 _WILDCARD_HOSTS = frozenset({"", _WILDCARD_IPV4, "::", "*", "[::]"})
+_INTERNAL_BIND_NETS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
+)
 _BACKUP_PASS_STATUSES = frozenset({"VERIFIED", "COVERED", "PASS", "PASSED"})
 _MIN_CERT_DAYS = 14
+_DEFAULT_MAX_BACKUP_AGE_HOURS = 168
 
 
 def is_valid_digest(value: Any) -> bool:
@@ -25,9 +37,7 @@ def _is_zero_restarts(value: Any) -> bool:
     return type(value) is int and value == 0
 
 
-def _container_field_errors(
-    item: dict[str, Any], name: str, expected_digest: str
-) -> list[str]:
+def _container_runtime_errors(item: dict[str, Any], name: str) -> list[str]:
     checks = (
         (
             item.get("status") == "running",
@@ -41,34 +51,82 @@ def _container_field_errors(
             _is_zero_restarts(item.get("restart_count")),
             f"OPS-VERIFY-CONTAINER: {name} restart_count != 0",
         ),
-        (
-            item.get("image_digest") == expected_digest,
-            f"OPS-VERIFY-DIGEST: {name} digest mismatch",
-        ),
     )
     return [msg for ok, msg in checks if not ok]
 
 
-def _check_single_container(item: Any, expected_digest: str) -> list[str]:
+def _matches_app_affix(name: str, app: str) -> bool:
+    return name.startswith((f"{app}-", f"{app}_")) or name.endswith(
+        (f"-{app}", f"_{app}")
+    )
+
+
+def _matches_target_app(item: dict[str, Any], app: str | None) -> bool:
+    if not app:
+        return True
+    name = str(item.get("name") or "")
+    if app in (name, str(item.get("service") or "")):
+        return True
+    return _matches_app_affix(name, app)
+
+
+def _check_single_container(
+    item: Any, expected_digest: str, check_digest: bool
+) -> list[str]:
     if not isinstance(item, dict):
         return ["OPS-VERIFY-CONTAINER: container entry must be a JSON object"]
     name = str(item.get("name") or "unknown")
-    return _container_field_errors(item, name, expected_digest)
+    errs = _container_runtime_errors(item, name)
+    if check_digest and item.get("image_digest") != expected_digest:
+        errs.append(f"OPS-VERIFY-DIGEST: {name} digest mismatch")
+    return errs
+
+
+def _check_rollback_digest(observed: dict[str, Any], stateful: bool) -> list[str]:
+    rollback = observed.get("rollback_digest")
+    if rollback is None and not stateful:
+        return []
+    if not is_valid_digest(rollback):
+        return ["OPS-VERIFY-ROLLBACK: missing valid N-1 rollback_digest"]
+    return []
+
+
+def _is_target_container(item: Any, multi: bool, app: str | None) -> bool:
+    return (not multi) or (isinstance(item, dict) and _matches_target_app(item, app))
+
+
+def _eval_container_list(
+    raw: list[Any], expected_digest: str, app: str | None
+) -> list[str]:
+    multi = len(raw) > 1 and app is not None
+    matched = 0
+    errors: list[str] = []
+    for item in raw:
+        is_target = _is_target_container(item, multi, app)
+        matched += int(is_target)
+        errors.extend(_check_single_container(item, expected_digest, is_target))
+    if multi and matched == 0:
+        errors.append(
+            f"OPS-VERIFY-DIGEST: no observed container matched target app '{app}'"
+        )
+    return errors
 
 
 def check_containers(
-    observed: dict[str, Any], expected_digest: str
+    observed: dict[str, Any],
+    expected_digest: str,
+    *,
+    app: str | None = None,
+    stateful: bool = True,
 ) -> tuple[bool, list[str]]:
-    """Verify running/healthy/0-restart containers, active digest, and retained N-1 rollback digest."""
+    """Verify running/healthy/0-restart containers, active app digest, and N-1 rollback digest."""
     raw = observed.get("containers")
     if not isinstance(raw, list) or not raw:
         return False, ["OPS-VERIFY-CONTAINER: no observed containers reported"]
-    errors: list[str] = []
-    for item in raw:
-        errors.extend(_check_single_container(item, expected_digest))
-    rollback = observed.get("rollback_digest")
-    if not is_valid_digest(rollback):
-        errors.append("OPS-VERIFY-ROLLBACK: missing valid N-1 rollback_digest")
+    errors = [
+        *_eval_container_list(raw, expected_digest, app),
+        *_check_rollback_digest(observed, stateful),
+    ]
     return not errors, errors
 
 
@@ -106,19 +164,18 @@ def _check_tls_meta(http_obs: dict[str, Any]) -> list[str]:
 
 
 def check_http_observation(http_obs: dict[str, Any]) -> tuple[bool, list[str]]:
-    """Verify HTTP 200 status, TLS >= 1.2 with >= 14d validity, and required OWASP OSHP headers."""
+    """Verify HTTP 200/204 status, TLS >= 1.2 with >= 14d validity, and required OWASP OSHP headers."""
     errors: list[str] = []
-    if http_obs.get("status_code") != 200:
-        errors.append(
-            f"OPS-VERIFY-HTTP: status_code={http_obs.get('status_code')!r} != 200"
-        )
+    code = http_obs.get("status_code")
+    if type(code) is not int or code not in _VALID_HTTP_STATUSES:
+        errors.append(f"OPS-VERIFY-HTTP: status_code={code!r} not in (200, 204)")
     errors.extend(_check_tls_meta(http_obs))
     errors.extend(_check_oshp_headers(_normalize_headers(http_obs.get("headers"))))
     return not errors, errors
 
 
 def _parse_port_string(raw: str) -> tuple[str, int] | None:
-    text = raw.strip()
+    text = raw.strip().split("/", 1)[0]
     if ":" not in text:
         return None
     host_part, port_part = text.rsplit(":", 1)
@@ -127,12 +184,43 @@ def _parse_port_string(raw: str) -> tuple[str, int] | None:
     return host_part.strip(), int(port_part)
 
 
+def _parse_int_port(raw_port: Any) -> int | None:
+    if type(raw_port) is int:
+        return raw_port
+    if isinstance(raw_port, str) and raw_port.strip().isdigit():
+        return int(raw_port.strip())
+    return None
+
+
 def _parse_port_entry(entry: Any) -> tuple[str, int] | None:
     if isinstance(entry, str):
         return _parse_port_string(entry)
-    if isinstance(entry, dict) and type(entry.get("port")) is int:
-        return str(entry.get("host") or "").strip(), int(entry["port"])
-    return None
+    if not isinstance(entry, dict):
+        return None
+    port = _parse_int_port(entry.get("port"))
+    return (str(entry.get("host") or "").strip(), port) if port is not None else None
+
+
+def _strip_ipv6_brackets(host: str) -> str:
+    return host[1:-1] if host.startswith("[") and host.endswith("]") else host
+
+
+def _is_internal_bind_addr(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if addr.is_loopback:
+        return True
+    return any(
+        addr.version == net.version and addr in net for net in _INTERNAL_BIND_NETS
+    )
+
+
+def _is_public_bind_host(host: str) -> bool:
+    if host in _WILDCARD_HOSTS:
+        return True
+    try:
+        addr = ipaddress.ip_address(_strip_ipv6_brackets(host))
+    except ValueError:
+        return False
+    return not _is_internal_bind_addr(addr)
 
 
 def _is_exposed_sensitive_port(entry: Any) -> str | None:
@@ -140,7 +228,7 @@ def _is_exposed_sensitive_port(entry: Any) -> str | None:
     if parsed is None:
         return None
     host, port = parsed
-    if port in _SENSITIVE_PORTS and host in _WILDCARD_HOSTS:
+    if port in _SENSITIVE_PORTS and _is_public_bind_host(host):
         return f"OPS-VERIFY-PORT: sensitive port {port} bound publicly on {host or '*'}"
     return None
 
@@ -154,6 +242,35 @@ def check_listening_ports(observed: dict[str, Any]) -> tuple[bool, list[str]]:
     return not errors, errors
 
 
+def _is_valid_hex64(value: Any) -> bool:
+    return isinstance(value, str) and bool(_HEX64_RE.fullmatch(value.strip()))
+
+
+def _parse_utc_iso(raw: Any) -> datetime | None:
+    if not isinstance(raw, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed.astimezone(UTC) if parsed.tzinfo is not None else None
+
+
+def _is_fresh_timestamp(doc: dict[str, Any], max_age_hours: int) -> bool:
+    raw = (
+        doc.get("verified_at_utc")
+        or doc.get("timestamp_utc")
+        or doc.get("created_at_utc")
+    )
+    if raw is None:
+        return True
+    parsed = _parse_utc_iso(raw)
+    if parsed is None:
+        return False
+    age = datetime.now(UTC) - parsed
+    return timedelta(minutes=-5) <= age <= timedelta(hours=max_age_hours)
+
+
 def _is_pbs_evidence_valid(doc: dict[str, Any]) -> bool:
     cov = doc.get("pbs_backup_coverage")
     target = cov if isinstance(cov, dict) else doc
@@ -163,21 +280,40 @@ def _is_pbs_evidence_valid(doc: dict[str, Any]) -> bool:
     return target.get("engine") == "pbs" and status in _BACKUP_PASS_STATUSES
 
 
+def _has_valid_backup_hash(doc: dict[str, Any]) -> bool:
+    for key in ("backup_sha256", "snapshot_sha256", "dump_sha256"):
+        if key in doc:
+            return _is_valid_hex64(doc[key])
+    return False
+
+
 def _is_restic_evidence_valid(doc: dict[str, Any]) -> bool:
     status = str(doc.get("status") or "").upper()
     if status not in _BACKUP_PASS_STATUSES:
         return False
-    has_engine = doc.get("engine") == "restic"
-    has_sha = isinstance(doc.get("backup_sha256"), str) and bool(
-        doc["backup_sha256"].strip()
+    has_hash_key = any(
+        k in doc for k in ("backup_sha256", "snapshot_sha256", "dump_sha256")
     )
-    return has_engine or has_sha
+    if has_hash_key:
+        return _has_valid_backup_hash(doc)
+    return doc.get("engine") == "restic"
 
 
-def check_backup_evidence(evidence: Any) -> tuple[bool, list[str]]:
-    """Verify either PBS coverage receipt or Restic snapshot receipt is present and passing."""
+def _backup_policy_error(evidence: dict[str, Any], max_age_hours: int) -> str | None:
+    if evidence.get("dry_run") is True:
+        return "OPS-VERIFY-BACKUP: dry_run backup receipt cannot certify production"
+    if not _is_fresh_timestamp(evidence, max_age_hours):
+        return "OPS-VERIFY-BACKUP: backup receipt timestamp invalid or stale"
+    if _is_pbs_evidence_valid(evidence) or _is_restic_evidence_valid(evidence):
+        return None
+    return "OPS-VERIFY-BACKUP: backup policy evidence not verified/covered"
+
+
+def check_backup_evidence(
+    evidence: Any, *, max_age_hours: int = _DEFAULT_MAX_BACKUP_AGE_HOURS
+) -> tuple[bool, list[str]]:
+    """Verify either PBS coverage receipt or non-dry-run fresh Restic snapshot receipt."""
     if not isinstance(evidence, dict):
         return False, ["OPS-VERIFY-BACKUP: missing PBS or Restic backup evidence"]
-    if _is_pbs_evidence_valid(evidence) or _is_restic_evidence_valid(evidence):
-        return True, []
-    return False, ["OPS-VERIFY-BACKUP: backup policy evidence not verified/covered"]
+    err = _backup_policy_error(evidence, max_age_hours)
+    return (True, []) if err is None else (False, [err])

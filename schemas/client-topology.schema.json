@@ -115,7 +115,7 @@
         },
         "target": {
           "type": "string",
-          "pattern": "^(sftp|s3|azure|r2)://[^\\s]+$"
+          "pattern": "^(sftp|s3|azure|r2)://[A-Za-z0-9._:/@+-]+$"
         },
         "verify_restore_cron": {
           "type": "string",
@@ -269,7 +269,7 @@
           },
           "address": {
             "type": "string",
-            "minLength": 1
+            "pattern": "^(?:[A-Za-z0-9][A-Za-z0-9.:-]*|\\[[0-9A-Fa-f:]+\\])$"
           },
           "ssh_user": {
             "type": "string",
@@ -313,15 +313,18 @@
             "properties": {
               "cpu": {
                 "type": "integer",
-                "minimum": 1
+                "minimum": 1,
+                "maximum": 1024
               },
               "ram_mb": {
                 "type": "integer",
-                "minimum": 256
+                "minimum": 256,
+                "maximum": 1048576
               },
               "disk_gb": {
                 "type": "integer",
-                "minimum": 10
+                "minimum": 10,
+                "maximum": 65536
               },
               "vlan": {
                 "type": "integer",
@@ -333,5 +336,68 @@
         }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "schema_version": { "const": "2.0" } }
+      },
+      "then": {
+        "properties": {
+          "deploy_trigger": {
+            "properties": {
+              "mode": { "const": "ssh_forced_command" }
+            }
+          },
+          "nodes": {
+            "items": {
+              "properties": {
+                "roles": {
+                  "items": { "not": { "const": "semaphore" } }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "artifact_delivery": {
+            "properties": { "profile": { "const": "zot" } },
+            "required": ["profile"]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "artifact_delivery": {
+            "required": ["registry_host"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provider": { "enum": ["proxmox", "aws", "azure"] }
+        }
+      },
+      "then": {
+        "properties": {
+          "nodes": {
+            "items": {
+              "required": ["spec"],
+              "properties": {
+                "spec": {
+                  "required": ["cpu", "ram_mb", "disk_gb"]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

@@ -39,13 +39,20 @@ def ensure_no_color(json_mode: bool = False) -> None:
         os.environ.setdefault("NO_COLOR", "1")
 
 
-def _is_omittable(val: Any) -> bool:
+_PRESERVED_NULL_KEYS = frozenset({"rollback_digest"})
+
+
+def _is_omittable(key: str, val: Any) -> bool:
+    if key in _PRESERVED_NULL_KEYS and val is None:
+        return False
     return val is None or val == ""
 
 
 def _strip_dict(mapping: dict[str, Any]) -> dict[str, Any]:
     return {
-        k: strip_empty_fields(v) for k, v in mapping.items() if not _is_omittable(v)
+        k: strip_empty_fields(v)
+        for k, v in mapping.items()
+        if not _is_omittable(str(k), v)
     }
 
 
@@ -68,13 +75,21 @@ def _as_dict(val: Any) -> dict[str, Any]:
     return val if isinstance(val, dict) else {}
 
 
+def _safe_line_no(raw: Any) -> int:
+    try:
+        val = int(raw)
+        return val if val >= 1 else 1
+    except (TypeError, ValueError):
+        return 1
+
+
 def _extract_location(res: dict[str, Any]) -> str:
     locs = res.get("locations")
     if not isinstance(locs, list) or not locs:
         return "unknown:1"
     phys = _as_dict(_as_dict(locs[0]).get("physicalLocation"))
     uri = str(_as_dict(phys.get("artifactLocation")).get("uri") or "unknown")
-    line = int(_as_dict(phys.get("region")).get("startLine") or 1)
+    line = _safe_line_no(_as_dict(phys.get("region")).get("startLine"))
     return f"{uri}:{line}"
 
 
@@ -157,6 +172,14 @@ def _write_private_file(target: Path, rendered: str) -> None:
     os.chmod(target, 0o600)
 
 
+def _assert_safe_cache_ancestors(workspace: Path, rel_target: Path) -> None:
+    probe = workspace
+    for part in rel_target.parts:
+        probe = probe / part
+        if probe.is_symlink():
+            raise OSError(f"SEC-PATH-01 symlink rejected: {part}")
+
+
 def write_sarif_cache(workspace: Path, filename: str, sarif: dict[str, Any]) -> str:
     """Persist full SARIF 2.1.0 to .agents/.cache/sarif/ (private 0700 mkdtemp fallback)."""
     rendered = json.dumps(sarif, separators=(",", ":"), sort_keys=True) + "\n"
@@ -164,6 +187,7 @@ def write_sarif_cache(workspace: Path, filename: str, sarif: dict[str, Any]) -> 
     rel_target = Path(".agents") / ".cache" / "sarif" / safe_name
     preferred = workspace / rel_target
     try:
+        _assert_safe_cache_ancestors(workspace, rel_target)
         preferred.parent.mkdir(parents=True, exist_ok=True)
         _write_private_file(preferred, rendered)
         return rel_target.as_posix()

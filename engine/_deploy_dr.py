@@ -19,14 +19,25 @@ def exists_file_or_symlink(path: Path) -> bool:
     return path.is_file() or path.is_symlink()
 
 
-def _parse_receipt_utc(raw_ts: Any) -> datetime | None:
-    if not isinstance(raw_ts, str) or not raw_ts.strip():
-        return None
+def _has_iso_datetime_sep(text: str) -> bool:
+    return "T" in text or " " in text
+
+
+def _try_parse_iso_aware(cleaned: str) -> datetime | None:
     try:
-        parsed = datetime.fromisoformat(raw_ts.strip().replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(cleaned.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+    return parsed if parsed.tzinfo is not None else None
+
+
+def _parse_receipt_utc(raw_ts: Any) -> datetime | None:
+    if not isinstance(raw_ts, str):
+        return None
+    cleaned = raw_ts.strip()
+    if not cleaned or not _has_iso_datetime_sep(cleaned):
+        return None
+    return _try_parse_iso_aware(cleaned)
 
 
 def _validate_dr_receipt_timestamp(data: dict[str, Any]) -> str | None:
@@ -40,7 +51,11 @@ def _validate_dr_receipt_timestamp(data: dict[str, Any]) -> str | None:
 
 
 def _validate_dr_receipt_digest(data: dict[str, Any]) -> str | None:
-    digest = data.get("backup_sha256") or data.get("snapshot_sha256")
+    digest = (
+        data.get("backup_sha256")
+        or data.get("snapshot_sha256")
+        or data.get("dump_sha256")
+    )
     if not isinstance(digest, str) or not HEX64_RE.fullmatch(digest):
         return "DR receipt missing valid 64-hex backup_sha256/snapshot_sha256"
     return _validate_dr_receipt_timestamp(data)
@@ -49,6 +64,8 @@ def _validate_dr_receipt_digest(data: dict[str, Any]) -> str | None:
 def _validate_dr_receipt_fields(data: Any) -> str | None:
     if not isinstance(data, dict):
         return "DR receipt must be a JSON object"
+    if data.get("dry_run") is True:
+        return "DR receipt marked dry_run=true cannot authorize stateful deploy"
     if data.get("status") != "PASSED":
         return f"DR receipt status must be 'PASSED' (got {data.get('status')!r})"
     return _validate_dr_receipt_digest(data)
@@ -96,14 +113,21 @@ def read_secret_key_file(raw_path: str | None) -> str | None:
     return secret
 
 
+def _assert_no_symlink_ancestors(target: Path) -> None:
+    probe = Path(target.anchor) if target.is_absolute() else Path(".")
+    for part in target.parts[1:] if target.is_absolute() else target.parts:
+        probe = probe / part
+        if probe.is_symlink():
+            raise ValueError(f"SEC-PATH-01 symlink in path rejected: {part}")
+
+
 def validate_safe_output_path(raw_output: str) -> Path:
-    """Validate an output path against traversal, NUL bytes, and symlinks."""
+    """Validate an output path against traversal, NUL bytes, and ancestor symlinks."""
     cleaned = raw_output.strip()
     if not cleaned or "\x00" in cleaned:
         raise ValueError("SEC-PATH-01 empty or NUL output path rejected")
     out_path = Path(cleaned)
     if ".." in out_path.parts:
         raise ValueError(f"SEC-PATH-01 path traversal rejected: {raw_output}")
-    if out_path.is_symlink():
-        raise ValueError(f"SEC-PATH-01 symlink output rejected: {out_path.name}")
+    _assert_no_symlink_ancestors(out_path)
     return out_path

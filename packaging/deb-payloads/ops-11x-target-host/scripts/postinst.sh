@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# Post-install payload helper for ops-11x-target-host (manual Launchpad.net .deb v2.0.0).
+# Post-install payload helper for ops-11x-target-host (manual Launchpad.net .deb v2.1.0).
 set -euo pipefail
 
 readonly ROOT_PREFIX="${OPS11X_ROOT_PREFIX:-}"
@@ -17,22 +17,37 @@ ensure_internal_docker_network() {
   fi
 }
 
+reload_live_host_services() {
+  [ -z "${ROOT_PREFIX}" ] || return 0
+  [ "$(id -u)" -eq 0 ] || return 0
+  if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload 2>/dev/null || true
+    if command -v sshd >/dev/null 2>&1 && sshd -t 2>/dev/null; then
+      systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
+    fi
+  fi
+  if command -v sysctl >/dev/null 2>&1; then
+    sysctl --system >/dev/null 2>&1 || true
+  fi
+}
+
 configure_target_host() {
   if [ "${SKIP_USERADD}" != "1" ]; then
     if ! id -u ops-deploy >/dev/null 2>&1; then
       useradd --system --create-home --home-dir /home/ops-deploy --shell /bin/bash ops-deploy
-      passwd -l ops-deploy >/dev/null 2>&1 || true
     fi
+    # Use '*' (not passwd -l '!') so OpenSSH publickey authentication remains permitted without password login.
+    usermod -p '*' ops-deploy >/dev/null 2>&1 || true
   fi
 
-  install -d -m 0750 "${ROOT_PREFIX}/etc/ops-11x" "${ROOT_PREFIX}/etc/ops-11x/apps.d" "${ROOT_PREFIX}/var/lib/ops-11x/state"
-  install -d -m 0700 "${ROOT_PREFIX}/etc/ops-11x/secrets"
+  install -d -m 0750 "${ROOT_PREFIX}/etc/ops-11x" "${ROOT_PREFIX}/etc/ops-11x/apps.d" "${ROOT_PREFIX}/var/lib/ops-11x/state" "${ROOT_PREFIX}/var/lib/ops-11x/backups" "${ROOT_PREFIX}/run/ops-11x"
+  install -d -m 0700 "${ROOT_PREFIX}/etc/ops-11x/secrets" "${ROOT_PREFIX}/var/cache/ops-11x-restic"
   install -d -m 0750 "${ROOT_PREFIX}/var/log/ops-11x"
-  install -d -m 0755 "${ROOT_PREFIX}/etc/docker" "${ROOT_PREFIX}/etc/ops-11x/routes.d"
+  install -d -m 0755 "${ROOT_PREFIX}/etc/docker" "${ROOT_PREFIX}/etc/ops-11x/routes.d" "${ROOT_PREFIX}/usr/bin"
   install -d -m 0700 "${ROOT_PREFIX}/home/ops-deploy/.ssh"
 
   if [ "${SKIP_USERADD}" != "1" ]; then
-    chown root:ops-deploy "${ROOT_PREFIX}/etc/ops-11x" "${ROOT_PREFIX}/etc/ops-11x/apps.d" "${ROOT_PREFIX}/var/log/ops-11x" "${ROOT_PREFIX}/var/lib/ops-11x/state"
+    chown root:ops-deploy "${ROOT_PREFIX}/etc/ops-11x" "${ROOT_PREFIX}/etc/ops-11x/apps.d" "${ROOT_PREFIX}/var/log/ops-11x" "${ROOT_PREFIX}/var/lib/ops-11x/state" "${ROOT_PREFIX}/var/lib/ops-11x/backups" "${ROOT_PREFIX}/run/ops-11x"
     touch "${ROOT_PREFIX}/var/log/ops-11x/deploy-gate.jsonl"
     chown root:ops-deploy "${ROOT_PREFIX}/var/log/ops-11x/deploy-gate.jsonl"
     chmod 0660 "${ROOT_PREFIX}/var/log/ops-11x/deploy-gate.jsonl"
@@ -42,6 +57,7 @@ configure_target_host() {
   local bin_path=""
   for bin_path in \
     "${ROOT_PREFIX}/usr/local/lib/ops-11x/deploy-gate" \
+    "${ROOT_PREFIX}/usr/local/lib/ops-11x/deploy-gate-exec" \
     "${ROOT_PREFIX}/usr/local/lib/ops-11x/ops-11x-restic-backup" \
     "${ROOT_PREFIX}/usr/bin/ops-11x-host-init"; do
     if [ -f "${bin_path}" ]; then
@@ -49,11 +65,20 @@ configure_target_host() {
     fi
   done
 
+  if [ -f "${ROOT_PREFIX}/etc/sudoers.d/90-ops-11x-deploy-gate" ]; then
+    chmod 0440 "${ROOT_PREFIX}/etc/sudoers.d/90-ops-11x-deploy-gate"
+  fi
+
+  if [ -f "${ROOT_PREFIX}/usr/local/lib/ops-11x/deploy-gate" ] && [ ! -L "${ROOT_PREFIX}/usr/bin/ops-11x-deploy-gate" ] && [ ! -e "${ROOT_PREFIX}/usr/bin/ops-11x-deploy-gate" ]; then
+    ln -s /usr/local/lib/ops-11x/deploy-gate "${ROOT_PREFIX}/usr/bin/ops-11x-deploy-gate"
+  fi
+
   if [ ! -f "${ROOT_PREFIX}/etc/docker/daemon.json" ] && [ -f "${ROOT_PREFIX}/etc/docker/daemon.json.ops11x" ]; then
     install -m 0644 "${ROOT_PREFIX}/etc/docker/daemon.json.ops11x" "${ROOT_PREFIX}/etc/docker/daemon.json"
   fi
 
   ensure_internal_docker_network
+  reload_live_host_services
 }
 
 main() {

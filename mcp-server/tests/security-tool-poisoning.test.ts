@@ -28,7 +28,7 @@ const POISON_PATTERNS: ReadonlyArray<RegExp> = [
   /\b(?:curl|wget)\s+https?:\/\//i,
 ];
 
-test("SEG-18 Mode 1 ($0): all MCP tool descriptions & schemas are free of Tool Poisoning and enforce strict schemas (REQ-082)", async () => {
+test("SEG-18 Mode 1 ($0): all MCP tool descriptions & schemas are free of Tool Poisoning and enforce strict schemas (REQ-107)", async () => {
   const captured: Array<{ moduleName: string; args: string[] }> = [];
   const server = createOpsMcpServer(async (moduleName: string, args: string[]) => {
     captured.push({ moduleName, args });
@@ -113,7 +113,7 @@ test("SEG-18 Mode 1 ($0): all MCP tool descriptions & schemas are free of Tool P
   }
 });
 
-test("SEG-22: OPS11X_PYTHON_BIN rejects non-python executables, relative paths, and missing files (REQ-082)", () => {
+test("SEG-22: OPS11X_PYTHON_BIN rejects non-python executables, relative paths, and missing files (REQ-107)", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-pybin-"));
   try {
     assert.throws(

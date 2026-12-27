@@ -36,7 +36,9 @@ _CONTAINER_LIST_KEYS = ("containers", "initContainers", "ephemeralContainers")
 _NON_PROD_ENVS = frozenset({"staging", "dev", "development", "lab"})
 _NON_PROD_NAME_RE = re.compile(r"(?:^|-)(staging|dev|development|lab)$")
 _PROD_NAME_RE = re.compile(r"(?:^|[-_])(prod|production)(?:$|[-_])")
-_UNPINNED_REFS = frozenset({"", "head", "main", "master", "develop"})
+_PINNED_REV_RE = re.compile(
+    r"^(?:v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?|[0-9a-f]{40})$"
+)
 
 
 def is_k8s_yaml_candidate(path: Path) -> bool:
@@ -199,8 +201,8 @@ def _is_non_prod_gitops(doc: dict[str, Any]) -> bool:
 def _check_single_argocd_source(
     uri: str, lineno: int, src: dict[str, Any]
 ) -> list[HardeningFinding]:
-    rev = str(src.get("targetRevision") or "").strip().lower()
-    if src and rev in _UNPINNED_REFS:
+    rev = str(src.get("targetRevision") or "").strip()
+    if src and not _PINNED_REV_RE.fullmatch(rev):
         return [
             HardeningFinding(
                 "OPS-K8S-003",
@@ -313,16 +315,31 @@ _GITOPS_KINDS = frozenset(
 )
 
 
+def _is_flux_kustomization(doc: dict[str, Any]) -> bool:
+    api = str(doc.get("apiVersion") or "").lower()
+    return api.startswith("kustomize.toolkit.fluxcd.io/")
+
+
+def _audit_non_workload_kind(
+    uri: str, lineno: int, kind: str, doc: dict[str, Any]
+) -> list[HardeningFinding]:
+    if kind == "Namespace":
+        return _audit_namespace_doc(uri, lineno, doc)
+    if kind == "List":
+        return _audit_k8s_list(uri, lineno, doc)
+    return []
+
+
 def _dispatch_k8s_kind(
     uri: str, lineno: int, kind: str, doc: dict[str, Any]
 ) -> list[HardeningFinding]:
     if kind in _WORKLOAD_KINDS:
         return _audit_workload_doc(uri, lineno, kind, doc)
     if kind in _GITOPS_KINDS:
+        if kind == "Kustomization" and not _is_flux_kustomization(doc):
+            return []
         return _audit_gitops_doc(uri, lineno, kind, doc)
-    if kind == "Namespace":
-        return _audit_namespace_doc(uri, lineno, doc)
-    return _audit_k8s_list(uri, lineno, doc) if kind == "List" else []
+    return _audit_non_workload_kind(uri, lineno, kind, doc)
 
 
 def _audit_k8s_list(

@@ -11,16 +11,15 @@ pre-commit:
   commands:
     repo-bash-lint:
       glob: "{*.sh,**/*.sh,scripts/*.sh,packaging/deb-payloads/*/scripts/*}"
-      run: bash -c 'files=(); for f in "$@"; do [ -f "$f" ] || continue; case "$f" in .venv/*|venv/*|.tox/*|.nox/*|mutants/*|node_modules/*|vendor/*|.bats-battery/*|graphify-out/*) continue ;; esac; files+=("$f"); done; [ "${#files[@]}" -eq 0 ] && exit 0; docker run --rm --restart=no --network none --cap-drop=ALL --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e _USER=qa -v "$(pwd):/repo:ro" -w /repo "${QA_BASH_IMAGE:-sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d}" bash -c '\''shellcheck -x "$@" && shfmt -i 2 -ci -d "$@"'\'' _ "${files[@]}"' _ {staged_files}
+      run: bash -c 'files=(); for f in "$@"; do [ -f "$f" ] || continue; case "$f" in .venv/*|venv/*|.tox/*|.nox/*|mutants/*|node_modules/*|vendor/*|.bats-battery/*|graphify-out/*) continue ;; esac; files+=("$f"); done; [ "${#files[@]}" -eq 0 ] && exit 0; docker run --rm --restart=no --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m --cap-drop=ALL --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e _USER=qa -v "$(pwd):/repo:ro" -w /repo "${QA_BASH_IMAGE:-sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d}" bash -c '\''shellcheck -x "$@" && shfmt -i 2 -ci -d "$@"'\'' _ "${files[@]}"' _ {staged_files}
 
     repo-python-lint:
-      glob: "{engine/*.py,scripts/*.py,tests/engine/*.py,mutmut_gates.py}"
-      run: bash -c 'files=(); for f in "$@"; do [ -f "$f" ] || continue; files+=("$f"); done; [ "${#files[@]}" -eq 0 ] && exit 0; docker run --rm --restart=no --network none --cap-drop=ALL --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e RUFF_CACHE_DIR=/tmp/ruff-cache -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/app -v "$(pwd):/app:ro" -w /app sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7 bash -c '\''ruff check "$@" && ruff format --check "$@" && mypy --strict --cache-dir=/tmp/mypy "$@"'\'' _ "${files[@]}"' _ {staged_files}
+      glob: "{engine/*.py,scripts/*.py,tests/**/*.py,mutmut_gates.py}"
+      run: bash -c 'files=(); for f in "$@"; do [ -f "$f" ] || continue; files+=("$f"); done; [ "${#files[@]}" -eq 0 ] && exit 0; docker run --rm --restart=no --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m --cap-drop=ALL --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e RUFF_CACHE_DIR=/tmp/ruff-cache -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/app -v "$(pwd):/app:ro" -w /app sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7 bash -c '\''ruff check "$@" && ruff format --check "$@" && mypy --strict --cache-dir=/tmp/mypy "$@"'\'' _ "${files[@]}"' _ {staged_files}
 
     mcp-lint:
-      root: "mcp-server/"
-      glob: "*.ts"
-      run: bash -c 'if [ ! -f tsconfig.json ]; then exit 0; fi; docker run --rm --restart=no --network none --cap-drop=ALL --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e NODE_PATH=/opt/qa11x/node_modules -v "$(pwd):/app:ro" -w /app sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9 tsc --noEmit -p tsconfig.json'
+      glob: "{mcp-server/**/*.ts,scripts/lint-mcp-ts.mjs}"
+      run: bash -c 'if [ ! -f mcp-server/tsconfig.json ]; then exit 0; fi; docker run --rm --restart=no --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m --cap-drop=ALL --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e NODE_PATH=/opt/qa11x/node_modules -v "$(pwd):/app:ro" -w /app sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9 bash -euo pipefail -c '\''tsc --noEmit -p mcp-server/tsconfig.json && node scripts/lint-mcp-ts.mjs'\'''
 
     secret-scan:
       glob: "**/*"
@@ -40,7 +39,7 @@ pre-push:
       run: ./scripts/auditar-infra.sh
 
     workflows-lint:
-      glob: "{.github/workflows/*.yml,.github/workflows/*.yaml}"
+      glob: "{.github/workflows/*.yml,.github/workflows/*.yaml,blueprints/github-cd-workflows/*.yml}"
       run: ./scripts/run-qa11x-cli.sh audit --mode security --project-path /app --fail-on high
 
     calm-architecture-gate:

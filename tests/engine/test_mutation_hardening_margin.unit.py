@@ -294,7 +294,7 @@ def test_audit_drift_live_probe_sarif_fields_and_cli_envelopes(
     assert _FakeConn.recorded["req"] == (
         "HEAD",
         "/status",
-        {"User-Agent": "ops-11x-drift-ro/1.0.0"},
+        {"User-Agent": "ops-11x-drift-ro/2.1.0"},
     )
     assert probe["target"] == "https://example.org/status"
     assert probe["tls_version"] == "TLSv1.3"
@@ -340,14 +340,14 @@ def test_audit_drift_live_probe_sarif_fields_and_cli_envelopes(
         audit_drift.main(
             ["--topology", str(topo), "--observed-state", str(snap), "--human"]
         )
-        == 0
+        == 1
     )
     out_h = capsys.readouterr().out
     assert "[FAIL] engine.audit_drift (OPS-DRIFT-001)" in out_h
-    assert "Reconcile drift via Ansible/Semaphore." in out_h
+    assert "Reconcile drift via target-host .deb config" in out_h
 
     assert audit_drift.main(["--topology", str(topo)]) == 2
-    err_d = json.loads(capsys.readouterr().out)
+    err_d = json.loads(capsys.readouterr().err)
     assert err_d["status"] == "ERROR"
     assert "Provide --observed-state" in err_d["remediation"]
 
@@ -363,16 +363,16 @@ def test_bootstrap_and_inspect_cli_exact_envelopes(
     assert raw_boot["client"] == "acme-1"
     assert raw_boot["provider"] == "ssh_existing"
     assert raw_boot["profile"] == "gitlab_registry"
-    assert len(raw_boot["files"]) == 4
+    assert len(raw_boot["files"]) == 3
     assert all(len(f["sha256"]) == 64 for f in raw_boot["files"])
 
     assert bootstrap_ops.main(["--target", str(target), "--client", "INVALID"]) == 2
-    boot_err = json.loads(capsys.readouterr().out)
+    boot_err = json.loads(capsys.readouterr().err)
     assert boot_err["status"] == "ERROR"
     assert "Use a valid lowercase client slug" in boot_err["remediation"]
 
     assert (
-        inspect_topology.main(["--workspace", str(tmp_path / "nope"), "--human"]) == 1
+        inspect_topology.main(["--workspace", str(tmp_path / "nope"), "--human"]) == 2
     )
     ins_err = capsys.readouterr().err
     assert "[ERROR] engine.inspect_topology (OPS-TOPO-001)" in ins_err

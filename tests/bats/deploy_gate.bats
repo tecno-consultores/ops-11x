@@ -148,7 +148,7 @@ EOF
 
   SSH_ORIGINAL_COMMAND="" run bash "${GATE_SCRIPT}" --status --json
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *'"allowed_actions":["deploy","rollback"]'* ]]
+  [[ "${output}" == *'"allowed_actions":["deploy","rollback","deploy-zstd"]'* ]]
 
   SSH_ORIGINAL_COMMAND="" run bash "${GATE_SCRIPT}" --unknown-opt
   [ "${status}" -eq 2 ]
@@ -158,9 +158,82 @@ EOF
 @test "M-03: sshd drop-in 90-ops-11x-deploy-gate.conf enforces PermitUserEnvironment no and AllowStreamLocalForwarding no" {
   local sshd_conf="${REPO_ROOT}/packaging/deb-payloads/ops-11x-target-host/files/90-ops-11x-deploy-gate.conf"
   grep -q 'PermitUserEnvironment no' "${sshd_conf}"
+  grep -q 'PermitUserRC no' "${sshd_conf}"
   grep -q 'AllowStreamLocalForwarding no' "${sshd_conf}"
   grep -q 'AllowTcpForwarding no' "${sshd_conf}"
   grep -q 'PermitTTY no' "${sshd_conf}"
+}
+
+@test "REQ-111: deploy-gate reads .env app config, passes --env-file, updates state, streams Profile C deploy-zstd, and enforces deploy-gate-exec" {
+  local exec_helper="${REPO_ROOT}/packaging/deb-payloads/ops-11x-target-host/scripts/deploy-gate-exec"
+  [ -x "${exec_helper}" ]
+
+  local fake_compose="${TMP_DIR}/docker-compose.yml"
+  local fake_secrets="${TMP_DIR}/app-secrets.env"
+  local state_file="${TMP_DIR}/app.state"
+  printf 'services:\n  web: {}\n' >"${fake_compose}"
+  printf 'APP_MODE=prod\n' >"${fake_secrets}"
+  cat >"${OPS11X_APPS_DIR}/env-app.env" <<EOF
+COMPOSE_FILE=${fake_compose}
+SERVICE_NAME=web
+IMAGE_REPO=ghcr.io/acme/web
+SECRETS_FILE=${fake_secrets}
+STATE_FILE=${state_file}
+EOF
+  local stub_docker="${TMP_DIR}/stub-docker.sh"
+  cat >"${stub_docker}" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = "load" ]; then
+  cat >/dev/null
+  printf 'Loaded image\n'
+  exit 0
+fi
+printf 'REPO=%s IMG=%s DIG=%s ARGS=%s\n' "${OPS11X_APP_IMAGE_REPO:-}" "${OPS11X_APP_IMAGE:-}" "${OPS11X_IMAGE_DIGEST:-}" "$*"
+EOF
+  chmod 0755 "${stub_docker}"
+
+  local stub_zstd="${TMP_DIR}/stub-zstd.sh"
+  cat >"${stub_zstd}" <<'EOF'
+#!/usr/bin/env bash
+cat "${2}"
+EOF
+  chmod 0755 "${stub_zstd}"
+
+  # 1. .env app config exports IMAGE_REPO, APP_IMAGE, passes --env-file, writes STATE_FILE
+  OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    SSH_ORIGINAL_COMMAND="deploy env-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"REPO=ghcr.io/acme/web"* ]]
+  [[ "${output}" == *"IMG=ghcr.io/acme/web@${VALID_DIGEST}"* ]]
+  [[ "${output}" == *"--env-file ${fake_secrets}"* ]]
+  grep -q "CURRENT_DIGEST=${VALID_DIGEST}" "${state_file}"
+
+  # 2. Profile C deploy-zstd validates stdin SHA-256 and rejects tampered or oversized archive
+  local payload_file="${TMP_DIR}/img.tar.zst"
+  printf 'fake-zstd-oci-payload-bytes' >"${payload_file}"
+  local payload_sha="sha256:$(sha256sum "${payload_file}" | awk '{print $1}')"
+  local wrong_sha="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+  run bash -c "OPS11X_DRY_RUN=0 OPS11X_APPS_DIR='${OPS11X_APPS_DIR}' OPS11X_COMPOSE_ROOTS='${TMP_DIR}' OPS11X_COMPOSE_BIN='${stub_docker}' OPS11X_ZSTD_BIN='${stub_zstd}' SSH_ORIGINAL_COMMAND='deploy-zstd env-app ${VALID_DIGEST} ${payload_sha}' bash '${GATE_SCRIPT}' < '${payload_file}'"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"IMG=ghcr.io/acme/web@${VALID_DIGEST}"* ]]
+
+  run bash -c "OPS11X_DRY_RUN=0 OPS11X_APPS_DIR='${OPS11X_APPS_DIR}' OPS11X_COMPOSE_ROOTS='${TMP_DIR}' OPS11X_COMPOSE_BIN='${stub_docker}' OPS11X_ZSTD_BIN='${stub_zstd}' SSH_ORIGINAL_COMMAND='deploy-zstd env-app ${VALID_DIGEST} ${wrong_sha}' bash '${GATE_SCRIPT}' < '${payload_file}'"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"zstd_archive_sha256_mismatch"'* ]]
+
+  run bash -c "OPS11X_DRY_RUN=0 OPS11X_MAX_ARCHIVE_BYTES=5 OPS11X_APPS_DIR='${OPS11X_APPS_DIR}' OPS11X_COMPOSE_ROOTS='${TMP_DIR}' OPS11X_COMPOSE_BIN='${stub_docker}' OPS11X_ZSTD_BIN='${stub_zstd}' SSH_ORIGINAL_COMMAND='deploy-zstd env-app ${VALID_DIGEST} ${payload_sha}' bash '${GATE_SCRIPT}' < '${payload_file}'"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"zstd_archive_exceeds_limit"'* ]]
+
+  # 3. Direct deploy-gate-exec helper validates inputs & executes compose
+  OPS11X_APPS_DIR="${OPS11X_APPS_DIR}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}" OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_IMAGE_DIGEST="${VALID_DIGEST}" run bash "${exec_helper}" deploy env-app
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"--env-file ${fake_secrets}"* ]]
+
+  OPS11X_APPS_DIR="${OPS11X_APPS_DIR}" OPS11X_IMAGE_DIGEST="bad" run bash "${exec_helper}" deploy env-app
+  [ "${status}" -eq 126 ]
 }
 
 @test "M-03: validates service_name strictly against ^[a-z0-9][a-z0-9_.-]*$ and rejects option injection with exit 126" {

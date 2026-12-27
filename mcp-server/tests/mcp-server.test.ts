@@ -204,10 +204,20 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
           readOnlyHint: false,
           idempotentHint: true,
           destructiveHint: false,
+          openWorldHint: false,
+        });
+      } else if (
+        tool.name === "audit_live_drift" ||
+        tool.name === "verify_live_deployment"
+      ) {
+        assert.deepEqual(tool.annotations, {
+          readOnlyHint: true,
+          openWorldHint: true,
         });
       } else {
         assert.deepEqual(tool.annotations, {
           readOnlyHint: true,
+          openWorldHint: false,
         });
       }
     }
@@ -945,9 +955,17 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       assert.equal(freezeV1.release, "v1.0.0");
       assert.equal(freezeV1.mcp_tools_ceiling, 8);
 
-      const freeze = JSON.parse(
+      const freezeV2 = JSON.parse(
         fs.readFileSync(
           path.join(repoRoot, "contracts", "v2.0.0-freeze.json"),
+          "utf-8",
+        ),
+      );
+      assert.equal(freezeV2.release, "v2.0.0");
+
+      const freeze = JSON.parse(
+        fs.readFileSync(
+          path.join(repoRoot, "contracts", "v2.1.0-freeze.json"),
           "utf-8",
         ),
       );
@@ -955,7 +973,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
         .createHash("sha256")
         .update(JSON.stringify(sortedNames))
         .digest("hex");
-      assert.equal(freeze.release, "v2.0.0");
+      assert.equal(freeze.release, "v2.1.0");
       assert.equal(freeze.mcp_tools_ceiling, 9);
       assert.equal(liveSha, freeze.mcp_tools_catalog_sha256);
 
@@ -1341,7 +1359,7 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       const helpOut = execFileSync(process.execPath, [entryJs, "--help"], {
         encoding: "utf-8",
       });
-      assert.match(helpOut, /v2\.0\.0/);
+      assert.match(helpOut, /v2\.1\.0/);
       const pkgJson = JSON.parse(
         fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf-8"),
       ) as { name: string; version: string; mcpName?: string };
