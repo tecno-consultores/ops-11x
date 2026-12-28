@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- **CI Python 3.12 Bootstrap Flag, Image Lab Trivy Scope & Nightly Mutation Margin:** Replaced invalid `--workspace`/`--dry-run` flags with `--target` in `.github/workflows/qa-11x-pr.yml` (`python-312-compat`), scoped `scripts/run-image-lab.sh` offline `trivy image` auditing to fixable OS/Python findings (`--ignore-unfixed --skip-dirs /opt/ops11x/bin`, matching its own OS/Python remediation contract while preserving `sha256sum -c` verification of upstream prebuilt Go/Rust binaries in `/opt/ops11x/bin` and regression-tested in `tests/bats/image_lab.bats`), and added `tests/engine/test_mutation_hardening_v210_nightly.unit.py` covering `engine/_ai_governance.py`, `engine/_yaml_scalars.py`, and `engine/bootstrap_ops.py` so full-engine nightly mutation testing clears `MSI >= 80%`.
+
 ## [2.1.0] - 2026-12-27
 
 ### Security & Hardening (`SPEC-V210-AUDIT-REMEDIATION-AND-REAL-QA`, `REQ-108..REQ-120`)

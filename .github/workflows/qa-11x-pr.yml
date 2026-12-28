@@ -121,4 +121,4 @@ jobs:
           python3 -m engine.cli version --json
           python3 -m engine.cli inspect --workspace tests/lab/virgin --json
           python3 -m engine.cli audit --workspace blueprints/ --json
-          python3 -m engine.cli bootstrap --workspace /tmp/ops11x-p312-boot --client acme-p312 --provider ssh_existing --profile ghcr --forge github_actions --dry-run --json
+          python3 -m engine.cli bootstrap --target /tmp/ops11x-p312-boot --client acme-p312 --provider ssh_existing --profile ghcr --forge github_actions --json

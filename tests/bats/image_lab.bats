@@ -56,8 +56,14 @@ case "${sub}" in
       if [ "${OPS11X_FAKE_TRIVY_FAIL:-0}" = "1" ]; then
         exit 1
       fi
-      if [ "${OPS11X_FAKE_IMG_TRIVY_FAIL:-0}" = "1" ] && [[ "$*" == *"/scan/image.tar"* ]]; then
-        exit 1
+      if [[ "$*" == *"/scan/image.tar"* ]]; then
+        if [[ "$*" != *"--ignore-unfixed"* ]] || [[ "$*" != *"--skip-dirs /opt/ops11x/bin"* ]]; then
+          echo "MISSING_OS_PYTHON_TRIVY_SCOPE" >&2
+          exit 97
+        fi
+        if [ "${OPS11X_FAKE_IMG_TRIVY_FAIL:-0}" = "1" ]; then
+          exit 1
+        fi
       fi
       exit 0
     fi

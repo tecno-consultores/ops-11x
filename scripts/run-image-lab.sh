@@ -207,7 +207,7 @@ run_trivy_dockerfile_and_image_gate() {
     -v "${tmp_scan}:/scan:ro" \
     ${cache_mount[@]+"${cache_mount[@]}"} \
     "${trivy_ref}" \
-    image --input /scan/image.tar --skip-db-update --skip-java-db-update --offline-scan --severity HIGH,CRITICAL --exit-code 1 >/dev/null 2>&1; then
+    image --input /scan/image.tar --skip-db-update --skip-java-db-update --offline-scan --ignore-unfixed --skip-dirs /opt/ops11x/bin --severity HIGH,CRITICAL --exit-code 1 >/dev/null 2>&1; then
     TRIVY_STATUS="FAILED"
     emit_result "FAIL" 1 "OPS-IMG-TRIVY-001" "false" "false" "Fix HIGH/CRITICAL Trivy OS/Python image findings before release." >&2
     exit 1
