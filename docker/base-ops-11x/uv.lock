@@ -8,20 +8,20 @@ resolution-markers = [
 
 [[package]]
 name = "base-ops-11x-env"
-version = "2.0.0"
+version = "2.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "ops-11x" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "ops-11x", specifier = "==2.0.0" }]
+requires-dist = [{ name = "ops-11x", specifier = "==2.1.0" }]
 
 [[package]]
 name = "ops-11x"
-version = "2.0.0"
+version = "2.1.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/eb/3d/220ead60637f190a124081ba862360b751ba8a3800bb6aabab733686a272/ops_11x-2.0.0.tar.gz", hash = "sha256:8dc0c43f9141df2e403914e00dd40291c950f94094e77cfefad0af4b3dbf7fcc", size = 83222, upload-time = "2026-12-24T15:29:04.613Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f5/73/7a495512f10a6fc1b3cb85e47fccab9273a6e2bca4d8fab472275dd50708/ops_11x-2.1.0.tar.gz", hash = "sha256:abb2fe88db01af961a1625dd6a1de6e1ffc3a176d6c99e412eb0ceec2c783585", size = 95138, upload-time = "2026-12-28T01:33:03.41Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f6/70/fcbb6f0782bcffcdde8792a38612396ab6918f7d5af7a395fa8103e87a27/ops_11x-2.0.0-py3-none-any.whl", hash = "sha256:7701cc47a6a3ed513beb8ad2e1cc0813cbdd982974c5e372c7fbd4e7fda9de27", size = 107086, upload-time = "2026-12-24T15:29:03.206Z" },
+    { url = "https://files.pythonhosted.org/packages/10/9c/49e12be8c7a48047697d2d83d06693ea95e2e89c7c04369e4032371a914a/ops_11x-2.1.0-py3-none-any.whl", hash = "sha256:996655527e2e505c7a5d4a64d2a075ff61f192d8ae6ee6df9d4863a9d6fdca8b", size = 122756, upload-time = "2026-12-28T01:33:02.284Z" },
 ]

@@ -81,7 +81,7 @@ jobs:
       OPS11X_ATTESTATION_HMAC_KEY: ${{ secrets.OPS11X_ATTESTATION_HMAC_KEY }}
       OPS11X_FLEET_HMAC_KEY: ${{ secrets.OPS11X_FLEET_HMAC_KEY }}
       OPS11X_COSIGN_PUBLIC_KEY: ${{ secrets.OPS11X_COSIGN_PUBLIC_KEY }}
-      OPS11X_IMAGE: "sinfallas/base-ops-11x:2.0.0@sha256:9ff60a28930bfddd936eb60946a6033fe77d3b90cca68297c01bd1856d2465b3"
+      OPS11X_IMAGE: "sinfallas/base-ops-11x:2.1.0@sha256:c093b7dc406272d95a5a1ce3ec904f253e8b311c2f52e31a859516980f799838"
     steps:
       - name: Checkout repository (zero persisted credentials)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0

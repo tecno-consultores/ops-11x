@@ -78,7 +78,7 @@ Solo instalas las piezas que tu flujo necesita — son capas complementarias, no
 | :--- | :--- | :--- |
 | **`ops-11x`** ([PyPI](https://pypi.org/project/ops-11x/)) | Motor de reglas y CLI (`0` deps externas) | Usado directamente por humanos/CI **e** invocado por debajo por el servidor MCP en Node (`inspect`, `audit`, `gate`, `runbook`, `bootstrap`, `blast-radius`, `dr-verify`, `drift`, `verify-deploy`). |
 | **`@sinfallas/mcp-ops-11x`** ([npmjs](https://www.npmjs.com/package/@sinfallas/mcp-ops-11x)) | Fachada MCP ligera en Node/TS (`9/9` tools) | Valida rutas/parámetros (`OPS11X_WORKSPACE_ROOTS`) y delega en `ops-11x` (`OPS11X_PYTHON_BIN` → repo → shebang `uv tool`/`pipx` → `python3`). Ver [`mcp-server/README.es.md`](mcp-server/README.es.md). |
-| **`sinfallas/base-ops-11x:2.0.0`** ([Docker Hub](https://hub.docker.com/r/sinfallas/base-ops-11x)) | Caja de herramientas offline aligerada (`UID 10001`, Python `3.15`) | Empaqueta 12 binarios de IaC/seguridad **más** la CLI `ops-11x` (`13` binarios / `15` sondas; cero Ansible/colecciones). |
+| **`sinfallas/base-ops-11x:2.1.0`** ([Docker Hub](https://hub.docker.com/r/sinfallas/base-ops-11x)) | Caja de herramientas offline aligerada (`UID 10001`, Python `3.15`) | Empaqueta 12 binarios de IaC/seguridad **más** la CLI `ops-11x` (`13` binarios / `15` sondas; cero Ansible/colecciones). |
 | **`ops-11x-{target,runner}-host`** ([Launchpad PPA](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff)) | Paquetes `.deb` firmados de roles de host (`2.1.0-1`) | Instalados mediante DEB822 nativo + `myapt` en servidores remotos Ubuntu `24.04`/`26.04` destino y hub runner LAN dual-forge (`Conflicts: gitlab-runner` / `ops-11x-target-host`). |
 
 ---
@@ -86,7 +86,7 @@ Solo instalas las piezas que tu flujo necesita — son capas complementarias, no
 ## 🚀 Canales Oficiales de Distribución
 
 - **Launchpad PPA (payloads `Ubuntu 24.04` / `26.04 LTS` y `Debian 12`):** [`ppa:sinfallas/stuff`](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff) configurado mediante **DEB822 nativo** (`/etc/apt/sources.list.d/sinfallas-stuff.sources` + `/etc/apt/keyrings/sinfallas-stuff.asc`, cero `software-properties-common`) → `apt-get install -y myapt midocker ops-11x-target-host` (o `ops-11x-runner-host`).
-- **Docker Hub (13 Binarios Verificados / 15 Sondas, Cero Ansible):** [`sinfallas/base-ops-11x:2.0.0`](https://hub.docker.com/r/sinfallas/base-ops-11x) (non-root UID `10001`, `--network none`, `0` CVEs HIGH/CRITICAL en Trivy).
+- **Docker Hub (13 Binarios Verificados / 15 Sondas, Cero Ansible):** [`sinfallas/base-ops-11x:2.1.0`](https://hub.docker.com/r/sinfallas/base-ops-11x) (non-root UID `10001`, `--network none`, `0` CVEs HIGH/CRITICAL en Trivy).
 - **CLI Unificada en Python (`ops-11x`):** Python `>= 3.12` stdlib puro (`dependencies = []`) publicada en [PyPI](https://pypi.org/project/ops-11x/) (`uv tool install ops-11x` o `pip install ops-11x`).
 - **Servidor MCP (`@sinfallas/mcp-ops-11x`):** Techo congelado de `9/9` tools (`8` RO/plan/gate/verify + `1` scaffold local opt-in) publicado en [npmjs](https://www.npmjs.com/package/@sinfallas/mcp-ops-11x) (`npx -y @sinfallas/mcp-ops-11x --stdio`).
 

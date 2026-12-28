@@ -102,13 +102,13 @@ teardown() {
 }
 
 @test "Mandate 2: exits 0 on full offline pass (Trivy 0 + 13/13 probes) in human and --json modes" {
-  OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:2.0.0
+  OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:2.1.0
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"[PASS] run-image-lab.sh (OPS-IMG-LAB-000)"* ]]
 
   local fake_cache="${TMP_DIR}/trivy-cache"
   mkdir -p "${fake_cache}/db" "${fake_cache}/java-db"
-  QA11X_TRIVY_CACHE_DIR="${fake_cache}" OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:2.0.0 --json
+  QA11X_TRIVY_CACHE_DIR="${fake_cache}" OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:2.1.0 --json
   [ "${status}" -eq 0 ]
   [[ "${output}" == *'"status":"PASS"'* ]]
   [[ "${output}" == *'"trivy_ok":true'* ]]
@@ -117,7 +117,7 @@ teardown() {
 
   local flat_cache="${TMP_DIR}/trivy-flat"
   mkdir -p "${flat_cache}"
-  QA11X_TRIVY_CACHE_DIR="${flat_cache}" OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:2.0.0 --json
+  QA11X_TRIVY_CACHE_DIR="${flat_cache}" OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:2.1.0 --json
   [ "${status}" -eq 0 ]
 
   OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --skip-trivy --json

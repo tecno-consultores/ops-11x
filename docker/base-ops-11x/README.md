@@ -26,5 +26,5 @@ Verify the image contract offline (`--network none`, non-root `UID != 0`, `0` `/
 ```bash
 make qa-lab-image
 # Or with deterministic JSON output for AI agents:
-./scripts/run-image-lab.sh --image sinfallas/base-ops-11x:2.0.0 --json
+./scripts/run-image-lab.sh --image sinfallas/base-ops-11x:2.1.0 --json
 ```

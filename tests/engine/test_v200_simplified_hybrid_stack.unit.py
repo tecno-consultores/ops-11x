@@ -224,7 +224,7 @@ def test_req_095_req_096_cloud_only_opentofu_and_no_ansible_semaphore() -> None:
     assert "ansible-galaxy" not in df
     assert "ansible-core" not in uv_lock
     assert "ansible-lint" not in uv_lock
-    assert fleet["tag"] == "2.0.0"
+    assert fleet["tag"] == "2.1.0"
     probes = "\n".join(fleet["runtime_probes"])
     assert "ansible-playbook" not in probes
     assert "ansible-lint" not in probes

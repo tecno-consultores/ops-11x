@@ -3,7 +3,7 @@
 # Hardened multi-stage image for sinfallas/base-ops-11x (REQ-044 / REQ-096 / OPS-RULE-ZERO).
 # Assembles pinned static Go/Rust CLI binaries + minimal Python (ops-11x CLI, zero Ansible).
 
-ARG BASE_IMAGE=sinfallas/base-python-uv@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7
+ARG BASE_IMAGE=sinfallas/base-python-uv@sha256:c0603e722bf7883c880ceba441423a2e790203300e686b86bd54ba7c101098e2
 
 FROM ${BASE_IMAGE} AS builder
 
@@ -44,8 +44,8 @@ ARG GITLEAKS_SHA256_ARM64=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62
 ARG GREENMASK_VERSION=0.3.2
 ARG GREENMASK_SHA256_AMD64=99cb64d6f42f897eee54b7c4a8251bd32e2d1201615152f8acf38e3b52640ed7
 ARG GREENMASK_SHA256_ARM64=e8a9ea709d27ef762dcdfff3d25bb1559979148fd2649e7a2c9caffe7b6a79d
-# Note: Keep aligned with docker/base-ops-11x/uv.lock (rotate to 2.1.0 once ops-11x==2.1.0 is published on PyPI).
-ARG OPS11X_VERSION=2.0.0
+# Keep aligned with docker/base-ops-11x/uv.lock (ops-11x==2.1.0 published on PyPI).
+ARG OPS11X_VERSION=2.1.0
 
 ENV TOOL_BIN_DIR=/opt/ops11x/bin \
     VENV_DIR=/opt/ops11x/venv \
