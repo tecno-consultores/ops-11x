@@ -38,3 +38,11 @@ Inject `GLITCHTIP_DATABASE_URL` and `GLITCHTIP_SECRET_KEY` at runtime from `0600
 ### 3. CrowdSec Read-Only Log Acquisition (`OPS-RULE-ZERO`)
 
 `crowdsec` mounts **only** parent log directories read-only (`/var/log/traefik:/var/log/host-traefik:ro` and `/var/log/ops-11x-auth:/var/log/host-auth:ro`) so log rotation never breaks bind mounts. Mounting `/var/run/docker.sock` (even `:ro`) or configuring `source: docker` in `crowdsec-acquis.yaml` is explicitly forbidden and blocked by `OPS-OBS-001`.
+
+### 4. Loopback `/health` Probing for `FROM scratch` Services (`REQ-087` Delta)
+
+`victoriametrics` (`v1.114.0`) and `victorialogs` (`v1.19.0-victorialogs`) are hardened `FROM scratch` binaries (no `/bin/sh` or `wget`), so Docker `CMD-SHELL` healthchecks are intentionally omitted to keep minimal attack surface while preserving container `healthcheck:` blocks on `glitchtip`, `crowdsec`, and `beszel-hub`. Verify liveness externally from the host over loopback:
+
+```bash
+curl -fsS http://127.0.0.1:8428/health && curl -fsS http://127.0.0.1:9428/health
+```

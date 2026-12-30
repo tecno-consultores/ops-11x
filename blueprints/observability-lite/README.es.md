@@ -38,3 +38,11 @@ Inyecta `GLITCHTIP_DATABASE_URL` y `GLITCHTIP_SECRET_KEY` en tiempo de ejecució
 ### 3. Adquisición de Logs Solo Lectura en CrowdSec (`OPS-RULE-ZERO`)
 
 `crowdsec` monta **únicamente** los directorios padre de logs en modo solo lectura (`/var/log/traefik:/var/log/host-traefik:ro` y `/var/log/ops-11x-auth:/var/log/host-auth:ro`) para tolerar rotación `logrotate`. Montar `/var/run/docker.sock` (incluso `:ro`) o configurar `source: docker` en `crowdsec-acquis.yaml` está explícitamente prohibido y bloqueado por `OPS-OBS-001`.
+
+### 4. Sondeo `/health` en Loopback para Servicios `FROM scratch` (Delta `REQ-087`)
+
+`victoriametrics` (`v1.114.0`) y `victorialogs` (`v1.19.0-victorialogs`) son binarios endurecidos `FROM scratch` (sin `/bin/sh` ni `wget`), por lo que se omiten los `healthcheck:` `CMD-SHELL` para mantener superficie mínima mientras `glitchtip`, `crowdsec` y `beszel-hub` conservan sus bloques `healthcheck:` nativos. Verifica salud desde el host vía loopback:
+
+```bash
+curl -fsS http://127.0.0.1:8428/health && curl -fsS http://127.0.0.1:9428/health
+```

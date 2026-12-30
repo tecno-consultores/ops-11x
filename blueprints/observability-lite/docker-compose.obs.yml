@@ -32,11 +32,8 @@ services:
     volumes:
       - "./prometheus-scrape.yml:/etc/prometheus/prometheus.yml:ro"
       - "${OPS11X_OBS_DATA_DIR:-/var/lib/ops-11x/obs}/vm:/victoria-metrics-data:rw"
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8428/health >/dev/null || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+    # FROM scratch lacks /bin/sh and wget (REQ-087 Delta Spec / Curia D-03 OPT-A):
+    # probe http://127.0.0.1:8428/health from host/monitoring instead of CMD-SHELL.
     networks:
       - obs_internal
 
@@ -61,11 +58,8 @@ services:
       - "127.0.0.1:9428:9428"
     volumes:
       - "${OPS11X_OBS_DATA_DIR:-/var/lib/ops-11x/obs}/vl:/victoria-logs-data:rw"
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9428/health >/dev/null || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+    # FROM scratch lacks /bin/sh and wget (REQ-087 Delta Spec / Curia D-03 OPT-A):
+    # probe http://127.0.0.1:9428/health from host/monitoring instead of CMD-SHELL.
     networks:
       - obs_internal
 

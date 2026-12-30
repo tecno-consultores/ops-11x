@@ -315,6 +315,10 @@ def test_req_107_pinned_dockerfile_real_healthchecks_and_tofu_test() -> None:
         REPO_ROOT / "blueprints/observability-lite/docker-compose.obs.yml"
     ).read_text(encoding="utf-8")
     assert "test -d /" not in obs_compose
+    # Human-approved Delta Spec (REQ-087 / Curia D-03 OPT-A): FROM scratch Victoria* omit broken CMD-SHELL wget
+    assert "wget -qO- http://127.0.0.1:8428/health" not in obs_compose
+    assert "wget -qO- http://127.0.0.1:9428/health" not in obs_compose
+    assert obs_compose.count("    healthcheck:") == 3
     assert (
         REPO_ROOT
         / "blueprints/opentofu/modules/inventory_output/tests/inventory_output.tftest.hcl"
