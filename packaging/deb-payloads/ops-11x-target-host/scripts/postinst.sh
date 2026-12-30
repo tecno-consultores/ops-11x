@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# Post-install payload helper for ops-11x-target-host (manual Launchpad.net .deb v2.1.0).
+# Post-install payload helper for ops-11x-target-host (manual Launchpad.net .deb v2.1.1).
 set -euo pipefail
 
 readonly ROOT_PREFIX="${OPS11X_ROOT_PREFIX:-}"

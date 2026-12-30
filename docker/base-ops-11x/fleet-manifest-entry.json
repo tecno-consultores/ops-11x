@@ -4,9 +4,9 @@
   "group": "ops-11x",
   "source_dir": "docker/base-ops-11x",
   "repo": "sinfallas/base-ops-11x",
-  "tag": "2.1.0",
-  "digest": "sha256:c093b7dc406272d95a5a1ce3ec904f253e8b311c2f52e31a859516980f799838",
-  "digest_rotation_note": "Slimmed v2.1.0 manifest (13 embedded tools incl. ops-11x==2.1.0 on base-python-uv@sha256:c0603e72, zero Ansible/collections, 15/15 runtime probes); published digest rotated to sha256:c093b7dc406272d95a5a1ce3ec904f253e8b311c2f52e31a859516980f799838 (N-1 rollback: sha256:9ff60a28930bfddd936eb60946a6033fe77d3b90cca68297c01bd1856d2465b3).",
+  "tag": "2.1.1",
+  "digest": "sha256:98ee9e98f5b11ba595d87a852d029dbd547f6477bbfcf384f17bd89a4369adbf",
+  "digest_rotation_note": "Slimmed v2.1.1 manifest (13 embedded tools incl. ops-11x==2.1.1 on base-python-uv@sha256:c0603e72, fixed 64-hex GREENMASK_SHA256_ARM64, zero Ansible/collections, 15/15 runtime probes, Trivy 0 HIGH/CRITICAL); published digest rotated to sha256:98ee9e98f5b11ba595d87a852d029dbd547f6477bbfcf384f17bd89a4369adbf (N-1 rollback: sha256:c093b7dc406272d95a5a1ce3ec904f253e8b311c2f52e31a859516980f799838).",
   "required_platforms": [
     "linux/amd64",
     "linux/arm64"

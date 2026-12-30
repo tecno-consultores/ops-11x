@@ -225,7 +225,7 @@ def test_req_095_req_096_cloud_only_opentofu_and_no_ansible_semaphore() -> None:
     assert "ansible-galaxy" not in df
     assert "ansible-core" not in uv_lock
     assert "ansible-lint" not in uv_lock
-    assert fleet["tag"] == "2.1.0"
+    assert fleet["tag"] == "2.1.1"
     probes = "\n".join(fleet["runtime_probes"])
     assert "ansible-playbook" not in probes
     assert "ansible-lint" not in probes
@@ -239,13 +239,13 @@ def test_req_095_req_096_cloud_only_opentofu_and_no_ansible_semaphore() -> None:
 
 
 def test_req_097_req_098_req_104_hardened_deb_payloads_manifests() -> None:
-    """REQ-097, REQ-098, REQ-104, REQ-111, REQ-113: Symmetric 2.1.0-1 .deb payloads keep strictly 2 packages & Conflicts."""
+    """REQ-097, REQ-098, REQ-104, REQ-111, REQ-113: Symmetric 2.1.1-1 .deb payloads keep strictly 2 packages & Conflicts."""
     t_dir = REPO_ROOT / "packaging/deb-payloads/ops-11x-target-host"
     r_dir = REPO_ROOT / "packaging/deb-payloads/ops-11x-runner-host"
     t_man = json.loads((t_dir / "MANIFEST.json").read_text(encoding="utf-8"))
     r_man = json.loads((r_dir / "MANIFEST.json").read_text(encoding="utf-8"))
 
-    assert t_man["version"] == "2.1.0-1"
+    assert t_man["version"] == "2.1.1-1"
     assert "gitlab-runner" in t_man["conflicts"]
     assert "gitlab-runner" in t_man["breaks"]
     for item in t_man["files"]:
@@ -268,7 +268,7 @@ def test_req_097_req_098_req_104_hardened_deb_payloads_manifests() -> None:
     assert "/var/run/docker.sock" not in fb_compose
     assert "myoung34/github-runner" in fb_compose
 
-    assert r_man["version"] == "2.1.0-1"
+    assert r_man["version"] == "2.1.1-1"
     assert "ops-11x-target-host" in r_man["conflicts"]
     for item in r_man["files"]:
         assert (r_dir / item["source"]).is_file(), (
@@ -949,7 +949,7 @@ def test_req_101_verify_deploy_envelope_mutation_hardening(
     assert _SPY_CAPTURED["req"] == (
         "GET",
         "/healthz",
-        {"User-Agent": "ops-11x-verify-deploy/2.1.0"},
+        {"User-Agent": "ops-11x-verify-deploy/2.1.1"},
     )
     assert _SPY_CAPTURED["read_n"] == 4096
     assert _SPY_CAPTURED["closed"] is True
@@ -1017,7 +1017,7 @@ def test_req_101_verify_deploy_envelope_mutation_hardening(
 
 def test_req_102_req_103_v200_freeze_historical_snapshots_and_mcp_ceiling() -> None:
     """REQ-102, REQ-103 & REQ-120: v2.1.0 contract freeze matches live artifacts; v1.0.0, v1.1.0 & v2.0.0 remain intact."""
-    assert engine.__version__ == "2.1.0"
+    assert engine.__version__ == "2.1.1"
     for hist in ("contracts/v1.0.0-freeze.json", "contracts/v1.1.0-freeze.json"):
         doc = json.loads((REPO_ROOT / hist).read_text(encoding="utf-8"))
         assert doc["mcp_tools_ceiling"] == 8

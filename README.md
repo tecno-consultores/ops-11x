@@ -78,15 +78,15 @@ You only install the pieces your workflow needs — they are complementary layer
 | :--- | :--- | :--- |
 | **`ops-11x`** ([PyPI](https://pypi.org/project/ops-11x/)) | Core rule engine & CLI (`0` external deps) | Used directly by humans/CI **and** invoked underneath by the Node MCP server (`inspect`, `audit`, `gate`, `runbook`, `bootstrap`, `blast-radius`, `dr-verify`, `drift`, `verify-deploy`). |
 | **`@sinfallas/mcp-ops-11x`** ([npmjs](https://www.npmjs.com/package/@sinfallas/mcp-ops-11x)) | Thin Node/TS MCP facade (`9/9` tools) | Validates paths/args (`OPS11X_WORKSPACE_ROOTS`) and delegates to `ops-11x` (`OPS11X_PYTHON_BIN` → repo → `uv tool`/`pipx` shebang → `python3`). See [`mcp-server/README.md`](mcp-server/README.md). |
-| **`sinfallas/base-ops-11x:2.1.0`** ([Docker Hub](https://hub.docker.com/r/sinfallas/base-ops-11x)) | Slim offline Rule Zero toolbox (`UID 10001`, Python `3.15`) | Bundles 12 IaC/security binaries **plus** `ops-11x` CLI (`13` binaries / `15` probes; zero Ansible/collections). |
-| **`ops-11x-{target,runner}-host`** ([Launchpad PPA](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff)) | Signed host-role `.deb` packages (`2.1.0-1`) | Installed via native DEB822 + `myapt` on remote Ubuntu `24.04`/`26.04` target and dual-forge LAN runner hosts (`Conflicts: gitlab-runner` / `ops-11x-target-host`). |
+| **`sinfallas/base-ops-11x:2.1.1`** ([Docker Hub](https://hub.docker.com/r/sinfallas/base-ops-11x)) | Slim offline Rule Zero toolbox (`UID 10001`, Python `3.15`) | Bundles 12 IaC/security binaries **plus** `ops-11x` CLI (`13` binaries / `15` probes; zero Ansible/collections). |
+| **`ops-11x-{target,runner}-host`** ([Launchpad PPA](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff)) | Signed host-role `.deb` packages (`2.1.1-1`) | Installed via native DEB822 + `myapt` on remote Ubuntu `24.04`/`26.04` target and dual-forge LAN runner hosts (`Conflicts: gitlab-runner` / `ops-11x-target-host`). |
 
 ---
 
 ## 🚀 Official Distribution Channels
 
 - **Launchpad PPA (`Ubuntu 24.04` / `26.04 LTS` & `Debian 12` payloads):** [`ppa:sinfallas/stuff`](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff) configured via native **DEB822** (`/etc/apt/sources.list.d/sinfallas-stuff.sources` + `/etc/apt/keyrings/sinfallas-stuff.asc`, zero `software-properties-common`) → `apt-get install -y myapt midocker ops-11x-target-host` (or `ops-11x-runner-host`).
-- **Docker Hub (13 Verified Binaries / 15 Probes, Zero Ansible):** [`sinfallas/base-ops-11x:2.1.0`](https://hub.docker.com/r/sinfallas/base-ops-11x) (non-root UID `10001`, `--network none`, `0` HIGH/CRITICAL Trivy CVEs).
+- **Docker Hub (13 Verified Binaries / 15 Probes, Zero Ansible):** [`sinfallas/base-ops-11x:2.1.1`](https://hub.docker.com/r/sinfallas/base-ops-11x) (non-root UID `10001`, `--network none`, `0` HIGH/CRITICAL Trivy CVEs).
 - **Unified Python CLI (`ops-11x`):** Pure Python `>= 3.12` stdlib (`dependencies = []`) published on [PyPI](https://pypi.org/project/ops-11x/) (`uv tool install ops-11x` or `pip install ops-11x`).
 - **MCP Server (`@sinfallas/mcp-ops-11x`):** Frozen `9/9` tool ceiling (`8` RO/plan/gate/verify + `1` opt-in local scaffold) published on [npmjs](https://www.npmjs.com/package/@sinfallas/mcp-ops-11x) (`npx -y @sinfallas/mcp-ops-11x --stdio`).
 
@@ -94,7 +94,7 @@ You only install the pieces your workflow needs — they are complementary layer
 
 ## 🗺️ Project Status & Documentation
 
-- **Current Release:** `v2.1.0` (Full Audit Remediation, Unified Host `.env` / Least-Privilege `sudoers` / Profile C `deploy-zstd` / Fail-Closed Cosign, Real-World Integration QA & `kcov` 9/9, `OPS-GH-001..004`, Frozen `ops-verify-deploy.schema.json` & `contracts/v2.1.0-freeze.json` — building on [ADR-0002](docs/adr/0002-simplified-hybrid-stack-no-ansible-cloud-tofu.md))
+- **Current Release:** `v2.1.1` (Full QA-11X Convergence Loop Hardening, `GREENMASK_SHA256_ARM64` 64-Hex Fix, `REQ-087` `FROM scratch` Observability Delta Spec, Unified Host `.env` / Least-Privilege `sudoers` / Profile C `deploy-zstd` / Fail-Closed Cosign, Real-World Integration QA & `kcov` 9/9, `OPS-GH-001..004`, Frozen `ops-verify-deploy.schema.json` & `contracts/v2.1.0-freeze.json` — building on [ADR-0002](docs/adr/0002-simplified-hybrid-stack-no-ansible-cloud-tofu.md))
 - **Frozen Contracts Ledger:** [CONTRACTS.md](CONTRACTS.md) ([ES](CONTRACTS.es.md)) · [contracts/v2.1.0-freeze.json](contracts/v2.1.0-freeze.json) · [v2.0.0](contracts/v2.0.0-freeze.json) · [v1.1.0](contracts/v1.1.0-freeze.json) · [v1.0.0](contracts/v1.0.0-freeze.json)
 - **Integration Guide:** [docs/guides/integration-guide.md](docs/guides/integration-guide.md) ([ES](docs/guides/integration-guide.es.md))
 - **CI Workflow:** [.github/workflows/qa-11x-pr.yml](.github/workflows/qa-11x-pr.yml)

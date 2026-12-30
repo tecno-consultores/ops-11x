@@ -4,7 +4,7 @@
     {
       "qa-11x": {
         "standard": "QA-11X v3.27",
-        "version": "2.1.0",
+        "version": "2.1.1",
         "project": "ops-11x",
         "tier": "enterprise",
         "owner": "Tecno Consultores"
@@ -13,7 +13,7 @@
   ],
   "unique-id": "ops-11x-architecture",
   "name": "ops-11x Sovereign Infrastructure & Secure Delivery Architecture (FINOS CALM)",
-  "description": "Declarative trust-boundary architecture for tecno-consultores/ops-11x v2.1.0 separating untrusted app repositories (GitLab CI & GitHub Actions) from 1-LXC LAN Runner Hubs, manual SSH forced-command deploy gates (deploy|rollback|deploy-zstd), cloud-only OpenTofu (AWS/Azure), Proxmox REST MCP, Launchpad .deb 2.1.0-1 target hosts, and read-only verify-deploy.",
+  "description": "Declarative trust-boundary architecture for tecno-consultores/ops-11x v2.1.1 separating untrusted app repositories (GitLab CI & GitHub Actions) from 1-LXC LAN Runner Hubs, manual SSH forced-command deploy gates (deploy|rollback|deploy-zstd), cloud-only OpenTofu (AWS/Azure), Proxmox REST MCP, Launchpad .deb 2.1.1-1 target hosts, and read-only verify-deploy.",
   "nodes": [
     {
       "unique-id": "gitlab-app-repo",
@@ -30,14 +30,14 @@
     {
       "unique-id": "isolated-runner-node",
       "node-type": "service",
-      "name": "Dual-Forge LAN Runner Hub (ops-11x-runner-host 2.1.0-1)",
+      "name": "Dual-Forge LAN Runner Hub (ops-11x-runner-host 2.1.1-1)",
       "description": "Dedicated 1-LXC LAN Runner Hub (outbound HTTPS 443 only, zero inbound ports) running GitLab Docker executor (CI_SERVER_TOKEN env, disable_entrypoint_overwrite) and digest-pinned ephemeral GitHub Actions self-hosted runners with zero /var/run/docker.sock mounts."
     },
     {
       "unique-id": "ops-11x-mcp-engine",
       "node-type": "service",
       "name": "ops-11x Read-Only MCP Server (9/9 Tools) & Python >= 3.12 Engine",
-      "description": "Offline/RO verification engine (@sinfallas/mcp-ops-11x v2.1.0 + pure Python stdlib) performing topology inspection, SARIF 2.1.0 hardening audits, deploy gate evaluation, runbook generation, and schema-frozen verify_live_deployment with zero embedded SSH or live tofu apply."
+      "description": "Offline/RO verification engine (@sinfallas/mcp-ops-11x v2.1.1 + pure Python stdlib) performing topology inspection, SARIF 2.1.0 hardening audits, deploy gate evaluation, runbook generation, and schema-frozen verify_live_deployment with zero embedded SSH or live tofu apply."
     },
     {
       "unique-id": "deploy-gate-control",
@@ -48,8 +48,8 @@
     {
       "unique-id": "target-host-proxy",
       "node-type": "service",
-      "name": "Target Host Reverse Proxy & Hardened Role (ops-11x-target-host 2.1.0-1)",
-      "description": "Hardened Ubuntu 24.04/26.04 target host (ops-11x-target-host 2.1.0-1, Conflicts: gitlab-runner, CIS SSH/sysctl drop-ins, PermitUserRC no, ops-11x-host-init /etc/ops-11x/apps.d/*.env) exposing only TLS + OSHP endpoints."
+      "name": "Target Host Reverse Proxy & Hardened Role (ops-11x-target-host 2.1.1-1)",
+      "description": "Hardened Ubuntu 24.04/26.04 target host (ops-11x-target-host 2.1.1-1, Conflicts: gitlab-runner, CIS SSH/sysctl drop-ins, PermitUserRC no, ops-11x-host-init /etc/ops-11x/apps.d/*.env) exposing only TLS + OSHP endpoints."
     },
     {
       "unique-id": "target-host-app",
@@ -103,7 +103,7 @@
       "unique-id": "k8s-helm-gitops",
       "node-type": "service",
       "name": "Optional Layer 2 Kubernetes/Helm & Manual GitOps (ArgoCD/Flux)",
-      "description": "Multi-release hardened Helm v2 chart (v2.1.0) enforcing Pod Security Admission restricted, lowercase @sha256 pinning, Traefik OSHP Middleware CRD, default-deny NetworkPolicy, and manual production GitOps promotion gates (OPS-K8S-001..003)."
+      "description": "Multi-release hardened Helm v2 chart (v2.1.1) enforcing Pod Security Admission restricted, lowercase @sha256 pinning, Traefik OSHP Middleware CRD, default-deny NetworkPolicy, and manual production GitOps promotion gates (OPS-K8S-001..003)."
     },
     {
       "unique-id": "sovereign-ai-gateway",

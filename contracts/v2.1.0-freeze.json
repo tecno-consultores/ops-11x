@@ -22,9 +22,9 @@
     "schemas/ops-blast-radius.schema.json": "6c34f6556667c4dfbb3456f6b7857acc035368eab80a84e6bb609cb43d6a1afe",
     "schemas/ops-dr-report.schema.json": "9fbd1c93bbedf94f730d6c9d6a0f0ef182721290d1a56f837df6d690441a9687",
     "schemas/ops-verify-deploy.schema.json": "e16bcb049537d3cb7d31e58d1c3fb9f7ba29231f973c799c0636a6ca982944f8",
-    "docker/base-ops-11x/fleet-manifest-entry.json": "94527285f7838bcd681688965ee1f3a7e894a3facebef16c7b324c8f82632653",
-    "architecture/ops-11x.calm.json": "3073e88936e02f184d735c2e78549016c5219b1216b61c96ecba13c2ae7180c6",
+    "docker/base-ops-11x/fleet-manifest-entry.json": "5bc949012d7c924a75314cfd5734655e49647b1e1800ce02d23fd652552be2ea",
+    "architecture/ops-11x.calm.json": "974dd31fba9c091675a38380087d698a63da7eea8d0ce062343c7ef1b01e5928",
     "mcp-server/src/server.ts": "3404b5c502c04e9a2c2330f899c1baa43fadd04d7951803cedaab9b1aaf50415",
-    "engine/__init__.py": "00700f9a5ce78e1b964dd0352336182a2c7f861e286d4bae80e97a1d3851878f"
+    "engine/__init__.py": "efbf59bb550e427a92edc94a067311c24ea833ba3e98ccdd71691991c8856222"
   }
 }

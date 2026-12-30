@@ -12,7 +12,7 @@ spec:
   project: ops11x-production
   source:
     repoURL: https://gitlab.internal.invalid/ops/client-ops.git
-    targetRevision: v2.1.0
+    targetRevision: v2.1.1
     path: blueprints/k8s-helm/charts/ops11x-app
     helm:
       valueFiles:

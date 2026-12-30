@@ -11,6 +11,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-30
+
+### Publicación y Distribución (`v2.1.1`)
+- **Paridad Multicanal y Rotación de Digest:** Publicados `ops-11x==2.1.1` en PyPI, `@sinfallas/mcp-ops-11x@2.1.1` en npmjs, `io.github.tecno-consultores/mcp-ops-11x@2.1.1` en el Official MCP Registry y `sinfallas/base-ops-11x:2.1.1` (`sha256:98ee9e98f5b11ba595d87a852d029dbd547f6477bbfcf384f17bd89a4369adbf`, `linux/amd64`, Trivy `0 HIGH/CRITICAL`, `13/13` binarios / `15/15` sondas, reteniendo `2.1.0@sha256:c093b7dc...` como rollback `N-1`) en Docker Hub; sincronizados `packaging/deb-payloads/` (`2.1.1-1`), espejos Launchpad PPA (`ppa:sinfallas/stuff`), `docker/base-ops-11x/uv.lock` y checksums activos en `contracts/v2.1.0-freeze.json` (snapshots históricos `v1.0.0`, `v1.1.0` y `v2.0.0` intactos).
+
 ### Seguridad y Endurecimiento (Bucle de Convergencia Ronda 2 — Oleada `HIGH` Residual y `MEDIUM`)
 - **Delta de Healthchecks `FROM scratch` en Observabilidad (`REQ-087` / Curia `D-03` `OPT-A` Aprobado):** Retirados los `healthcheck:` `CMD-SHELL wget` no funcionales de los binarios `FROM scratch` `victoriametrics` (`v1.114.0`) y `victorialogs` (`v1.19.0-victorialogs`) en `blueprints/observability-lite/docker-compose.obs.yml`, preservados los `healthcheck:` activos en `glitchtip`, `crowdsec` y `beszel-hub`, documentado el sondeo loopback `127.0.0.1:{8428,9428}/health` en `blueprints/observability-lite/README.{md,es.md}`, actualizado `REQ-087` en `docs/specs/features/v110-audit-hardening-and-release-freeze.spec.md` y añadida prueba de regresión en `tests/engine/test_ola0_hardening.unit.py`.
 - **Pin de Cadena de Suministro en Dockerfile (`REQ-107` / Hallazgo del Lab Ground-Truth):** Restaurado el dígito hexadecimal final faltante en `ARG GREENMASK_SHA256_ARM64` (`v0.3.2` `linux/arm64`, SHA-256 completo de 64 hex `e8a9ea70...7b6a79d2`) en `docker/base-ops-11x/Dockerfile` y añadida prueba de regresión validando que los `22/22` `*_SHA256_{AMD64,ARM64}` son digests hexadecimales válidos de 64 caracteres no sintéticos.

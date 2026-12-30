@@ -11,6 +11,6 @@
 
 | Hito | Nombre | Especificación / Blueprint | Estado | Progreso |
 | :--- | :--- | :--- | :---: | :---: |
-| `v2.1.1` | Imagen Base Multi-Arch `linux/arm64` y Rotación de Publicación de Paquetes (`sinfallas/base-ops-11x:2.1.0` `linux/arm64` junto a `linux/amd64` ya publicada, PyPI `ops-11x==2.1.0`, npm `@sinfallas/mcp-ops-11x@2.1.0`, Launchpad `.deb` `2.1.0-1`) | Rotación de digests tras publicación vía `qa-11x-fleet-sync` siguiendo `SPEC-V210-AUDIT-REMEDIATION-AND-REAL-QA` | Planificado | `0%` |
+| `v2.1.2` | Promoción de Imagen Base Multi-Arch `linux/arm64` (`sinfallas/base-ops-11x` manifiesto `linux/arm64` nativo junto a `linux/amd64` publicado desde un host ARM64 o con `qemu-aarch64` `binfmt_misc`) | Rotación multi-arch de digests tras publicación vía `qa-11x-fleet-sync` siguiendo `SPEC-V210-AUDIT-REMEDIATION-AND-REAL-QA` | Planificado | `0%` |
 
-> *Todos los hitos `v0.1.0`–`v2.1.0` fueron graduados en [`CHANGELOG.es.md`](CHANGELOG.es.md), y los contratos congelados se documentan en [`CONTRACTS.es.md`](CONTRACTS.es.md).*
+> *Todos los hitos `v0.1.0`–`v2.1.1` fueron graduados en [`CHANGELOG.es.md`](CHANGELOG.es.md), y los contratos congelados se documentan en [`CONTRACTS.es.md`](CONTRACTS.es.md).*

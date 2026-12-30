@@ -17,7 +17,7 @@ check_interval = 3
     "QA_OFFLINE=1"
   ]
   [runners.docker]
-    image = "sinfallas/base-ops-11x:2.1.0@sha256:c093b7dc406272d95a5a1ce3ec904f253e8b311c2f52e31a859516980f799838"
+    image = "sinfallas/base-ops-11x:2.1.1@sha256:98ee9e98f5b11ba595d87a852d029dbd547f6477bbfcf384f17bd89a4369adbf"
     privileged = false
     disable_entrypoint_overwrite = true
     oom_kill_disable = false

@@ -294,7 +294,7 @@ def test_audit_drift_live_probe_sarif_fields_and_cli_envelopes(
     assert _FakeConn.recorded["req"] == (
         "HEAD",
         "/status",
-        {"User-Agent": "ops-11x-drift-ro/2.1.0"},
+        {"User-Agent": "ops-11x-drift-ro/2.1.1"},
     )
     assert probe["target"] == "https://example.org/status"
     assert probe["tls_version"] == "TLSv1.3"

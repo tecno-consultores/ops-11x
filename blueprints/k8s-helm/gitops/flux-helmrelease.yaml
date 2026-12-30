@@ -10,7 +10,7 @@ spec:
   interval: 10m
   url: https://gitlab.internal.invalid/ops/client-ops.git
   ref:
-    tag: v2.1.0
+    tag: v2.1.1
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease

@@ -11,6 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-30
+
+### Release & Distribution (`v2.1.1`)
+- **Multi-Channel Release Parity & Digest Rotation:** Published `ops-11x==2.1.1` to PyPI, `@sinfallas/mcp-ops-11x@2.1.1` to npmjs, `io.github.tecno-consultores/mcp-ops-11x@2.1.1` to the Official MCP Registry, and `sinfallas/base-ops-11x:2.1.1` (`sha256:98ee9e98f5b11ba595d87a852d029dbd547f6477bbfcf384f17bd89a4369adbf`, `linux/amd64`, Trivy `0 HIGH/CRITICAL`, `13/13` binaries / `15/15` probes, retaining `2.1.0@sha256:c093b7dc...` as `N-1` rollback) to Docker Hub; synchronized `packaging/deb-payloads/` (`2.1.1-1`), Launchpad PPA mirrors (`ppa:sinfallas/stuff`), `docker/base-ops-11x/uv.lock`, and active `contracts/v2.1.0-freeze.json` checksums (historical `v1.0.0`, `v1.1.0`, and `v2.0.0` snapshots untouched).
+
 ### Security & Hardening (Convergence Loop Round 2 — Residual `HIGH` & `MEDIUM` Wave)
 - **Observability `FROM scratch` Healthcheck Delta (`REQ-087` / Human-Approved Curia `D-03` `OPT-A`):** Removed non-functional `CMD-SHELL wget` healthchecks from `FROM scratch` `victoriametrics` (`v1.114.0`) and `victorialogs` (`v1.19.0-victorialogs`) in `blueprints/observability-lite/docker-compose.obs.yml`, preserved working `healthcheck:` blocks on `glitchtip`, `crowdsec`, and `beszel-hub`, documented host loopback `127.0.0.1:{8428,9428}/health` probing in `blueprints/observability-lite/README.{md,es.md}`, updated `REQ-087` in `docs/specs/features/v110-audit-hardening-and-release-freeze.spec.md`, and added regression proof in `tests/engine/test_ola0_hardening.unit.py`.
 - **Dockerfile Supply-Chain Pin (`REQ-107` / Ground-Truth Lab Catch):** Restored the missing trailing hex digit on `ARG GREENMASK_SHA256_ARM64` (`v0.3.2` `linux/arm64` full 64-hex SHA-256 `e8a9ea70...7b6a79d2`) in `docker/base-ops-11x/Dockerfile` and added a regression test asserting all `22/22` `*_SHA256_{AMD64,ARM64}` ARGs are non-synthetic 64-char lowercase hex digests.

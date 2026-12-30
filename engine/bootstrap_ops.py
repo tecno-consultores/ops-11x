@@ -39,7 +39,7 @@ _DOWNLOAD_ART_SHA = (
 )
 _OPS_TEMPLATES_WF = "tecno-consultores/ops-11x-templates/.github/workflows"
 _OPS_TEMPLATES_SHA = "8bd019f000000000000000000000000000000000 # v2.1.0"
-_BASH_IMG = "sinfallas/base-ops-11x:2.1.0@sha256:c093b7dc406272d95a5a1ce3ec904f253e8b311c2f52e31a859516980f799838"
+_BASH_IMG = "sinfallas/base-ops-11x:2.1.1@sha256:98ee9e98f5b11ba595d87a852d029dbd547f6477bbfcf384f17bd89a4369adbf"
 _BUILDKIT_IMG = "moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
 
 _GITLAB_INCLUDE_MAP: dict[str, tuple[str, str]] = {

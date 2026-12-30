@@ -112,7 +112,7 @@ teardown() {
 
 @test "Mandate 2: exits 0 on full offline pass (Trivy 0 + 13/13 probes) in human and --json modes" {
   : >"${DOCKER_LOG}"
-  OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:2.1.0
+  OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:2.1.1
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"[PASS] run-image-lab.sh (OPS-IMG-LAB-000)"* ]]
   grep -qF "DOCKER:image inspect aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36" "${DOCKER_LOG}"
@@ -138,7 +138,7 @@ teardown() {
 
   local fake_cache="${TMP_DIR}/trivy-cache"
   mkdir -p "${fake_cache}/db" "${fake_cache}/java-db"
-  QA11X_TRIVY_CACHE_DIR="${fake_cache}" OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:2.1.0 --json
+  QA11X_TRIVY_CACHE_DIR="${fake_cache}" OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:2.1.1 --json
   [ "${status}" -eq 0 ]
   [[ "${output}" == *'"status":"PASS"'* ]]
   [[ "${output}" == *'"trivy_ok":true'* ]]
@@ -147,7 +147,7 @@ teardown() {
 
   local flat_cache="${TMP_DIR}/trivy-flat"
   mkdir -p "${flat_cache}"
-  QA11X_TRIVY_CACHE_DIR="${flat_cache}" OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:2.1.0 --json
+  QA11X_TRIVY_CACHE_DIR="${flat_cache}" OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:2.1.1 --json
   [ "${status}" -eq 0 ]
 
   OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --skip-trivy --json

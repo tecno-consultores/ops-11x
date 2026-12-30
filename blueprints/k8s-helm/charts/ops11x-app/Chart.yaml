@@ -5,5 +5,5 @@ apiVersion: v2
 name: ops11x-app
 description: Sovereign hardened application chart enforcing Kubernetes Pod Security restricted, @sha256 pinning, real Traefik OSHP Middleware, and default-deny NetworkPolicy.
 type: application
-version: 2.1.0
-appVersion: "2.1.0"
+version: 2.1.1
+appVersion: "2.1.1"
