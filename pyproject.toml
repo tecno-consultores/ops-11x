@@ -118,6 +118,7 @@ only_mutate = [
     "engine/_topology_schema.py",
     "engine/_topology_nodes.py",
     "engine/_sarif_rules.py",
+    "engine/_gitlab_gates.py",
     "engine/_gitlab_rules.py",
     "engine/_github_rules.py",
     "engine/_external_scanners.py",

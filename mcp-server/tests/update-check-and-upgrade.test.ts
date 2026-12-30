@@ -704,6 +704,156 @@ describe("REQ-092..REQ-093: safeRegistryFetch, probeNpmUpdateCheck, probePypiUpd
       };
       assert.equal(nonErrReport.update_check.pypi.current_version, PYPI_VERSION_NOT_INSTALLED);
       assert.equal(nonErrReport.update_check.version_drift_local, true);
+
+      // R2B-M04: runCli forwards resolvePythonFn and probePythonVersionFn to runUpgradeCli
+      let cliResolveCalled = false;
+      let cliProbeCalled = false;
+      let cliUpgOut = "";
+      const cliUpgRc = await runCli({
+        argv: ["upgrade", "--dry-run", "--json"],
+        isTTY: false,
+        env: {},
+        homeDir: tmp,
+        npmCurrentVersion: PACKAGE_VERSION,
+        npmDnsLookupFn: PUBLIC_DNS,
+        npmFetchFn: async () =>
+          new Response(JSON.stringify({ version: PACKAGE_VERSION }), { status: 200 }),
+        pypiDnsLookupFn: PUBLIC_DNS,
+        pypiFetchFn: async () =>
+          new Response(JSON.stringify({ info: { version: PACKAGE_VERSION } }), { status: 200 }),
+        resolvePythonFn: () => {
+          cliResolveCalled = true;
+          return { pythonBin: "/usr/bin/python3", useRepoPythonPath: false };
+        },
+        probePythonVersionFn: async () => {
+          cliProbeCalled = true;
+          return { ok: true, version: "2.0.0" };
+        },
+        writeStdout: (s) => {
+          cliUpgOut += s;
+        },
+        writeStderr: () => {},
+        startStdio: async () => undefined,
+      });
+      assert.equal(cliUpgRc, 0);
+      assert.equal(cliResolveCalled, true);
+      assert.equal(cliProbeCalled, true);
+      const cliUpgReport = JSON.parse(cliUpgOut) as {
+        update_check: {
+          pypi: { status: string; current_version: string; update_available: boolean };
+          version_drift_local: boolean;
+        };
+      };
+      assert.equal(cliUpgReport.update_check.pypi.current_version, "2.0.0");
+      assert.equal(cliUpgReport.update_check.pypi.status, "update_available");
+      assert.equal(cliUpgReport.update_check.pypi.update_available, true);
+      assert.equal(cliUpgReport.update_check.version_drift_local, true);
+
+      // A2-08: doctor --live reports DEGRADED + OPS-DOCTOR-WARN on npm or PyPI registry error, PASS when OK or --offline
+      let npmErrDocOut = "";
+      const npmErrDocRc = await runDoctorCli({
+        argv: ["--live", "--json"],
+        env: {},
+        homeDir: tmp,
+        npmDnsLookupFn: PUBLIC_DNS,
+        npmFetchFn: async () => new Response("unavailable", { status: 503 }),
+        pypiDnsLookupFn: PUBLIC_DNS,
+        pypiFetchFn: async () =>
+          new Response(JSON.stringify({ info: { version: PACKAGE_VERSION } }), { status: 200 }),
+        resolvePythonFn: () => ({ pythonBin: "/usr/bin/python3", useRepoPythonPath: false }),
+        probePythonVersionFn: async () => ({ ok: true, version: PACKAGE_VERSION }),
+        writeStdout: (s) => {
+          npmErrDocOut += s;
+        },
+        writeStderr: () => {},
+      });
+      assert.equal(npmErrDocRc, 0);
+      const npmErrDoc = JSON.parse(npmErrDocOut) as {
+        status: string;
+        diagnostic_code: string;
+        update_check: { npm: { status: string }; pypi: { status: string } };
+      };
+      assert.equal(npmErrDoc.status, "DEGRADED");
+      assert.equal(npmErrDoc.diagnostic_code, "OPS-DOCTOR-WARN");
+      assert.equal(npmErrDoc.update_check.npm.status, "error");
+      assert.equal(npmErrDoc.update_check.pypi.status, "up_to_date");
+
+      let pypiErrDocOut = "";
+      const pypiErrDocRc = await runDoctorCli({
+        argv: ["--live", "--json"],
+        env: {},
+        homeDir: tmp,
+        npmDnsLookupFn: PUBLIC_DNS,
+        npmFetchFn: async () =>
+          new Response(JSON.stringify({ version: PACKAGE_VERSION }), { status: 200 }),
+        pypiDnsLookupFn: PRIVATE_DNS,
+        pypiFetchFn: async () =>
+          new Response(JSON.stringify({ info: { version: PACKAGE_VERSION } }), { status: 200 }),
+        resolvePythonFn: () => ({ pythonBin: "/usr/bin/python3", useRepoPythonPath: false }),
+        probePythonVersionFn: async () => ({ ok: true, version: PACKAGE_VERSION }),
+        writeStdout: (s) => {
+          pypiErrDocOut += s;
+        },
+        writeStderr: () => {},
+      });
+      assert.equal(pypiErrDocRc, 0);
+      const pypiErrDoc = JSON.parse(pypiErrDocOut) as {
+        status: string;
+        diagnostic_code: string;
+        update_check: { npm: { status: string }; pypi: { status: string } };
+      };
+      assert.equal(pypiErrDoc.status, "DEGRADED");
+      assert.equal(pypiErrDoc.diagnostic_code, "OPS-DOCTOR-WARN");
+      assert.equal(pypiErrDoc.update_check.npm.status, "up_to_date");
+      assert.equal(pypiErrDoc.update_check.pypi.status, "error");
+
+      let liveOkDocOut = "";
+      const liveOkDocRc = await runDoctorCli({
+        argv: ["--live", "--json"],
+        env: {},
+        homeDir: tmp,
+        npmDnsLookupFn: PUBLIC_DNS,
+        npmFetchFn: async () =>
+          new Response(JSON.stringify({ version: PACKAGE_VERSION }), { status: 200 }),
+        pypiDnsLookupFn: PUBLIC_DNS,
+        pypiFetchFn: async () =>
+          new Response(JSON.stringify({ info: { version: PACKAGE_VERSION } }), { status: 200 }),
+        resolvePythonFn: () => ({ pythonBin: "/usr/bin/python3", useRepoPythonPath: false }),
+        probePythonVersionFn: async () => ({ ok: true, version: PACKAGE_VERSION }),
+        writeStdout: (s) => {
+          liveOkDocOut += s;
+        },
+        writeStderr: () => {},
+      });
+      assert.equal(liveOkDocRc, 0);
+      const liveOkDoc = JSON.parse(liveOkDocOut) as {
+        status: string;
+        diagnostic_code: string;
+      };
+      assert.equal(liveOkDoc.status, "PASS");
+      assert.equal(liveOkDoc.diagnostic_code, "OPS-DOCTOR-000");
+
+      let liveOfflineDocOut = "";
+      const liveOfflineDocRc = await runDoctorCli({
+        argv: ["--live", "--offline", "--json"],
+        env: {},
+        homeDir: tmp,
+        resolvePythonFn: () => ({ pythonBin: "/usr/bin/python3", useRepoPythonPath: false }),
+        probePythonVersionFn: async () => ({ ok: true, version: PACKAGE_VERSION }),
+        writeStdout: (s) => {
+          liveOfflineDocOut += s;
+        },
+        writeStderr: () => {},
+      });
+      assert.equal(liveOfflineDocRc, 0);
+      const liveOfflineDoc = JSON.parse(liveOfflineDocOut) as {
+        status: string;
+        diagnostic_code: string;
+        offline: boolean;
+      };
+      assert.equal(liveOfflineDoc.status, "PASS");
+      assert.equal(liveOfflineDoc.diagnostic_code, "OPS-DOCTOR-000");
+      assert.equal(liveOfflineDoc.offline, true);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

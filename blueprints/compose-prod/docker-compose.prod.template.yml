@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
 # REQ-010, REQ-114: Hardened production Compose template (OPS-ZERO-EXPOSURE-01, @sha256 pinned, internal: true DB)
-# Pre-create host-owned non-root data directories & 0400/0440 secret files before boot (zero root init-containers):
+# Pre-create host-owned non-root data directories & 0400 secret files before boot (zero root init-containers):
 #   install -d -o 999 -g 999 -m 0700 "${OPS11X_PGDATA_DIR}"
+#   install -o 999 -g 999 -m 0400 /path/to/pg_pass "${OPS11X_PG_PASSWORD_FILE}"
+#   install -o 999 -g 999 -m 0400 /path/to/users.acl "${OPS11X_KEYDB_ACL_FILE}"
+#   install -o 999 -g 999 -m 0400 /path/to/keydb_health_pass "${OPS11X_KEYDB_HEALTH_PASS_FILE}"
 #   docker network create ops11x_edge   # shared external reverse-proxy network
 
 services:
@@ -29,7 +32,7 @@ services:
       keydb:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "if command -v curl >/dev/null 2>&1; then curl -fsS http://127.0.0.1:8000/health >/dev/null; elif command -v wget >/dev/null 2>&1; then wget -qO- http://127.0.0.1:8000/health >/dev/null; else test -r /proc/1/cmdline; fi"]
+      test: ["CMD-SHELL", "if command -v curl >/dev/null 2>&1; then curl -fsS http://127.0.0.1:8000/health >/dev/null; elif command -v wget >/dev/null 2>&1; then wget -qO- http://127.0.0.1:8000/health >/dev/null; else echo 'missing curl/wget healthcheck binary' >&2; exit 1; fi"]
       interval: 15s
       timeout: 5s
       retries: 3

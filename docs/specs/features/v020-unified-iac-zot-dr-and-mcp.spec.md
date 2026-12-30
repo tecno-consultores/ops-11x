@@ -91,25 +91,25 @@ The following capabilities remain explicitly excluded from Milestone 2 (`v0.2.0`
 
 | REQ-ID | Priority | Status | Implementation | Verification Test | Notes |
 | :--- | :---: | :---: | :--- | :--- | :--- |
-| REQ-025 | MUST | PASS | `engine/_topology_schema.py:L301` | `tests/engine/test_yaml_and_topology.unit.py:L108` | Unified 4-provider & Zot validation |
+| REQ-025 | MUST | PASS | `engine/_topology_schema.py:L299` | `tests/engine/test_yaml_and_topology.unit.py:L108` | Unified 4-provider & Zot validation |
 | REQ-026 | MUST | PASS | `schemas/ops-blast-radius.schema.json:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L28` | Blast-radius, DR report & Waves 4-5 parity |
 | REQ-027 | MUST | PASS | `blueprints/opentofu/modules/aws/main.tf:L1`, `blueprints/opentofu/modules/azure/main.tf:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L51` | OpenTofu AWS/Azure/ssh_existing (Proxmox -> mcp-proxmox-rest ADR-0002) |
 | REQ-028 | MUST | PASS | `blueprints/opentofu/modules/inventory_output/outputs.tf:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L51` | Unified inventory_output contract |
-| REQ-029 | MUST | PASS | `blueprints/opentofu/backend-gitlab.tf.template:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L89` | GitLab TF state & OPA Rego policies |
-| REQ-030 | MUST | PASS | `blueprints/opentofu/tests/aws.tftest.hcl:L1`, `blueprints/opentofu/tests/azure.tftest.hcl:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L89` | Offline cloud mock_provider & Python tests (v2.0.0 ADR-0002) |
+| REQ-029 | MUST | PASS | `blueprints/opentofu/backend-gitlab.tf.template:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L90` | GitLab TF state & OPA Rego policies |
+| REQ-030 | MUST | PASS | `blueprints/opentofu/tests/aws.tftest.hcl:L1`, `blueprints/opentofu/tests/azure.tftest.hcl:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L90` | Offline cloud mock_provider & Python tests (v2.0.0 ADR-0002) |
 | REQ-031 | MUST | PASS | `blueprints/github-cd-workflows/profile-b-zot.yml:L1`, `docs/adr/0002-simplified-hybrid-stack-no-ansible-cloud-tofu.md:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L115` | Zot Profile B dual-forge (Ansible retired v2.0.0 ADR-0002) |
 | REQ-032 | MUST | PASS | `blueprints/gitlab-cd-components/profile-b-zot-registry.yml:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L115` | GitLab CD Profile B Zot template |
 | REQ-033 | MUST | PASS | `engine/analyze_plan.py:L1` | `tests/engine/test_m2_engine_modules.unit.py:L1` | Pure Python 3.15 stdlib quality bar |
 | REQ-034 | MUST | PASS | `engine/analyze_plan.py:L262` | `tests/engine/test_m2_engine_modules.unit.py:L197` | analyze_plan_blast_radius + Squawk DB guard |
 | REQ-035 | MUST | PASS | `engine/bootstrap_ops.py:L185` | `tests/engine/test_m2_engine_modules.unit.py:L380` | bootstrap_ops dry_run & no-overwrite |
 | REQ-036 | MUST | PASS | `engine/dr_restore.py:L170` | `tests/engine/test_m2_engine_modules.unit.py:L451` | dr_restore offline report & SLA gate |
-| REQ-037 | MUST | PASS | `engine/audit_drift.py:L380`, `engine/_drift_ssrf.py:L187` | `tests/engine/test_m2_engine_modules.unit.py:L612` | audit_drift SARIF SEC-06 & anti-SSRF |
+| REQ-037 | MUST | PASS | `engine/audit_drift.py:L469`, `engine/_drift_ssrf.py:L260` | `tests/engine/test_m2_engine_modules.unit.py:L612` | audit_drift SARIF SEC-06 & anti-SSRF |
 | REQ-038 | MUST | PASS | `mcp-server/src/server.ts:L358` | `mcp-server/tests/mcp-server.test.ts:L97` | MCP 8/8 ceiling & InMemoryTransport |
 | REQ-039 | MUST | PASS | `mcp-server/src/pathGuard.ts:L42` | `mcp-server/tests/mcp-server.test.ts:L332` | SEC-PATH-01 & anti-SSRF on tools 5-8 |
 | REQ-040 | MUST | PASS | `scripts/run-dr-restore-drill.sh:L1` | `tests/bats/dr_restore_drill.bats:L59` | Host disposable PG17 DR restore drill |
 | REQ-041 | MUST | PASS | `packaging/deb-payloads/ops-11x-target-host/MANIFEST.json:L1` | `tests/bats/deb_payloads.bats:L16` | Manual Launchpad deb-payloads & manifests |
-| REQ-042 | MUST | PASS | `scripts/run-bash-kcov.py:L63` | `tests/bats/dr_restore_drill.bats:L87` | BATS + rootless kcov >= 95% on M2 Bash |
+| REQ-042 | MUST | PASS | `scripts/run-bash-kcov.py:L63` | `tests/bats/dr_restore_drill.bats:L84` | BATS + rootless kcov >= 95% on M2 Bash |
 | REQ-043 | MUST | PASS | `engine/_gitlab_rules.py:L157` | `tests/engine/test_m2_engine_modules.unit.py:L114` | Gitleaks --redact & GitLab OPS-GL-001..004 |
 | REQ-044 | MUST | PASS | `docker/base-ops-11x/Dockerfile:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L171` | Hardened docker/base-ops-11x/Dockerfile |
-| REQ-045 | MUST | PASS | `scripts/run-ops-lab.sh:L23` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L203` | Expanded offline lab & trimodal tests |
-| REQ-046 | MUST | PASS | `architecture/ops-11x.calm.json:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L203` | CALM update, skill & 1:1 EN/ES docs |
+| REQ-045 | MUST | PASS | `scripts/run-ops-lab.sh:L23` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L204` | Expanded offline lab & trimodal tests |
+| REQ-046 | MUST | PASS | `architecture/ops-11x.calm.json:L1` | `tests/engine/test_m2_blueprints_and_payloads.unit.py:L204` | CALM update, skill & 1:1 EN/ES docs |

@@ -37,4 +37,4 @@ Inyecta `GLITCHTIP_DATABASE_URL` y `GLITCHTIP_SECRET_KEY` en tiempo de ejecució
 
 ### 3. Adquisición de Logs Solo Lectura en CrowdSec (`OPS-RULE-ZERO`)
 
-`crowdsec` monta **únicamente** los directorios padre de logs en modo solo lectura (`/var/log/traefik:ro` y `/var/log:ro`) para tolerar rotación `logrotate`. Montar `/var/run/docker.sock` (incluso `:ro`) o configurar `source: docker` en `crowdsec-acquis.yaml` está explícitamente prohibido y bloqueado por `OPS-OBS-001`.
+`crowdsec` monta **únicamente** los directorios padre de logs en modo solo lectura (`/var/log/traefik:/var/log/host-traefik:ro` y `/var/log/ops-11x-auth:/var/log/host-auth:ro`) para tolerar rotación `logrotate`. Montar `/var/run/docker.sock` (incluso `:ro`) o configurar `source: docker` en `crowdsec-acquis.yaml` está explícitamente prohibido y bloqueado por `OPS-OBS-001`.

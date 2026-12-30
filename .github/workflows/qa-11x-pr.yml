@@ -73,6 +73,29 @@ jobs:
             aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
             image --download-java-db-only
 
+      - name: Pre-fetch pinned Kubernetes JSON schemas for offline kubeconform
+        run: |
+          set -euo pipefail
+          schema_commit="d1c4696e4196b30341bd6831f1eaead0585ce936"
+          schema_dir="${HOME}/.cache/qa-11x-kubeconform/master-standalone-strict"
+          mkdir -p "${schema_dir}"
+          while read -r expected_sha schema_file; do
+            [ -n "${expected_sha}" ] || continue
+            curl -fsSL \
+              "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/${schema_commit}/master-standalone-strict/${schema_file}" \
+              -o "${schema_dir}/${schema_file}"
+            printf '%s  %s\n' "${expected_sha}" "${schema_dir}/${schema_file}" | sha256sum -c -
+          done <<'EOF'
+          7974696e7b5832cdcf9eb63d57dada762fd8a3ece3200b800e352d6dbd58b800 namespace-v1.json
+          769a132bf122ea425f19d9f65945f846ad58bb14ff6a521725503b033e127d1d serviceaccount-v1.json
+          4ef24f68a9934a26d4172a07a066f59e2e7c269d46542538a38cca134d469df0 deployment-apps-v1.json
+          c03f28fb6160b3802cb75cc38d65091f9dccebc5296bf1da28f71ba7ba7c2888 service-v1.json
+          ec6d9895f768ab9c36836ffe3cb060700d6f2658ee0caec6f3e8dadaef499259 ingress-networking-v1.json
+          f6324cc464f62228b0418f438d167208e4f86c7e3677ba30f608e79a8b26ba79 networkpolicy-networking-v1.json
+          1000b75282fb736b8ae49e8cc26e6c522e1c80d1e1a0c0d29ea95fac55af0e84 poddisruptionbudget-policy-v1.json
+          EOF
+          echo "QA_KUBECONFORM_SCHEMAS_DIR=${HOME}/.cache/qa-11x-kubeconform" >> "${GITHUB_ENV}"
+
       - name: Run Rule Zero static lint, typecheck, ESLint, actionlint, workflow audit, and Trivy IaC
         run: |
           set -euo pipefail
@@ -88,7 +111,7 @@ jobs:
         run: |
           set -euo pipefail
           make qa-integration
-          QA_OFFLINE=0 make qa-helm
+          make qa-helm
           make qa-payloads
           make qa-tofu
           make qa-dr
@@ -124,7 +147,8 @@ jobs:
           set -euo pipefail
           python3 -m compileall -q engine/ mutmut_gates.py
           python3 -m venv /tmp/ops11x-p312-venv
-          /tmp/ops11x-p312-venv/bin/pip install --quiet --no-cache-dir pytest==8.3.5
+          /tmp/ops11x-p312-venv/bin/pip install --quiet --no-cache-dir --no-deps --only-binary=:all: \
+            pytest==8.3.5 pluggy==1.5.0 iniconfig==2.1.0 packaging==24.2
           /tmp/ops11x-p312-venv/bin/pytest -q --tb=short \
             -o addopts="--import-mode=importlib --strict-markers" \
             -m "not integration" tests/engine

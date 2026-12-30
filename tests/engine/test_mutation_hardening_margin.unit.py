@@ -285,7 +285,7 @@ def test_audit_drift_live_probe_sarif_fields_and_cli_envelopes(
     _FakeConn.fail = False
     monkeypatch.setattr(ssl, "SSLSocket", _FakeTlsSock)
     monkeypatch.setattr(
-        audit_drift, "_resolve_pinned_ip", lambda _h, _p, _a: "93.184.216.34"
+        audit_drift, "_resolve_pinned_ip", lambda *_a, **_kw: "93.184.216.34"
     )
     monkeypatch.setattr(audit_drift, "_PinnedHTTPSConnection", _FakeConn)
 

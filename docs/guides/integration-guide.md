@@ -27,7 +27,7 @@ This guide walks platform engineers through operating `tecno-consultores/ops-11x
    ```
 3. **Evaluate deploy gate, generate human runbook, and verify post-deploy (`0` live mutations):**
    ```bash
-   ops-11x gate --topology client-topology.yaml --target-app app --image-digest sha256:... --rollback-digest sha256:... --dr-receipt dr_restore_report.json --json > verdict.json
+   ops-11x gate --topology client-topology.yaml --target-app app --image-digest sha256:... --rollback-digest sha256:... --backup-verified --dr-receipt dr_restore_report.json --json > verdict.json
    ops-11x runbook --topology client-topology.yaml --verdict verdict.json
    ops-11x verify-deploy --topology client-topology.yaml --app app --expected-digest sha256:... --observed-file observed.json --backup-evidence dr_restore_report.json --json
    ```

@@ -56,12 +56,15 @@ EOF
 }
 
 @test "REQ-086: verificar-secretos.sh detects modern token prefixes and separator-wrapped fake secrets" {
+  grep -q '^export LC_ALL=C$' "${REPO_ROOT}/scripts/verificar-secretos.sh"
   local sample="${TMP_DIR}/leak.txt"
   local samples=(
     "pypi-AgEIcHlwaS5vcmcCJDEyMzQ1Njc4OTAxMjM0NTY3ODkw"  # qa-secret-fixture-ok
     "AGE-SECRET-KEY-1ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"  # qa-secret-fixture-ok
     "ASIAIOSFODNN7EXAMPLE"  # qa-secret-fixture-ok
     "glft-abcdef1234567890abcdef"  # qa-secret-fixture-ok
+    "glrt-abc123def456ghi789jkl0"  # qa-secret-fixture-ok
+    "hf_AbCdEfGhIjKlMnOpQrStUvWxYz"  # qa-secret-fixture-ok
     "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIn0.abc"  # qa-secret-fixture-ok
     "api_key=secret-fake-prod-9876543210"  # qa-secret-fixture-ok
   )

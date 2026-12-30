@@ -8,13 +8,19 @@ import re
 from pathlib import Path
 from typing import Any
 
+from engine._gitlab_gates import _PROTECTED_GUARD_RE
+from engine._gitlab_gates import (
+    allows_known_manual_extends as _allows_known_manual_extends,
+)
+from engine._gitlab_gates import has_manual_gate as _has_manual_gate
+from engine._gitlab_gates import (
+    has_protected_branch_guard as _has_protected_branch_guard,
+)
+from engine._gitlab_gates import is_pinned_remote_template as _is_pinned_remote_template
+from engine._gitlab_gates import normalize_include_entries as _normalize_include_entries
 from engine._sarif_rules import HardeningFinding, redact_sec06_text
 from engine._yaml_lite import YamlParseError, parse_structured_text
 
-_PINNED_REF_RE = re.compile(r"^([a-f0-9]{40}|v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?)$")
-_PROTECTED_GUARD_RE = re.compile(
-    r"""CI_COMMIT_REF_PROTECTED\s*==\s*['"]?true['"]?""", re.IGNORECASE
-)
 _BLOCK_SCALAR_RE = re.compile(r"^(\s*(?:-\s+|[A-Za-z0-9_.-]+:\s*))([|>][-+]?)\s*$")
 _TAG_TOKEN_RE = re.compile(r"![A-Za-z0-9_.-]+\b")
 _PROD_TARGET_TAGS = frozenset({"target_host", "prod-host", "production-host", "prod"})
@@ -25,7 +31,6 @@ _SENSITIVE_VARS = (
     "OPS11X_DEPLOY_SSH_KEY_FILE",
     "SSH_PRIVATE_KEY",
 )
-_KNOWN_MANUAL_TEMPLATES = frozenset({".ops11x_deploy_ssh_forced_command"})
 _RESERVED_TOP_KEYS = frozenset(
     {
         "stages",
@@ -126,18 +131,6 @@ def _fallback_raw_gitlab_findings(uri: str, text: str) -> list[HardeningFinding]
     ]
 
 
-def _is_ops_templates_project(project: str) -> bool:
-    return project == "ops-11x-templates" or project.startswith("ops-11x-templates/")
-
-
-def _is_pinned_remote_template(item: Any) -> bool:
-    if not isinstance(item, dict) or "remote" in item:
-        return False
-    ref = str(item.get("ref", "")).strip()
-    project = str(item.get("project", "")).strip()
-    return _is_ops_templates_project(project) and bool(_PINNED_REF_RE.fullmatch(ref))
-
-
 def _is_pinned_include(item: dict[str, Any]) -> bool:
     if "remote" in item:
         return False
@@ -150,12 +143,6 @@ def _is_unpinned_include_entry(entry: Any) -> bool:
     if isinstance(entry, str):
         return True
     return isinstance(entry, dict) and not _is_pinned_include(entry)
-
-
-def _normalize_include_entries(raw_inc: Any) -> list[Any]:
-    if isinstance(raw_inc, list):
-        return raw_inc
-    return [raw_inc] if raw_inc else []
 
 
 def _check_includes(uri: str, doc: dict[str, Any]) -> list[HardeningFinding]:
@@ -174,95 +161,6 @@ def _check_includes(uri: str, doc: dict[str, Any]) -> list[HardeningFinding]:
         for entry in entries
         if _is_unpinned_include_entry(entry)
     ]
-
-
-def _is_rule_protected(rule: Any) -> bool:
-    if not isinstance(rule, dict):
-        return False
-    if str(rule.get("when", "")).strip().lower() == "never":
-        return True
-    if_expr = rule.get("if")
-    if not isinstance(if_expr, str) or "||" in if_expr:
-        return False
-    return bool(_PROTECTED_GUARD_RE.search(if_expr))
-
-
-def _is_active_protected_rule(rule: Any) -> bool:
-    if not isinstance(rule, dict):
-        return False
-    return str(rule.get("when", "")).strip().lower() != "never" and _is_rule_protected(
-        rule
-    )
-
-
-def _is_protected_rule_list(rules: list[Any]) -> bool:
-    return any(_is_active_protected_rule(r) for r in rules) and all(
-        _is_rule_protected(r) for r in rules
-    )
-
-
-def _has_protected_branch_guard(job: dict[str, Any]) -> bool:
-    rules = job.get("rules")
-    return isinstance(rules, list) and bool(rules) and _is_protected_rule_list(rules)
-
-
-def _is_rule_blocking_or_manual(rule: Any) -> bool:
-    if not isinstance(rule, dict):
-        return False
-    when_val = str(rule.get("when", "")).strip().lower()
-    return when_val in ("manual", "never")
-
-
-def _is_manual_rule(rule: Any) -> bool:
-    return (
-        isinstance(rule, dict) and str(rule.get("when", "")).strip().lower() == "manual"
-    )
-
-
-def _rules_enforce_manual(rules: list[Any]) -> bool:
-    return any(_is_manual_rule(r) for r in rules) and all(
-        _is_rule_blocking_or_manual(r) for r in rules
-    )
-
-
-def _extends_known_manual_gate(job: dict[str, Any]) -> bool:
-    ext = job.get("extends")
-    if isinstance(ext, str):
-        return ext.strip() in _KNOWN_MANUAL_TEMPLATES
-    if isinstance(ext, list):
-        return any(str(item).strip() in _KNOWN_MANUAL_TEMPLATES for item in ext)
-    return False
-
-
-def _job_level_manual_gate(job: dict[str, Any]) -> bool:
-    rules = job.get("rules")
-    if isinstance(rules, list) and rules:
-        return _rules_enforce_manual(rules)
-    return str(job.get("when", "")).strip().lower() == "manual"
-
-
-def _is_unsafe_tpl_def(tpl: Any) -> bool:
-    return not isinstance(tpl, dict) or not _job_level_manual_gate(tpl)
-
-
-def _has_unsafe_local_template_override(doc: dict[str, Any]) -> bool:
-    return any(
-        _is_unsafe_tpl_def(doc[tpl_name])
-        for tpl_name in _KNOWN_MANUAL_TEMPLATES
-        if tpl_name in doc
-    )
-
-
-def _allows_known_manual_extends(doc: dict[str, Any]) -> bool:
-    entries = _normalize_include_entries(doc.get("include"))
-    has_pinned_tpl = any(_is_pinned_remote_template(e) for e in entries)
-    return has_pinned_tpl and not _has_unsafe_local_template_override(doc)
-
-
-def _has_manual_gate(job: dict[str, Any], allow_known_extends: bool = False) -> bool:
-    if "rules" in job or "when" in job:
-        return _job_level_manual_gate(job)
-    return allow_known_extends and _extends_known_manual_gate(job)
 
 
 def _uses_deploy_token(job: dict[str, Any]) -> bool:
@@ -294,7 +192,7 @@ def _violates_runner_isolation(job: dict[str, Any]) -> bool:
 
 
 def _audit_single_job(
-    uri: str, name: str, job: dict[str, Any], allow_extends: bool = False
+    uri: str, name: str, job: dict[str, Any], ctx: tuple[bool, dict[str, Any]]
 ) -> list[HardeningFinding]:
     checks: tuple[tuple[bool, str, str, str], ...] = (
         (
@@ -310,7 +208,7 @@ def _audit_single_job(
             f"Job '{name}' accesses deploy credentials without protected-branch rules.",
         ),
         (
-            _is_prod_deploy_job(name, job) and not _has_manual_gate(job, allow_extends),
+            _is_prod_deploy_job(name, job) and not _has_manual_gate(job, ctx),
             "OPS-GL-004",
             "HIGH",
             f"Production deploy job '{name}' missing mandatory when: manual gate.",
@@ -350,11 +248,11 @@ def _audit_root_defaults(uri: str, doc: dict[str, Any]) -> list[HardeningFinding
 
 
 def _audit_job_entries(uri: str, parsed: dict[str, Any]) -> list[HardeningFinding]:
-    allow_extends = _allows_known_manual_extends(parsed)
+    ctx = (_allows_known_manual_extends(parsed), parsed)
     hits: list[HardeningFinding] = []
     for key, val in parsed.items():
         if key not in _RESERVED_TOP_KEYS and isinstance(val, dict):
-            hits.extend(_audit_single_job(uri, str(key), val, allow_extends))
+            hits.extend(_audit_single_job(uri, str(key), val, ctx))
     return hits
 
 

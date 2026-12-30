@@ -81,4 +81,141 @@ run "azure_unified_inventory_ssh_only_and_disk_attachment" {
     condition     = strcontains(base64decode(azurerm_linux_virtual_machine.node["app-prod-01"].custom_data), "sinfallas-stuff.sources") && !strcontains(base64decode(azurerm_linux_virtual_machine.node["app-prod-01"].custom_data), "write_files:") && strcontains(base64decode(azurerm_linux_virtual_machine.node["app-prod-01"].custom_data), "myapt midocker ops-11x-target-host")
     error_message = "Azure cloud-init must write sinfallas-stuff.sources inside runcmd after fetching keyring."
   }
+
+  assert {
+    condition     = azurerm_linux_virtual_machine.node["app-prod-01"].source_image_reference[0].offer == "ubuntu-24_04-lts"
+    error_message = "Azure default noble codename must map to ubuntu-24_04-lts offer."
+  }
+
+  assert {
+    condition     = azurerm_linux_virtual_machine.node["app-prod-01"].tags["ManagedBy"] == "ops-11x"
+    error_message = "Azure VM must carry ManagedBy=ops-11x tag."
+  }
+}
+
+run "azure_maps_resolute_codename_to_ubuntu_26_04_offer" {
+  command = plan
+
+  module {
+    source = "../modules/azure"
+  }
+
+  variables {
+    client               = "acme-azure"
+    environment          = "production"
+    location             = "eastus2"
+    resource_group_name  = "rg-acme-prod"
+    private_subnet_id    = "/subscriptions/12345678-1234-9876-4563-123456789012/resourceGroups/rg-acme-prod/providers/Microsoft.Network/virtualNetworks/vnet/subnets/private"
+    admin_cidr           = "10.0.0.0/24"
+    ssh_public_key       = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl ops-11x@test"
+    ubuntu_codename      = "resolute"
+    ubuntu_image_version = "26.04.202604010"
+    nodes = {
+      "app-prod-01" = {
+        address  = "10.50.0.10"
+        ssh_user = "azureuser"
+        ssh_port = 2222
+        stateful = false
+        roles    = ["target_host"]
+        spec     = { cpu = 2, ram_mb = 4096, disk_gb = 40, vlan = 30 }
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_linux_virtual_machine.node["app-prod-01"].source_image_reference[0].offer == "ubuntu-26_04-lts"
+    error_message = "Azure resolute codename must map to ubuntu-26_04-lts offer."
+  }
+}
+
+run "azure_rejects_public_ipv6_admin_cidr" {
+  command = plan
+
+  module {
+    source = "../modules/azure"
+  }
+
+  variables {
+    client              = "acme-azure"
+    environment         = "production"
+    location            = "eastus2"
+    resource_group_name = "rg-acme-prod"
+    private_subnet_id   = "/subscriptions/12345678-1234-9876-4563-123456789012/resourceGroups/rg-acme-prod/providers/Microsoft.Network/virtualNetworks/vnet/subnets/private"
+    admin_cidr          = "::/0"
+    ssh_public_key      = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl ops-11x@test"
+    nodes = {
+      "app-prod-01" = {
+        address  = "10.50.0.10"
+        ssh_user = "azureuser"
+        ssh_port = 2222
+        stateful = false
+        roles    = ["target_host"]
+        spec     = { cpu = 2, ram_mb = 4096, disk_gb = 40, vlan = 30 }
+      }
+    }
+  }
+
+  expect_failures = [var.admin_cidr]
+}
+
+run "azure_rejects_invalid_ubuntu_codename" {
+  command = plan
+
+  module {
+    source = "../modules/azure"
+  }
+
+  variables {
+    client              = "acme-azure"
+    environment         = "production"
+    location            = "eastus2"
+    resource_group_name = "rg-acme-prod"
+    private_subnet_id   = "/subscriptions/12345678-1234-9876-4563-123456789012/resourceGroups/rg-acme-prod/providers/Microsoft.Network/virtualNetworks/vnet/subnets/private"
+    admin_cidr          = "10.0.0.0/24"
+    ssh_public_key      = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl ops-11x@test"
+    ubuntu_codename     = "jammy"
+    nodes = {
+      "app-prod-01" = {
+        address  = "10.50.0.10"
+        ssh_user = "azureuser"
+        ssh_port = 2222
+        stateful = false
+        roles    = ["target_host"]
+        spec     = { cpu = 2, ram_mb = 4096, disk_gb = 40, vlan = 30 }
+      }
+    }
+  }
+
+  expect_failures = [var.ubuntu_codename]
+}
+
+run "azure_rejects_invalid_ppa_key_fingerprint" {
+  command = plan
+
+  module {
+    source = "../modules/azure"
+  }
+
+  variables {
+    client              = "acme-azure"
+    environment         = "production"
+    location            = "eastus2"
+    resource_group_name = "rg-acme-prod"
+    private_subnet_id   = "/subscriptions/12345678-1234-9876-4563-123456789012/resourceGroups/rg-acme-prod/providers/Microsoft.Network/virtualNetworks/vnet/subnets/private"
+    admin_cidr          = "10.0.0.0/24"
+    ssh_public_key      = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl ops-11x@test"
+    ppa_key_fingerprint = "invalid-fingerprint"
+    nodes = {
+      "app-prod-01" = {
+        address  = "10.50.0.10"
+        ssh_user = "azureuser"
+        ssh_port = 2222
+        stateful = false
+        roles    = ["target_host"]
+        spec     = { cpu = 2, ram_mb = 4096, disk_gb = 40, vlan = 30 }
+      }
+    }
+  }
+
+  expect_failures = [var.ppa_key_fingerprint]
 }

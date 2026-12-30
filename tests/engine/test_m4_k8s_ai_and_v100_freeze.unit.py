@@ -1115,7 +1115,7 @@ def test_req065_isolated_helm_values_and_gitops_guards() -> None:
         "  name: r1\n"
         "spec:\n"
         "  ref:\n"
-        '    commit: "abcdef123456"\n'
+        '    commit: "a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e"\n'
         "---\n"
         "apiVersion: source.toolkit.fluxcd.io/v1\n"
         "kind: GitRepository\n"
@@ -1123,7 +1123,7 @@ def test_req065_isolated_helm_values_and_gitops_guards() -> None:
         "  name: r2\n"
         "spec:\n"
         "  ref:\n"
-        '    semver: ">=1.0.0"\n'
+        '    semver: "v1.2.3"\n'
         "---\n"
         "apiVersion: helm.toolkit.fluxcd.io/v2\n"
         "kind: HelmRelease\n"

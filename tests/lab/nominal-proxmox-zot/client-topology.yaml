@@ -1,10 +1,10 @@
-schema_version: "1.0"
+schema_version: "2.0"
 client: "acme-airgap"
 environment: "production"
 provider: "proxmox"
 topology_mode: "separated"
 deploy_trigger:
-  mode: "semaphore_api"
+  mode: "ssh_forced_command"
   protected_branch: "main"
   require_manual_gate: true
 artifact_delivery:
@@ -28,7 +28,7 @@ nodes:
     ssh_user: "ops-admin"
     ssh_port: 22
     stateful: false
-    roles: ["runner", "semaphore", "zot"]
+    roles: ["runner", "zot"]
     spec:
       cpu: 4
       ram_mb: 8192

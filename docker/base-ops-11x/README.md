@@ -5,9 +5,10 @@
 
 > 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](README.es.md)
 
-Hardened non-root multi-stage Dockerfile assembling the slimmed `ops-11x` `v2.0.0` toolset (zero Ansible/Semaphore):
+Hardened non-root multi-stage Dockerfile assembling the slimmed `ops-11x` `v2.1.0` toolset (zero Ansible/Semaphore):
 
-- **Static Go/Rust CLIs (12):** `opentofu`, `tflint`, `sops`, `age`, `conftest`, `trivy`, `restic`, `zstd`, `cosign`, `squawk`, `gitleaks` (MIT), `greenmask` (Apache-2.0)
+- **Static Go/Rust CLIs (11):** `opentofu`, `tflint`, `sops`, `age`, `conftest`, `trivy`, `restic`, `cosign`, `squawk`, `gitleaks` (MIT), `greenmask` (Apache-2.0)
+- **Runtime OS Packages (via Debian APT):** `zstd`, `openssh-client` (plus `ca-certificates`)
 - **Minimal Python Virtualenv (1):** `ops-11x` CLI/engine embedded directly in `PATH` (`uv sync --frozen`, zero `ansible-core`/`ansible-lint`/collections)
 - **Security Profile:** Pinned `@sha256:` base image, `UID/GID 10001`, `HOME=/tmp`, zero secrets, compatible with `--read-only --cap-drop=ALL --security-opt=no-new-privileges:true --network none`.
 

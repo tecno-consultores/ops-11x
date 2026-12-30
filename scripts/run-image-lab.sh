@@ -14,13 +14,14 @@ readonly DOCKER_BIN="${OPS11X_DOCKER_BIN:-docker}"
 export QA_MAX_CONCURRENT_CONTAINERS=1
 
 IMAGE_REF="${OPS11X_IMAGE:-sinfallas/base-ops-11x:2.1.0@sha256:c093b7dc406272d95a5a1ce3ec904f253e8b311c2f52e31a859516980f799838}"
-TRIVY_IMAGE="${OPS11X_TRIVY_IMAGE:-}"
+TRIVY_IMAGE="${OPS11X_TRIVY_IMAGE:-${QA_TRIVY_IMAGE:-aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36}}"
 JSON_MODE=0
 DRY_RUN=0
 SKIP_TRIVY=0
 DOCKERFILE_OK="false"
 TRIVY_STATUS="SKIPPED"
 TRIVY_OK="false"
+_OPS11X_CLEANUP_PATH=""
 
 readonly REQUIRED_BINARIES_COUNT=13
 # shellcheck disable=SC2016
@@ -133,27 +134,23 @@ verify_static_contract() {
   DOCKERFILE_OK="true"
 }
 
-resolve_trivy_ref() {
-  if [ -n "${TRIVY_IMAGE}" ]; then
-    printf '%s' "${TRIVY_IMAGE}"
-    return 0
-  fi
-  "${DOCKER_BIN}" images --digests --format '{{.Repository}}@{{.Digest}}' aquasec/trivy 2>/dev/null | grep -E '@sha256:[0-9a-f]{64}$' | head -n 1 || true
-}
-
 run_trivy_dockerfile_and_image_gate() {
   TRIVY_STATUS="SKIPPED"
   TRIVY_OK="false"
   if [ "${SKIP_TRIVY}" = "1" ]; then
     return 0
   fi
-  local trivy_ref=""
-  trivy_ref="$(resolve_trivy_ref)"
-  if [ -z "${trivy_ref}" ]; then
-    TRIVY_STATUS="UNAVAILABLE"
-    emit_result "FAIL" 1 "OPS-IMG-TRIVY-001" "false" "false" "Pull pinned aquasec/trivy:0.77.0 image or explicitly pass --skip-trivy for local-only runs." >&2
+  if [[ ! "${TRIVY_IMAGE}" =~ @sha256:[0-9a-f]{64}$ ]]; then
+    TRIVY_STATUS="INVALID_REF"
+    emit_result "FAIL" 1 "OPS-IMG-TRIVY-001" "false" "false" "TRIVY_IMAGE must be pinned with an immutable @sha256:<64-hex> digest." >&2
     exit 1
   fi
+  if ! "${DOCKER_BIN}" image inspect "${TRIVY_IMAGE}" >/dev/null 2>&1; then
+    TRIVY_STATUS="UNAVAILABLE"
+    emit_result "FAIL" 1 "OPS-IMG-TRIVY-001" "false" "false" "Pull pinned ${TRIVY_IMAGE} image or explicitly pass --skip-trivy for local-only runs." >&2
+    exit 1
+  fi
+  local trivy_ref="${TRIVY_IMAGE}"
   if ! "${DOCKER_BIN}" run --rm --restart=no \
     --cap-drop=ALL --security-opt=no-new-privileges:true \
     --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
@@ -174,8 +171,8 @@ run_trivy_dockerfile_and_image_gate() {
   fi
   local tmp_scan=""
   tmp_scan="$(mktemp -d "${TMPDIR:-/tmp}/ops11x-trivy-img.XXXXXX")"
-  # shellcheck disable=SC2064
-  trap "rm -rf '${tmp_scan}'" EXIT INT TERM
+  _OPS11X_CLEANUP_PATH="${tmp_scan}"
+  trap '[ -z "${_OPS11X_CLEANUP_PATH:-}" ] || rm -rf -- "${_OPS11X_CLEANUP_PATH}"' EXIT INT TERM
   if ! "${DOCKER_BIN}" save -o "${tmp_scan}/image.tar" "${IMAGE_REF}" >/dev/null 2>&1; then
     TRIVY_STATUS="FAILED"
     emit_result "FAIL" 1 "OPS-IMG-TRIVY-001" "false" "false" "Failed to export ${IMAGE_REF} archive for offline Trivy image scan." >&2
@@ -212,7 +209,8 @@ run_trivy_dockerfile_and_image_gate() {
     emit_result "FAIL" 1 "OPS-IMG-TRIVY-001" "false" "false" "Fix HIGH/CRITICAL Trivy OS/Python image findings before release." >&2
     exit 1
   fi
-  rm -rf "${tmp_scan}"
+  rm -rf -- "${tmp_scan}"
+  _OPS11X_CLEANUP_PATH=""
   trap - EXIT INT TERM
   TRIVY_STATUS="PASSED"
   TRIVY_OK="true"

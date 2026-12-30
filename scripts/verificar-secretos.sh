@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
 # Propósito: Detección preventiva de credenciales y secretos hardcodeados en archivos staged o en el repositorio.
 
-LC_ALL=C
+export LC_ALL=C
 set -euo pipefail
 
 BASH_QA_IMAGE="${QA_BASH_IMAGE:-sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d}"
@@ -195,7 +195,7 @@ is_test_file() {
     [[ "$path" =~ \.feature$ ]]
 }
 
-SECRET_REGEX='-----BEGIN (RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----|(^|[^A-Za-z0-9_-])((npm|ghp|gho|ghu|ghs)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|(glpat|glft)-[A-Za-z0-9_-]{20,}|pypi-[A-Za-z0-9_-]{16,}|AGE-SECRET-KEY-1[0-9A-Z]{20,}|(AKIA|ASIA)[0-9A-Z]{16}|sk-proj-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{12,}|xox[baprs]-[0-9A-Za-z-]{10,}|Bearer[[:space:]]+eyJ[A-Za-z0-9._~+/=-]{20,})|(password|passwd|secret|api_key|token)["'\'']?[[:space:]]*[=:][[:space:]]*["'\'']?[A-Za-z0-9_/+.-]{16,}["'\'']?'
+SECRET_REGEX='-----BEGIN (RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----|(^|[^A-Za-z0-9_-])((npm|ghp|gho|ghu|ghs)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|(glpat|glft)-[A-Za-z0-9_-]{20,}|glrt-[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{20,}|pypi-[A-Za-z0-9_-]{16,}|AGE-SECRET-KEY-1[0-9A-Z]{20,}|(AKIA|ASIA)[0-9A-Z]{16}|sk-proj-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{12,}|xox[baprs]-[0-9A-Za-z-]{10,}|Bearer[[:space:]]+eyJ[A-Za-z0-9._~+/=-]{20,})|(password|passwd|secret|api_key|token)["'\'']?[[:space:]]*[=:][[:space:]]*["'\'']?[A-Za-z0-9_/+.-]{16,}["'\'']?'
 SAFE_URL_REGEX='https?://(127\.0\.0\.1|0\.0\.0\.0|\[::1\]|([A-Za-z0-9-]+\.)?example\.(com|org|net))[^[:space:]"'\'']*'
 PLACEHOLDER_REGEX='(^|[^A-Za-z0-9_-])(TU_TOKEN|tu_clave_aqui|tu_token_aqui|CHANGE[_-]?ME|EXAMPLE_ONLY|example_placeholder|YOUR_TOKEN_EXAMPLE|TU_TOKEN_EXAMPLE|sk-proj-placeholder|placeholder|dummy|mock|fake|0{8,}|test-load-token|ephemeral|xxxxxx|__[A-Z0-9_]{3,}__)([^A-Za-z0-9_-]|$)|<[^>]+>|https?://(127\.0\.0\.1|0\.0\.0\.0|\[::1\]|([a-z0-9-]+\.)?example\.(com|org|net))|(^|[^A-Za-z0-9_])(env\.|process\.env|os\.environ)|\$\{'
 

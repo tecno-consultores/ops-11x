@@ -62,6 +62,8 @@ teardown() {
     run bash "${QA_CLI}" audit --mode calm --project-path /app
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"--network none"* ]]
+  [[ "${output}" == *"--read-only"* ]]
+  [[ "${output}" == *"--pids-limit=256"* ]]
   [[ "${output}" == *"--cap-drop=ALL"* ]]
   [[ "${output}" == *"/qa11x-upstream/mcp-server/dist/index.js audit --mode calm --project-path /app"* ]]
 
@@ -73,12 +75,16 @@ teardown() {
     OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${QA_CLI}" certify --project-path /app --offline
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"--network none"* ]]
+  [[ "${output}" == *"--pids-limit=256"* ]]
   [[ "${output}" == *"/qa11x-cli/node_modules/@sinfallas/mcp-qa-11x/dist/index.js certify --project-path /app --offline"* ]]
 
   local prefetch_dir="${TMP_DIR}/prefetch-out"
   OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${QA_CLI}" --prefetch-dir "${prefetch_dir}"
   [ "${status}" -eq 0 ]
   [[ "${output}" != *"npm install"* ]]
+  [[ "${output}" == *"--read-only"* ]]
+  [[ "${output}" == *"--tmpfs /tmp:rw,noexec,nosuid,nodev,size=256m"* ]]
+  [[ "${output}" == *"--pids-limit=256"* ]]
   [[ "${output}" == *"pnpm_config_ignore_scripts=true"* ]]
   [[ "${output}" == *"pnpm add --dir /qa11x-cli --ignore-scripts --config.lockfile=false --config.package-import-method=copy @sinfallas/mcp-qa-11x@3.23.2"* ]]
 
@@ -86,6 +92,9 @@ teardown() {
     OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${QA_CLI}" audit --mode security
   [ "${status}" -eq 0 ]
   [[ "${output}" != *"npx "* ]]
+  [[ "${output}" == *"--read-only"* ]]
+  [[ "${output}" == *"--tmpfs /tmp:rw,noexec,nosuid,nodev,size=256m"* ]]
+  [[ "${output}" == *"--pids-limit=256"* ]]
   [[ "${output}" == *"pnpm_config_ignore_scripts=true"* ]]
   [[ "${output}" == *"pnpm dlx --yes @sinfallas/mcp-qa-11x@3.23.2 audit --mode security"* ]]
 

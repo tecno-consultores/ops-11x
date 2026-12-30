@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
 # REQ-023: Nominal hardened multi-node topology with QA-11X attestation + Traefik + Restic
-schema_version: "1.0"
+schema_version: "2.0"
 client: "lab-nominal"
 environment: "production"
 provider: "ssh_existing"
 deploy_trigger:
-  mode: "semaphore_api"
+  mode: "ssh_forced_command"
   require_manual_gate: true
 artifact_delivery:
   profile: "gitlab_registry"
@@ -23,7 +23,7 @@ backup:
 nodes:
   - name: "ops-ctrl-01"
     address: "10.99.1.10"
-    roles: ["runner", "semaphore"]
+    roles: ["runner"]
   - name: "app-prod-01"
     address: "10.99.1.20"
     roles: ["target_host", "traefik", "postgres17", "keydb"]

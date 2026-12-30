@@ -6,23 +6,19 @@
   image:
     name: "sinfallas/base-ops-11x:2.1.0@sha256:c093b7dc406272d95a5a1ce3ec904f253e8b311c2f52e31a859516980f799838"
     entrypoint: [""]
-  variables:
-    REQUIRE_QA11X_VERDICT: "false"
-    QA11X_ATTESTATION_PATH: ".agents/artifacts/pr_verdict_attestation.json"
-    QA11X_FLEET_LOCK_PATH: "dist/fleet.lock.json"
-    OPS11X_TOPOLOGY_PATH: ""
-    OPS11X_APP_SLUG: ""
-    OPS11X_IMAGE_DIGEST: ""
-    OPS11X_ROLLBACK_DIGEST: ""
-    OPS11X_COSIGN_PUBLIC_KEY: ""
-    OPS11X_COSIGN_CERT_IDENTITY: ""
-    OPS11X_COSIGN_CERT_OIDC_ISSUER: ""
-    OPS11X_DR_RECEIPT_PATH: ""
-    OPS11X_ALLOW_EXPLICIT_BACKUP_FLAG: "false"
-    OPS11X_REQUIRE_HMAC: "1"
   script:
     - |
       set -euo pipefail
+      REQUIRE_QA11X_VERDICT="${REQUIRE_QA11X_VERDICT:-true}"
+      export QA11X_ATTESTATION_PATH="${QA11X_ATTESTATION_PATH:-.agents/artifacts/pr_verdict_attestation.json}"
+      export QA11X_FLEET_LOCK_PATH="${QA11X_FLEET_LOCK_PATH:-dist/fleet.lock.json}"
+      export OPS11X_TOPOLOGY_PATH="${OPS11X_TOPOLOGY_PATH:-}"
+      export OPS11X_APP_SLUG="${OPS11X_APP_SLUG:-}"
+      export OPS11X_IMAGE_DIGEST="${OPS11X_IMAGE_DIGEST:-}"
+      export OPS11X_ROLLBACK_DIGEST="${OPS11X_ROLLBACK_DIGEST:-}"
+      export OPS11X_DR_RECEIPT_PATH="${OPS11X_DR_RECEIPT_PATH:-}"
+      OPS11X_ALLOW_EXPLICIT_BACKUP_FLAG="${OPS11X_ALLOW_EXPLICIT_BACKUP_FLAG:-false}"
+      export OPS11X_REQUIRE_HMAC="${OPS11X_REQUIRE_HMAC:-1}"
       if [ "${REQUIRE_QA11X_VERDICT,,}" != "true" ]; then
         echo "ops-11x standalone mode: REQUIRE_QA11X_VERDICT=false (skipping QA-11X check)"
         exit 0
@@ -38,7 +34,7 @@
         elif [ "${OPS11X_ALLOW_EXPLICIT_BACKUP_FLAG,,}" = "true" ]; then
           cmd+=(--backup-verified)
         fi
-        if [ -f "${QA11X_FLEET_LOCK_PATH}" ]; then
+        if [ -f "${QA11X_FLEET_LOCK_PATH}" ] || [ -L "${QA11X_FLEET_LOCK_PATH}" ]; then
           cmd+=(--fleet-lock "${QA11X_FLEET_LOCK_PATH}")
         fi
         if [ -n "${OPS11X_ROLLBACK_DIGEST}" ]; then
@@ -61,6 +57,7 @@
           verify_attestation_sidecars,
           verify_fleet_lock_sidecars,
       )
+      from engine._deploy_dr import validate_dr_receipt
 
       def fail(msg):
           print(f"BLOCKED: {msg}", file=sys.stderr)
@@ -69,6 +66,7 @@
       att_path = pathlib.Path(os.environ.get("QA11X_ATTESTATION_PATH", ".agents/artifacts/pr_verdict_attestation.json"))
       fleet_path = pathlib.Path(os.environ.get("QA11X_FLEET_LOCK_PATH", "dist/fleet.lock.json"))
       target_digest = os.environ.get("OPS11X_IMAGE_DIGEST", "").strip()
+      dr_receipt = os.environ.get("OPS11X_DR_RECEIPT_PATH", "").strip()
       if att_path.is_symlink() or not att_path.is_file():
           fail(f"missing or symlink QA-11X attestation at {att_path}")
       raw_bytes, data = read_strict_json_file(att_path)
@@ -81,6 +79,10 @@
       side_err = verify_attestation_sidecars(att_path, raw_bytes, data, hmac_key)
       if side_err:
           fail(side_err)
+      if dr_receipt:
+          dr_err = validate_dr_receipt(pathlib.Path(dr_receipt))
+          if dr_err:
+              fail(dr_err)
       if fleet_path.exists() or fleet_path.is_symlink():
           lock_bytes, lock_data = read_strict_json_file(fleet_path)
           if target_digest:

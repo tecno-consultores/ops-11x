@@ -64,7 +64,7 @@ def _require_provisioned_spec_fields(
 
 
 def _validate_node_spec(
-    raw_spec: Any,
+    node: dict[str, Any],
     idx: int,
     ctx: tuple[
         Callable[[Any, str], dict[str, Any]],
@@ -74,13 +74,13 @@ def _validate_node_spec(
     ],
 ) -> None:
     ensure_dict, reject_unknown, err_cls, require_spec = ctx
-    if raw_spec is None:
+    if "spec" not in node:
         if require_spec:
             raise err_cls(
                 f"nodes[{idx}].spec (cpu, ram_mb, disk_gb) is required for provisioned providers"
             )
         return
-    spec = ensure_dict(raw_spec, f"nodes[{idx}].spec")
+    spec = ensure_dict(node["spec"], f"nodes[{idx}].spec")
     reject_unknown(
         spec, frozenset({"cpu", "ram_mb", "disk_gb", "vlan"}), f"nodes[{idx}].spec"
     )
@@ -106,8 +106,7 @@ def _is_valid_node_roles(roles: Any, allow_legacy_semaphore: bool = True) -> boo
 def _validate_node_port_and_stateful(
     node: dict[str, Any], idx: int, err_cls: type[ValueError]
 ) -> None:
-    port = node.get("ssh_port")
-    if port is not None and not _is_int_in_range(port, 1, 65535):
+    if "ssh_port" in node and not _is_int_in_range(node["ssh_port"], 1, 65535):
         raise err_cls(f"nodes[{idx}].ssh_port must be 1..65535")
     if "stateful" in node and not isinstance(node["stateful"], bool):
         raise err_cls(f"nodes[{idx}].stateful must be a boolean")
@@ -116,13 +115,11 @@ def _validate_node_port_and_stateful(
 def _validate_node_connectivity(
     node: dict[str, Any], idx: int, err_cls: type[ValueError]
 ) -> None:
-    addr = node.get("address")
-    if addr is not None and not _matches_pattern(addr, _SAFE_HOST_RE):
+    if "address" in node and not _matches_pattern(node["address"], _SAFE_HOST_RE):
         raise err_cls(
             f"nodes[{idx}].address must be a valid hostname or IP without shell chars"
         )
-    ssh_user = node.get("ssh_user")
-    if ssh_user is not None and not _matches_pattern(ssh_user, _SSH_USER_RE):
+    if "ssh_user" in node and not _matches_pattern(node["ssh_user"], _SSH_USER_RE):
         raise err_cls(f"nodes[{idx}].ssh_user is invalid")
     _validate_node_port_and_stateful(node, idx, err_cls)
 
@@ -154,6 +151,4 @@ def validate_single_node(
     if not _is_valid_node_roles(node.get("roles"), allow_legacy):
         raise err_cls(f"nodes[{idx}].roles must contain unique valid ops-11x roles")
     _validate_node_connectivity(node, idx, err_cls)
-    _validate_node_spec(
-        node.get("spec"), idx, (ensure_dict, reject_unknown, err_cls, require_spec)
-    )
+    _validate_node_spec(node, idx, (ensure_dict, reject_unknown, err_cls, require_spec))

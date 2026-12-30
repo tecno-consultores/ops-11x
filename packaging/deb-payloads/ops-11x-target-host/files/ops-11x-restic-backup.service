@@ -14,6 +14,7 @@ CacheDirectory=ops-11x-restic
 CacheDirectoryMode=0700
 RuntimeDirectory=ops-11x/backup
 RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
 Environment=RESTIC_CACHE_DIR=/var/cache/ops-11x-restic
 NoNewPrivileges=true
 PrivateTmp=true

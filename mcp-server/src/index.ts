@@ -81,6 +81,8 @@ export async function runCli(runtime: CliRuntime): Promise<number> {
       npmDnsLookupFn: runtime.npmDnsLookupFn,
       pypiFetchFn: runtime.pypiFetchFn,
       pypiDnsLookupFn: runtime.pypiDnsLookupFn,
+      resolvePythonFn: runtime.resolvePythonFn,
+      probePythonVersionFn: runtime.probePythonVersionFn,
       writeStdout: runtime.writeStdout,
       writeStderr: writeErr,
     });

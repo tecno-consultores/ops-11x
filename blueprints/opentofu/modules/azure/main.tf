@@ -5,12 +5,22 @@
 locals {
   stateful_nodes = { for k, v in var.nodes : k => v if v.stateful }
   ssh_ports      = sort(distinct([for _, v in var.nodes : v.ssh_port]))
+  ubuntu_offers = {
+    noble    = "ubuntu-24_04-lts"
+    resolute = "ubuntu-26_04-lts"
+  }
+  common_tags = {
+    Client      = var.client
+    Environment = var.environment
+    ManagedBy   = "ops-11x"
+  }
 }
 
 resource "azurerm_network_security_group" "ops_nodes" {
   name                = "${var.client}-${var.environment}-nsg"
   location            = var.location
   resource_group_name = var.resource_group_name
+  tags                = local.common_tags
 
   dynamic "security_rule" {
     for_each = { for idx, port in local.ssh_ports : tostring(port) => idx }
@@ -81,6 +91,7 @@ resource "azurerm_network_interface" "node" {
   name                = "${var.client}-${var.environment}-${each.key}-nic"
   location            = var.location
   resource_group_name = var.resource_group_name
+  tags                = merge(local.common_tags, { Name = "${var.client}-${var.environment}-${each.key}-nic" })
 
   ip_configuration {
     name                          = "private"
@@ -122,10 +133,12 @@ resource "azurerm_linux_virtual_machine" "node" {
 
   source_image_reference {
     publisher = "Canonical"
-    offer     = "ubuntu-24_04-lts"
+    offer     = local.ubuntu_offers[var.ubuntu_codename]
     sku       = "server"
     version   = var.ubuntu_image_version
   }
+
+  tags = merge(local.common_tags, { Name = "${var.client}-${var.environment}-${each.key}" })
 }
 
 resource "azurerm_managed_disk" "stateful_data" {
@@ -141,6 +154,8 @@ resource "azurerm_managed_disk" "stateful_data" {
   lifecycle {
     prevent_destroy = true
   }
+
+  tags = merge(local.common_tags, { Name = "${var.client}-${var.environment}-${each.key}-data" })
 }
 
 resource "azurerm_virtual_machine_data_disk_attachment" "stateful_data" {

@@ -107,6 +107,25 @@
           "isRequired": false,
           "isSecret": false,
           "placeholder": "/etc/ssl/certs/ca-certificates.crt"
+        },
+        {
+          "name": "SSL_CERT_DIR",
+          "description": "Optional directory of corporate/internal CA certificates for read-only live HTTPS probes.",
+          "isRequired": false,
+          "isSecret": false,
+          "placeholder": "/etc/ssl/certs"
+        },
+        {
+          "name": "QA11X_ATTESTATION_HMAC_KEY",
+          "description": "Optional HMAC-SHA256 secret key used to verify QA-11X verdict attestation sidecars.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "FLEET_SIGNING_KEY",
+          "description": "Optional HMAC-SHA256 secret key used to verify signed fleet.lock.json.hmac sidecars.",
+          "isRequired": false,
+          "isSecret": true
         }
       ]
     }

@@ -35,6 +35,11 @@ variable "ssh_key_name" {
 variable "admin_cidr" {
   type        = string
   description = "Restricted bastion/VPN CIDR allowed for SSH administration (never 0.0.0.0/0)."
+
+  validation {
+    condition     = can(cidrhost(var.admin_cidr, 0)) && !contains(["0.0.0.0/0", "::/0"], lower(trimspace(var.admin_cidr))) && !endswith(trimspace(var.admin_cidr), "/0")
+    error_message = "OPS-ZERO-EXPOSURE-01: admin_cidr must be a valid non-/0 CIDR (0.0.0.0/0 and ::/0 are forbidden)."
+  }
 }
 
 variable "https_ingress_cidrs" {
@@ -65,12 +70,22 @@ variable "ubuntu_codename" {
   type        = string
   default     = "noble"
   description = "Ubuntu LTS suite codename for ppa:sinfallas/stuff DEB822 bootstrap (noble or resolute)."
+
+  validation {
+    condition     = contains(["noble", "resolute"], var.ubuntu_codename)
+    error_message = "ubuntu_codename must be one of: noble, resolute."
+  }
 }
 
 variable "ppa_key_fingerprint" {
   type        = string
   default     = "6CBDF4AC1D98F36A67068B77AF4A89A7FBBEBFF2"
   description = "Pinned OpenPGP v4 SHA-1 fingerprint for ppa:sinfallas/stuff keyring fetch."
+
+  validation {
+    condition     = can(regex("^[A-Fa-f0-9]{40}$", var.ppa_key_fingerprint))
+    error_message = "ppa_key_fingerprint must be a 40-character hexadecimal OpenPGP v4 fingerprint."
+  }
 }
 
 variable "nodes" {

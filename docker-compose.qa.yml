@@ -215,5 +215,5 @@ services:
       HOME: /tmp
     volumes:
       - .:/app:ro
-      - "${QA_KUBECONFORM_SCHEMAS_DIR:-/tmp}:/schemas:ro"
+      - "${QA_KUBECONFORM_SCHEMAS_DIR:-./.agents/.cache/kubeconform-schemas}:/schemas:ro"
     working_dir: /app

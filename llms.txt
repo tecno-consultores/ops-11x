@@ -14,7 +14,7 @@
 Non-interactive, 0 ANSI (`NO_COLOR=1`); `--json` minified (`PASS <= 2 KB`, `FAIL <= 8 KB` top-15 + `truncated:true` + `report_path`; `--full`/`--limit`/`--offset`).
 - `ops-11x inspect --workspace <dir> [--topology <file>] [--json]`
 - `ops-11x audit --workspace <dir> [--summary|--full] [--limit 15] [--offset 0] [--json]`
-- `ops-11x gate --topology <file> --target-app <slug> --image-digest sha256:<64-hex> [--rollback-digest ...] [--dr-receipt <file>] [--hmac-key-file <0600>] [--json]`
+- `ops-11x gate --topology <file> --target-app <slug> --image-digest sha256:<64-hex> [--rollback-digest ...] [--backup-verified --dr-receipt <file>] [--hmac-key-file <0600>] [--json]`
 - `ops-11x runbook --topology <file> --verdict <file> [--json]`
 - `ops-11x bootstrap --target <dir> --client <slug> [--provider ssh_existing|proxmox|aws|azure] [--profile gitlab_registry|ghcr|zot|zero_registry_zstd] [--forge gitlab_ci|github_actions] [--ci-mode standalone|include] [--apply] [--json]`
 - `ops-11x blast-radius --plan <file> [--backup-override-verified] [--json]`
@@ -23,7 +23,7 @@ Non-interactive, 0 ANSI (`NO_COLOR=1`); `--json` minified (`PASS <= 2 KB`, `FAIL
 - `ops-11x verify-deploy --topology <file> --app <slug> --expected-digest sha256:<64-hex> [--health-url <https://...>] [--observed-file <json>] [--backup-evidence <json>] [--allow-live-ro] [--json]`
 - `ops-11x version [--json]` | `ops-11x-deploy-gate` | `ops-11x-host-init` | `ops-11x-runner-register`
 - `mcp-ops-11x`: `--stdio` (9 tools), `--json`, `doctor [--live]`, `upgrade [--cache-only]`, `--version`, `--help`.
-- Labs & QA: `run-ops-lab.sh`, `run-image-lab.sh` (`qa-lab-image`, 13 bins), `run-dr-restore-drill.sh` (row-content SHA-256), `make qa-integration`, `make qa-helm`, `make qa-tofu`.
+- Labs & QA: `run-ops-lab.sh`, `run-image-lab.sh` (`qa-lab-image`, 13 bins), `run-dr-restore-drill.sh` (row SHA-256), `make qa-integration`, `make qa-helm`, `make qa-tofu`.
 
 ## Exit Codes & Diagnostics
 - `0`: PASS (`OPS-*-000`) | `1`: FAIL (`OPS-{SEC,IMG,EXP,CNT,SOC,GL,GH,PII,OBS,K8S,AI,VERIFY}-*`, `OPS-DEPLOY-GATE-01`)

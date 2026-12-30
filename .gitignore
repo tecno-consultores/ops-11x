@@ -51,6 +51,7 @@ htmlcov/
 
 # Node / TypeScript (mcp-server/)
 node_modules/
+.pnpm-store/
 /dist/
 /mcp-server/dist/
 coverage/

@@ -28,6 +28,7 @@ SSH_PORT=22
 LOCK_ROOT=0
 EMIT_RUNNER_FALLBACK=0
 JSON_MODE=0
+_OPS11X_CLEANUP_PATH=""
 
 json_escape() {
   local s="$1"
@@ -218,6 +219,9 @@ prevalidate_resources() {
   if [ -n "${SECRETS_FILE}" ] || [ "${SECRETS_STDIN}" = "1" ]; then
     assert_no_symlink "${ROOT_PREFIX}/etc/ops-11x/secrets/${APP_SLUG}.env"
   fi
+  if [ "${LOCK_ROOT}" = "1" ]; then
+    assert_no_symlink "${ROOT_PREFIX}/etc/ssh/sshd_config.d/20-ops-11x-lock-root.conf"
+  fi
   if [ "${EMIT_RUNNER_FALLBACK}" = "1" ]; then
     local tpl="${ROOT_PREFIX}/etc/ops-11x/single-host-runner.compose.yml.template"
     assert_no_symlink "${tpl}"
@@ -237,8 +241,8 @@ register_app_env() {
   assert_no_symlink "${env_file}"
   local tmp_env=""
   tmp_env="$(mktemp "${apps_dir}/.${APP_SLUG}.env.XXXXXX")"
-  # shellcheck disable=SC2064
-  trap "rm -f '${tmp_env}'" EXIT INT TERM
+  _OPS11X_CLEANUP_PATH="${tmp_env}"
+  trap '[ -z "${_OPS11X_CLEANUP_PATH:-}" ] || rm -f -- "${_OPS11X_CLEANUP_PATH}"' EXIT INT TERM
   {
     printf 'COMPOSE_FILE=%s\n' "${COMPOSE_FILE}"
     printf 'SERVICE_NAME=%s\n' "${SERVICE_NAME}"
@@ -254,6 +258,7 @@ register_app_env() {
   chmod 0640 "${tmp_env}"
   maybe_chown_ops_deploy "root:ops-deploy" "${tmp_env}"
   mv -f "${tmp_env}" "${env_file}"
+  _OPS11X_CLEANUP_PATH=""
   trap - EXIT INT TERM
 }
 
@@ -281,12 +286,19 @@ install_secrets() {
   install -d -m 0700 "${sec_dir}"
   assert_no_symlink "${sec_target}"
   umask 0077
+  local tmp_sec=""
+  tmp_sec="$(mktemp "${sec_dir}/.${APP_SLUG}.env.XXXXXX")"
+  _OPS11X_CLEANUP_PATH="${tmp_sec}"
+  trap '[ -z "${_OPS11X_CLEANUP_PATH:-}" ] || rm -f -- "${_OPS11X_CLEANUP_PATH}"' EXIT INT TERM
   if [ "${SECRETS_STDIN}" = "1" ]; then
-    cat >"${sec_target}"
+    cat >"${tmp_sec}"
   else
-    cp "${SECRETS_FILE}" "${sec_target}"
+    cat "${SECRETS_FILE}" >"${tmp_sec}"
   fi
-  chmod 0600 "${sec_target}"
+  chmod 0600 "${tmp_sec}"
+  mv -f "${tmp_sec}" "${sec_target}"
+  _OPS11X_CLEANUP_PATH=""
+  trap - EXIT INT TERM
 }
 
 apply_optional_hardening() {

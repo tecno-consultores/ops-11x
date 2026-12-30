@@ -129,7 +129,7 @@ def _probe_live_health(
     try:
         host, port, path = validate_safe_ro_url(url, topology=topology)
         allow_nets = build_operator_allowlist(topology)
-        pinned_ip = _resolve_pinned_ip(host, port, allow_nets)
+        pinned_ip = _resolve_pinned_ip(host, port, allow_nets, timeout=bounded)
     except DriftAuditError as exc:
         raise VerifyDeployError(str(exc)) from exc
     conn = _PinnedHTTPSConnection(pinned_ip, host, port, bounded)
@@ -165,8 +165,10 @@ def _resolve_live_http_check(
 def _resolve_http_check(
     opts: VerifyDeployOptions, observed: dict[str, Any], topology: dict[str, Any]
 ) -> tuple[str, list[str]]:
-    raw_http = observed.get("http")
-    if isinstance(raw_http, dict):
+    if "http" in observed:
+        raw_http = observed["http"]
+        if not isinstance(raw_http, dict):
+            return "FAIL", ["OPS-VERIFY-HTTP: observed.http must be a JSON object"]
         return _eval_http_obs(raw_http)
     return _resolve_live_http_check(opts, topology)
 

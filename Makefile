@@ -35,7 +35,7 @@ qa-lint:
 			tsc --noEmit -p mcp-server/tsconfig.json && \
 			tsc -p mcp-server/tsconfig.json && \
 			node scripts/lint-mcp-ts.mjs && \
-			eslint --config mcp-server/eslint.config.mjs mcp-server/dist/src/*.js; \
+			eslint --config mcp-server/eslint.config.mjs "mcp-server/dist/src/**/*.js"; \
 		fi'
 	@$(COMPOSE_RUN) qa-bash bash -euo pipefail -c '\
 		shopt -s nullglob; \
@@ -234,9 +234,13 @@ qa-tofu:
 		else \
 			echo "SKIP (QA_OFFLINE=1): aws/azure provider init requires network or offline mirror"; \
 		fi; \
-		printf "{\"resource_changes\":[{\"address\":\"aws_instance.ok\",\"type\":\"aws_instance\",\"change\":{\"actions\":[\"create\"],\"after\":{\"metadata_options\":[{\"http_tokens\":\"required\"}],\"root_block_device\":[{\"encrypted\":true}]}}},{\"address\":\"aws_instance.old\",\"type\":\"aws_instance\",\"change\":{\"actions\":[\"delete\"],\"after\":null}}]}\n" > /tmp/opentofu-check/pos-plan.json; \
+		printf "{\"resource_changes\":[{\"address\":\"aws_instance.ok\",\"type\":\"aws_instance\",\"change\":{\"actions\":[\"create\"],\"after\":{\"metadata_options\":[{\"http_tokens\":\"required\"}],\"root_block_device\":[{\"encrypted\":true}]}}},{\"address\":\"aws_instance.old\",\"type\":\"aws_instance\",\"change\":{\"actions\":[\"delete\"],\"after\":null}},{\"address\":\"azurerm_postgresql_flexible_server.private_vnet\",\"type\":\"azurerm_postgresql_flexible_server\",\"change\":{\"actions\":[\"create\"],\"after\":{\"delegated_subnet_id\":\"/subscriptions/0000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet/subnets/pg\"}}},{\"address\":\"azurerm_mysql_flexible_server.disabled_public\",\"type\":\"azurerm_mysql_flexible_server\",\"change\":{\"actions\":[\"create\"],\"after\":{\"public_network_access_enabled\":false}}},{\"address\":\"aws_rds_cluster_instance.private\",\"type\":\"aws_rds_cluster_instance\",\"change\":{\"actions\":[\"create\"],\"after\":{\"publicly_accessible\":false}}}]}\n" > /tmp/opentofu-check/pos-plan.json; \
 		conftest test --all-namespaces -p /tmp/opentofu-check/policies /tmp/opentofu-check/pos-plan.json; \
-		for neg in /app/tests/lab/degraded/tfplan-*.json; do \
+		printf "{\"resource_changes\":[{\"address\":\"azurerm_postgresql_flexible_server.omitted\",\"type\":\"azurerm_postgresql_flexible_server\",\"change\":{\"actions\":[\"create\"],\"after\":{\"name\":\"pg-omitted\"}}}]}\n" > /tmp/opentofu-check/neg-az-omitted.json; \
+		printf "{\"resource_changes\":[{\"address\":\"azurerm_postgresql_flexible_server.pub\",\"type\":\"azurerm_postgresql_flexible_server\",\"change\":{\"actions\":[\"create\"],\"after\":{\"delegated_subnet_id\":\"/subscriptions/0000/subnets/pg\",\"public_network_access_enabled\":true}}}]}\n" > /tmp/opentofu-check/neg-az-public-true.json; \
+		printf "{\"resource_changes\":[{\"address\":\"aws_rds_cluster_instance.pub\",\"type\":\"aws_rds_cluster_instance\",\"change\":{\"actions\":[\"create\"],\"after\":{\"publicly_accessible\":true}}}]}\n" > /tmp/opentofu-check/neg-rds-cluster-inst.json; \
+		printf "{\"resource_changes\":[{\"address\":\"aws_security_group.pub_all\",\"type\":\"aws_security_group\",\"change\":{\"actions\":[\"create\"],\"after\":{\"ingress\":[{\"protocol\":\"all\",\"from_port\":0,\"to_port\":0,\"cidr_blocks\":[\"0.0.0.0/0\"]}]}}}]}\n" > /tmp/opentofu-check/neg-aws-sg-all.json; \
+		for neg in /app/tests/lab/degraded/tfplan-*.json /tmp/opentofu-check/neg-*.json; do \
 			if conftest test --all-namespaces -p /tmp/opentofu-check/policies "$$neg"; then echo "ERROR: expected Conftest denial for $$neg" >&2; exit 1; fi; \
 		done'
 
@@ -260,13 +264,13 @@ qa-live-compose:
 	@mkdir -p "$(PROJECT_DIR)/.agents/.cache"
 	@./scripts/run-dr-restore-drill.sh --output "$(PROJECT_DIR)/.agents/.cache/live_compose_pg17_smoke.json" --json >/dev/null
 
-qa-ci: qa-lint qa-unit qa-integration qa-helm qa-spec
-	@echo "✅ [ops-11x | 11X] CI parity (lint + unit + integration + helm + spec) certified."
+qa-ci: qa-lint qa-unit qa-integration qa-helm qa-payloads qa-spec
+	@echo "✅ [ops-11x | 11X] CI parity (lint + unit + integration + helm + payloads + spec) certified."
 
 certify:
 	@./scripts/run-qa11x-cli.sh certify --project-path /app $(QA11X_CERTIFY_ARGS)
 
-qa-all: qa-lint qa-unit qa-integration qa-helm qa-mutation qa-dr qa-tofu qa-lab qa-lab-image qa-spec certify
+qa-all: qa-lint qa-unit qa-integration qa-helm qa-payloads qa-mutation qa-dr qa-tofu qa-lab qa-lab-image qa-spec certify
 	@echo "✅ [ops-11x | 11X] Full offline pipeline completed."
 
 clean-cache:

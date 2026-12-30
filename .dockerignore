@@ -8,7 +8,7 @@
 **/.env.*
 !.env.*.example
 !**/.env.*.example
-.agents/.cache/
+**/.agents/.cache/
 graphify-out/
 mcp-server/graphify-out/
 mcp-server/node_modules/
@@ -20,7 +20,13 @@ mcp-server/.env.*
 !mcp-server/.env.example
 *.key
 *.pem
+*.p12
+*.pfx
+*.agekey
 *age.key
+id_rsa
+id_ed25519
+secrets.dec.*
 *.deb
 *.tar.zst
 __pycache__/

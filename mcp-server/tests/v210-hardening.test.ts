@@ -31,12 +31,17 @@ import {
   isBlockedNonPublicIp,
   PACKAGE_VERSION,
   pinnedHttpsStep,
+  probeNpmUpdateCheck,
   PYPI_VERSION_NOT_INSTALLED,
   safeRegistryFetch,
   type PinnedDnsRecord,
   type PinnedHttpsRequestFn,
 } from "../src/updateCheck";
-import { findStaleNpxCacheTargets, runUpgradeCli } from "../src/upgrade";
+import {
+  assertSafePruneTarget,
+  findStaleNpxCacheTargets,
+  runUpgradeCli,
+} from "../src/upgrade";
 
 function derLen(len: number): Buffer {
   if (len < 0x80) {
@@ -139,12 +144,13 @@ function generateLoopbackSelfSignedCert(hostname: string): {
 function execNodeScript(
   args: readonly string[],
   cwd: string,
+  env?: NodeJS.ProcessEnv,
 ): Promise<{ readonly exitCode: number; readonly stdout: string; readonly stderr: string }> {
   return new Promise((resolvePromise) => {
     execFile(
       process.execPath,
       [...args],
-      { cwd, encoding: "utf-8", timeout: 10_000 },
+      { cwd, env: env ?? process.env, encoding: "utf-8", timeout: 10_000 },
       (error, stdout, stderr) => {
         if (!error) {
           resolvePromise({ exitCode: 0, stdout, stderr });
@@ -157,7 +163,7 @@ function execNodeScript(
   });
 }
 
-test("REQ-110: 128-bit IPv6 SSRF parser blocks hex-mapped, expanded, 6to4, Teredo, NAT64, site-local, discard", () => {
+test("REQ-110 / A2-06 / R2B-M05: 128-bit IPv6 SSRF allowlist blocks non-global, RFC2765, Teredo server/client, zone IDs", () => {
   const blocked = [
     "::",
     "::1",
@@ -165,19 +171,29 @@ test("REQ-110: 128-bit IPv6 SSRF parser blocks hex-mapped, expanded, 6to4, Tered
     "::ffff:127.0.0.1",
     "::ffff:7f00:1",
     "::ffff:a9fe:a9fe",
+    "::ffff:0:127.0.0.1",
+    "::ffff:0:169.254.169.254",
+    "::ffff:0:104.16.25.34",
     "::127.0.0.1",
     "::7f00:1",
     "2002:7f00:0001::1",
     "2002:0a00:0001::1",
     "2001:0000:4136:e378:8000:63bf:80ff:fffe", // Teredo inverting 0x7f000001 -> 127.0.0.1
+    "2001:0000:7f00:0001::97ef:ffdd", // Teredo private server 127.0.0.1 with public client
+    "2001:2::1",
+    "2001:10::1",
+    "2001:20::1",
+    "2001:db8::1",
+    "3fff::1",
+    "4000::1",
     "64:ff9b::127.0.0.1",
     "64:ff9b:1::1",
     "fec0::1",
     "100::1",
     "fc00::1",
     "fe80::1%eth0",
+    "2606:4700:4700::1111%eth0",
     "ff02::1",
-    "2001:db8::1",
     "2001::db8::1",
     "1:2:3:4:5:6:7",
     "zzzz::1",
@@ -186,8 +202,19 @@ test("REQ-110: 128-bit IPv6 SSRF parser blocks hex-mapped, expanded, 6to4, Tered
   for (const ip of blocked) {
     assert.equal(isBlockedNonPublicIp(ip), true, `Expected IP to be blocked: ${ip}`);
   }
-  assert.equal(isBlockedNonPublicIp("2606:4700:4700::1111"), false);
-  assert.equal(isBlockedNonPublicIp("104.16.25.34"), false);
+  const allowed = [
+    "2606:4700:4700::1111",
+    "2001:4860:4860::8888",
+    "::ffff:104.16.25.34",
+    "2001:0000:4136:e378:8000:63bf:97ef:ffdd",
+    "2002:6810:1922::1",
+    "3fff:1000::1",
+    "2001:2:1::1",
+    "104.16.25.34",
+  ];
+  for (const ip of allowed) {
+    assert.equal(isBlockedNonPublicIp(ip), false, `Expected IP to be allowed: ${ip}`);
+  }
 });
 
 test("REQ-110: safeRegistryFetch pins resolved DNS IP on https.request and handles size/timeout/redirect/error", async () => {
@@ -443,14 +470,50 @@ test("REQ-110: engineBridge rejects python3->/bin/sh symlink, parses polyglot sh
     fs.writeFileSync(plainSh, "#!/bin/sh\necho hi\n");
     assert.equal(parsePythonShebang(plainSh), null);
 
-    // Secret redaction covers glrt-, AIza (35 chars), npm_, hf_, DB URI
+    // Secret redaction covers glrt-, AIza (35 chars), npm_, hf_, DB URI, HTTP(S)/SFTP userinfo, and PEM keys (A2-11)
+    const httpsCred = ["https://", "ciuser", ":", "fakeHttpsPass99", "@registry.internal/app"].join("");
+    const httpCred = ["http://", "opsuser", ":", "fakeHttpPass99", "@proxy.internal:8080/api"].join("");
+    const sftpCred = ["sftp://", "bakuser", ":", "fakeSftpPass99", "@backup.internal/acme"].join("");
+    const pemBegin = ["-----BEGIN", "RSA PRIVATE KEY-----"].join(" ");
+    const pemEnd = ["-----END", "RSA PRIVATE KEY-----"].join(" ");
+    const syntheticPem = `${pemBegin}\nSYNTHETIC_PEM_BODY_NOT_REAL_999\n${pemEnd}`;
+    const barePem = ["-----BEGIN", "OPENSSH PRIVATE KEY-----"].join(" ");
+    const safeRegistryUrl = "https://registry.npmjs.org/@sinfallas/mcp-ops-11x/latest";
     const redacted = sanitizeEngineStderr(
-      "glrt-abcdef12345678 AIzaSyD12345678901234567890123456789012 npm_12345678901234567890 postgres://u:supersecret@db/x", // qa-secret-fixture-ok
+      [
+        "glrt-abcdef12345678 AIzaSyD12345678901234567890123456789012 npm_12345678901234567890 postgres://u:supersecret@db/x", // qa-secret-fixture-ok
+        httpsCred,
+        httpCred,
+        sftpCred,
+        syntheticPem,
+        `truncated ${barePem} tail`,
+        safeRegistryUrl,
+      ].join("\n"),
     );
     assert.equal(redacted.includes("glrt-"), false);
     assert.equal(redacted.includes("AIza"), false);
     assert.equal(redacted.includes("npm_"), false);
     assert.equal(redacted.includes("supersecret"), false);
+    assert.equal(redacted.includes("fakeHttpsPass99"), false);
+    assert.equal(redacted.includes("fakeHttpPass99"), false);
+    assert.equal(redacted.includes("fakeSftpPass99"), false);
+    assert.equal(redacted.includes("SYNTHETIC_PEM_BODY_NOT_REAL_999"), false);
+    assert.equal(redacted.includes("PRIVATE KEY-----"), false);
+    assert.equal(redacted.includes(safeRegistryUrl), true);
+
+    // updateCheck redactErrorText redacts URL userinfo credentials without corrupting public URLs (A2-11)
+    const npmUrlCredErr = await probeNpmUpdateCheck({
+      offline: false,
+      dnsLookupFn: async () => [{ address: "104.16.25.34" }],
+      fetchFn: async () => {
+        throw new Error(`proxy error via ${httpsCred} fetching ${safeRegistryUrl}`);
+      },
+    });
+    assert.equal(npmUrlCredErr.status, "error");
+    assert.equal(npmUrlCredErr.error?.includes("fakeHttpsPass99"), false);
+    assert.equal(npmUrlCredErr.error?.includes("ciuser"), false);
+    assert.equal(npmUrlCredErr.error?.includes("https://[REDACTED]@registry.internal/app"), true);
+    assert.equal(npmUrlCredErr.error?.includes(safeRegistryUrl), true);
 
     // probeInstalledPythonEngineVersion OK against real repo engine & FAIL when engine missing
     const probeOk = await probeInstalledPythonEngineVersion(
@@ -614,6 +677,96 @@ test("REQ-110: doctor detects real Python version drift & degraded engine; upgra
     });
     assert.equal(rcSymBoundary, 1);
     assert.match(symBoundaryErr, /SEC-PATH-01/);
+
+    // A2-07 / R2B-M06: symlinked HOME still self-excludes active _npx entry via realpath canonicalization
+    const realHome = path.join(tmp, "real-home");
+    const linkHome = path.join(tmp, "link-home");
+    const realNpxRoot = path.join(realHome, ".npm", "_npx");
+    const realActiveHash = path.join(realNpxRoot, "sym-active-111");
+    const realStaleHash = path.join(realNpxRoot, "sym-stale-222");
+    for (const dir of [realActiveHash, realStaleHash]) {
+      fs.mkdirSync(
+        path.join(dir, "node_modules", "@sinfallas", "mcp-ops-11x", "dist", "src"),
+        { recursive: true },
+      );
+      fs.writeFileSync(
+        path.join(dir, "package.json"),
+        JSON.stringify({ dependencies: { "@sinfallas/mcp-ops-11x": "2.1.0" } }),
+      );
+    }
+    fs.symlinkSync(realHome, linkHome);
+    const realActiveSrc = path.join(
+      realActiveHash,
+      "node_modules",
+      "@sinfallas",
+      "mcp-ops-11x",
+      "dist",
+      "src",
+    );
+    const symHomeTargets = findStaleNpxCacheTargets(linkHome, undefined, realActiveSrc);
+    assert.deepEqual(symHomeTargets, [path.join(linkHome, ".npm", "_npx", "sym-stale-222")]);
+    // Non-existent activeDir falls back cleanly to path.resolve
+    const fallbackTargets = findStaleNpxCacheTargets(
+      linkHome,
+      undefined,
+      path.join(tmp, "nonexistent-active-dir"),
+    );
+    assert.equal(fallbackTargets.length, 2);
+    let symHomeUpgOut = "";
+    const rcSymHomeUpg = await runUpgradeCli({
+      argv: ["--cache-only", "--json"],
+      env: {},
+      homeDir: linkHome,
+      activePackageDir: realActiveSrc,
+      writeStdout: (s) => {
+        symHomeUpgOut += s;
+      },
+      writeStderr: () => {},
+    });
+    assert.equal(rcSymHomeUpg, 0);
+    assert.equal(JSON.parse(symHomeUpgOut).removed_paths.length, 1);
+    assert.equal(fs.existsSync(realActiveHash), true);
+    assert.equal(fs.existsSync(realStaleHash), false);
+
+    // A2-07 / R2B-M06: dangling symlink boundary & parent boundary caught fail-closed (lstatSync without existsSync gate)
+    const danglingHome = path.join(tmp, "dangling-home");
+    fs.mkdirSync(path.join(danglingHome, ".npm"), { recursive: true });
+    const danglingBoundary = path.join(danglingHome, ".npm", "_npx");
+    fs.symlinkSync(path.join(tmp, "nonexistent-npx-target"), danglingBoundary);
+    assert.throws(
+      () => assertSafePruneTarget(danglingBoundary, path.join(danglingBoundary, "hash-a")),
+      /SEC-PATH-01/,
+    );
+    const danglingParentHome = path.join(tmp, "dangling-parent-home");
+    fs.mkdirSync(danglingParentHome, { recursive: true });
+    fs.symlinkSync(
+      path.join(tmp, "nonexistent-npm-parent"),
+      path.join(danglingParentHome, ".npm"),
+    );
+    const danglingParentBoundary = path.join(danglingParentHome, ".npm", "_npx");
+    assert.throws(
+      () =>
+        assertSafePruneTarget(
+          danglingParentBoundary,
+          path.join(danglingParentBoundary, "hash-a"),
+        ),
+      /SEC-PATH-01/,
+    );
+    // Missing boundary hits ENOENT branch cleanly; non-directory parent rethrows ENOTDIR
+    assert.throws(
+      () => assertSafePruneTarget(path.join(tmp, "no-such-npm", "_npx"), tmp),
+      /SEC-PATH-01/,
+    );
+    const regularFile = path.join(tmp, "not-a-dir-file");
+    fs.writeFileSync(regularFile, "file");
+    assert.throws(
+      () =>
+        assertSafePruneTarget(
+          path.join(regularFile, "_npx"),
+          path.join(regularFile, "_npx", "hash-a"),
+        ),
+      /ENOTDIR/,
+    );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -918,7 +1071,7 @@ test("A2-05 / A2-01: real offline loopback HTTPS/TLS socket proof for pinnedHttp
   }
 });
 
-test("A2-03 / A2-05: scripts/lint-mcp-ts.mjs succeeds from both repo root and mcp-server/ cwd and catches violations", async () => {
+test("A2-03 / A2-05 / A2-09: scripts/lint-mcp-ts.mjs succeeds from both cwds and catches AST security violations", async () => {
   const repoRoot = path.resolve(__dirname, "..", "..", "..");
   const mcpServerDir = path.join(repoRoot, "mcp-server");
   const tmpBadDir = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-lint-ts-"));
@@ -931,14 +1084,196 @@ test("A2-03 / A2-05: scripts/lint-mcp-ts.mjs succeeds from both repo root and mc
     assert.equal(fromMcpDir.exitCode, 0, fromMcpDir.stderr);
     assert.match(fromMcpDir.stdout, /lint-mcp-ts: PASS \(\d+ TypeScript files checked\)/);
 
-    fs.writeFileSync(path.join(tmpBadDir, "bad.ts"), "export const x: any = 1;\n");
-    const fromOverride = await execNodeScript(
-      ["scripts/lint-mcp-ts.mjs", tmpBadDir],
-      repoRoot,
+    const negativeCases: ReadonlyArray<{
+      readonly name: string;
+      readonly code: string;
+      readonly expectedRule: RegExp;
+    }> = [
+      {
+        name: "explicit-any",
+        code: "export const x: any = 1;\n",
+        expectedRule: /\[no-explicit-any\]/,
+      },
+      {
+        name: "exec-file-sync-call",
+        code: 'declare function execFileSync(c: string): void;\nexecFileSync("id");\n',
+        expectedRule: /\[no-shell-or-eval\]/,
+      },
+      {
+        name: "member-exec-file-sync-call",
+        code: 'declare const cp: { execFileSync(c: string): void };\ncp.execFileSync("id");\n',
+        expectedRule: /\[no-shell-or-eval\]/,
+      },
+      {
+        name: "import-exec-node",
+        code: 'import { exec } from "node:child_process";\nexport const fn = exec;\n',
+        expectedRule: /\[no-forbidden-child-process-import\]/,
+      },
+      {
+        name: "import-exec-sync-aliased",
+        code: 'import { execSync as runSync } from "child_process";\nexport const fn = runSync;\n',
+        expectedRule: /\[no-forbidden-child-process-import\]/,
+      },
+      {
+        name: "import-spawn-sync",
+        code: 'import { spawnSync } from "node:child_process";\nexport const fn = spawnSync;\n',
+        expectedRule: /\[no-forbidden-child-process-import\]/,
+      },
+      {
+        name: "import-exec-file-sync",
+        code: 'import { execFileSync } from "child_process";\nexport const fn = execFileSync;\n',
+        expectedRule: /\[no-forbidden-child-process-import\]/,
+      },
+      {
+        name: "exec-file-shell-true",
+        code: 'import { execFile } from "node:child_process";\nexecFile("echo", ["ok"], { shell: true });\n',
+        expectedRule: /\[no-shell-option\]/,
+      },
+      {
+        name: "spawn-shell-string",
+        code: 'import { spawn } from "node:child_process";\nspawn("echo", ["ok"], { shell: "/bin/sh" });\n',
+        expectedRule: /\[no-shell-option\]/,
+      },
+      {
+        name: "spawn-shell-shorthand",
+        code: 'import { spawn } from "node:child_process";\nconst shell = true;\nspawn("echo", ["ok"], { shell });\n',
+        expectedRule: /\[no-shell-option\]/,
+      },
+    ];
+
+    for (const tc of negativeCases) {
+      const caseDir = path.join(tmpBadDir, tc.name);
+      fs.mkdirSync(caseDir, { recursive: true });
+      fs.writeFileSync(path.join(caseDir, "sample.ts"), tc.code);
+      const res = await execNodeScript(["scripts/lint-mcp-ts.mjs", caseDir], repoRoot);
+      assert.equal(res.exitCode, 1, `Expected exit 1 for ${tc.name}, got ${res.exitCode}`);
+      assert.match(res.stderr, tc.expectedRule, `Expected ${tc.expectedRule} for ${tc.name}`);
+    }
+
+    // Positive control: execFile with explicit shell: false passes cleanly
+    const cleanDir = path.join(tmpBadDir, "safe-shell-false");
+    fs.mkdirSync(cleanDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(cleanDir, "safe.ts"),
+      'import { execFile } from "node:child_process";\nexecFile("echo", ["ok"], { shell: false });\n',
     );
-    assert.notEqual(fromOverride.exitCode, 0);
-    assert.match(fromOverride.stderr, /\[no-explicit-any\]/);
+    const safeRes = await execNodeScript(["scripts/lint-mcp-ts.mjs", cleanDir], repoRoot);
+    assert.equal(safeRes.exitCode, 0, safeRes.stderr);
   } finally {
     fs.rmSync(tmpBadDir, { recursive: true, force: true });
+  }
+});
+
+test("A2-13: real dist/src/index.js CLI subprocess proofs (--version, --json, doctor --offline --json, upgrade --cache-only --dry-run --json)", async () => {
+  const mcpServerDir = path.resolve(__dirname, "..", "..");
+  const entryJs = path.resolve(__dirname, "..", "src", "index.js");
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-cli-subproc-"));
+  const tmpCache = path.join(tmpHome, "npm-cache");
+  fs.mkdirSync(tmpCache, { recursive: true });
+  const isolatedEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    HOME: tmpHome,
+    npm_config_cache: tmpCache,
+    NPM_CONFIG_CACHE: tmpCache,
+  };
+
+  try {
+    // 1. --version
+    const verRes = await execNodeScript([entryJs, "--version"], mcpServerDir, isolatedEnv);
+    assert.equal(verRes.exitCode, 0, verRes.stderr);
+    assert.equal(verRes.stderr, "");
+    assert.equal(verRes.stdout.trim(), PACKAGE_VERSION);
+
+    // 2. --json
+    const jsonRes = await execNodeScript([entryJs, "--json"], mcpServerDir, isolatedEnv);
+    assert.equal(jsonRes.exitCode, 0, jsonRes.stderr);
+    assert.equal(jsonRes.stderr, "");
+    const catalog = JSON.parse(jsonRes.stdout) as {
+      status: string;
+      exit_code: number;
+      diagnostic_code: string;
+      version: string;
+      tools_count: number;
+      tools: string[];
+    };
+    assert.equal(catalog.status, "PASS");
+    assert.equal(catalog.exit_code, 0);
+    assert.equal(catalog.diagnostic_code, "OPS-MCP-000");
+    assert.equal(catalog.version, PACKAGE_VERSION);
+    assert.equal(catalog.tools_count, 9);
+    assert.equal(catalog.tools.length, 9);
+
+    // 3. doctor --offline --json
+    const docRes = await execNodeScript(
+      [entryJs, "doctor", "--offline", "--json"],
+      mcpServerDir,
+      isolatedEnv,
+    );
+    assert.equal(docRes.exitCode, 0, docRes.stderr);
+    assert.equal(docRes.stderr, "");
+    const docReport = JSON.parse(docRes.stdout) as {
+      command: string;
+      status: string;
+      exit_code: number;
+      offline: boolean;
+      live: boolean;
+      npx_cache_entries: number;
+      update_check: {
+        npm: { status: string };
+        pypi: { status: string };
+      };
+    };
+    assert.equal(docReport.command, "mcp-ops-11x doctor");
+    assert.equal(docReport.exit_code, 0);
+    assert.equal(docReport.offline, true);
+    assert.equal(docReport.live, false);
+    assert.equal(docReport.npx_cache_entries, 0);
+    assert.equal(docReport.update_check.npm.status, "skipped_offline");
+    assert.equal(docReport.update_check.pypi.status, "skipped_offline");
+
+    // 4. upgrade --cache-only --dry-run --json against isolated seeded _npx cache
+    const seededHash = path.join(tmpCache, "_npx", "cli-e2e-stale");
+    fs.mkdirSync(
+      path.join(seededHash, "node_modules", "@sinfallas", "mcp-ops-11x"),
+      { recursive: true },
+    );
+    fs.writeFileSync(
+      path.join(seededHash, "package.json"),
+      JSON.stringify({ dependencies: { "@sinfallas/mcp-ops-11x": "2.0.0" } }),
+    );
+    const upgRes = await execNodeScript(
+      [entryJs, "upgrade", "--cache-only", "--dry-run", "--json"],
+      mcpServerDir,
+      isolatedEnv,
+    );
+    assert.equal(upgRes.exitCode, 0, upgRes.stderr);
+    assert.equal(upgRes.stderr, "");
+    const upgReport = JSON.parse(upgRes.stdout) as {
+      command: string;
+      status: string;
+      exit_code: number;
+      dry_run: boolean;
+      cache_only: boolean;
+      offline: boolean;
+      targeted_paths: string[];
+      removed_paths: string[];
+      update_check: {
+        npm: { status: string };
+        pypi: { status: string };
+      };
+    };
+    assert.equal(upgReport.command, "mcp-ops-11x upgrade");
+    assert.equal(upgReport.status, "PASS");
+    assert.equal(upgReport.exit_code, 0);
+    assert.equal(upgReport.dry_run, true);
+    assert.equal(upgReport.cache_only, true);
+    assert.equal(upgReport.offline, true);
+    assert.deepEqual(upgReport.targeted_paths, [seededHash]);
+    assert.deepEqual(upgReport.removed_paths, []);
+    assert.equal(upgReport.update_check.npm.status, "skipped_offline");
+    assert.equal(upgReport.update_check.pypi.status, "skipped_offline");
+    assert.equal(fs.existsSync(seededHash), true);
+  } finally {
+    fs.rmSync(tmpHome, { recursive: true, force: true });
   }
 });

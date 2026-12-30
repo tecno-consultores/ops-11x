@@ -11,6 +11,14 @@ from typing import Any
 
 _DIGEST_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
 _HEX64_RE = re.compile(r"^[a-f0-9]{64}$")
+_HSTS_MAX_AGE_RE = re.compile(r'(?i)(?:^|;\s*)max-age\s*=\s*"?([0-9]+)"?(?:\s*;|$)')
+_VALID_XFO = frozenset({"DENY", "SAMEORIGIN"})
+_TIMESTAMP_KEYS = (
+    "verified_at_utc",
+    "timestamp_utc",
+    "created_at_utc",
+    "generated_at_utc",
+)
 _VALID_TLS = frozenset({"TLSv1.2", "TLSv1.3"})
 _VALID_HTTP_STATUSES = frozenset({200, 204})
 _SENSITIVE_PORTS = frozenset({5432, 3306, 6379, 27017, 9200, 2375, 2376})
@@ -136,15 +144,20 @@ def _normalize_headers(raw: Any) -> dict[str, str]:
     return {str(k).lower(): str(v).strip() for k, v in raw.items()}
 
 
+def _has_valid_hsts(raw_hsts: str) -> bool:
+    match = _HSTS_MAX_AGE_RE.search(raw_hsts)
+    return match is not None and int(match.group(1)) > 0
+
+
 def _has_frame_guard(headers: dict[str, str]) -> bool:
-    if headers.get("x-frame-options"):
+    if headers.get("x-frame-options", "").upper() in _VALID_XFO:
         return True
     return "frame-ancestors" in headers.get("content-security-policy", "").lower()
 
 
 def _check_oshp_headers(headers: dict[str, str]) -> list[str]:
     errors: list[str] = []
-    if not headers.get("strict-transport-security"):
+    if not _has_valid_hsts(headers.get("strict-transport-security", "")):
         errors.append("OPS-VERIFY-OSHP: missing Strict-Transport-Security")
     if headers.get("x-content-type-options", "").lower() != "nosniff":
         errors.append("OPS-VERIFY-OSHP: missing X-Content-Type-Options: nosniff")
@@ -191,8 +204,10 @@ def _parse_port_string(raw: str) -> tuple[str, int] | None:
 def _parse_int_port(raw_port: Any) -> int | None:
     if type(raw_port) is int:
         return raw_port
-    if isinstance(raw_port, str) and _is_ascii_digits(raw_port.strip()):
-        return int(raw_port.strip())
+    if isinstance(raw_port, str):
+        token = raw_port.strip().split("/", 1)[0].strip()
+        if _is_ascii_digits(token):
+            return int(token)
     return None
 
 
@@ -230,7 +245,7 @@ def _is_public_bind_host(host: str) -> bool:
 def _is_exposed_sensitive_port(entry: Any) -> str | None:
     parsed = _parse_port_entry(entry)
     if parsed is None:
-        return None
+        return f"OPS-VERIFY-PORT: unparseable listening_ports entry {entry!r}"
     host, port = parsed
     if port in _SENSITIVE_PORTS and _is_public_bind_host(host):
         return f"OPS-VERIFY-PORT: sensitive port {port} bound publicly on {host or '*'}"
@@ -260,14 +275,19 @@ def _parse_utc_iso(raw: Any) -> datetime | None:
     return parsed.astimezone(UTC) if parsed.tzinfo is not None else None
 
 
-def _is_fresh_timestamp(doc: dict[str, Any], max_age_hours: int) -> bool:
-    raw = (
-        doc.get("verified_at_utc")
-        or doc.get("timestamp_utc")
-        or doc.get("created_at_utc")
-    )
+def _extract_timestamp(doc: dict[str, Any]) -> Any:
+    for key in _TIMESTAMP_KEYS:
+        if key in doc and doc[key] is not None:
+            return doc[key]
+    return None
+
+
+def _is_fresh_timestamp(
+    doc: dict[str, Any], max_age_hours: int, *, require_present: bool = False
+) -> bool:
+    raw = _extract_timestamp(doc)
     if raw is None:
-        return True
+        return not require_present
     parsed = _parse_utc_iso(raw)
     if parsed is None:
         return False
@@ -295,18 +315,14 @@ def _is_restic_evidence_valid(doc: dict[str, Any]) -> bool:
     status = str(doc.get("status") or "").upper()
     if status not in _BACKUP_PASS_STATUSES:
         return False
-    has_hash_key = any(
-        k in doc for k in ("backup_sha256", "snapshot_sha256", "dump_sha256")
-    )
-    if has_hash_key:
-        return _has_valid_backup_hash(doc)
-    return doc.get("engine") == "restic"
+    return _has_valid_backup_hash(doc)
 
 
 def _backup_policy_error(evidence: dict[str, Any], max_age_hours: int) -> str | None:
     if evidence.get("dry_run") is True:
         return "OPS-VERIFY-BACKUP: dry_run backup receipt cannot certify production"
-    if not _is_fresh_timestamp(evidence, max_age_hours):
+    require_ts = evidence.get("engine") == "restic"
+    if not _is_fresh_timestamp(evidence, max_age_hours, require_present=require_ts):
         return "OPS-VERIFY-BACKUP: backup receipt timestamp invalid or stale"
     if _is_pbs_evidence_valid(evidence) or _is_restic_evidence_valid(evidence):
         return None

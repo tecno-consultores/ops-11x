@@ -20,8 +20,22 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const SRC_DIR = process.argv[2]
   ? resolve(process.cwd(), process.argv[2])
   : resolve(SCRIPT_DIR, "../mcp-server/src");
-const FORBIDDEN_CALLS = new Set(["eval", "execSync", "spawnSync"]);
-const FORBIDDEN_IDENT_CALLS = new Set(["eval", "exec", "execSync", "spawnSync"]);
+const FORBIDDEN_CALLS = new Set(["eval", "execSync", "spawnSync", "execFileSync"]);
+const FORBIDDEN_IDENT_CALLS = new Set([
+  "eval",
+  "exec",
+  "execSync",
+  "spawnSync",
+  "execFileSync",
+]);
+const CHILD_PROCESS_MODULES = new Set(["child_process", "node:child_process"]);
+const FORBIDDEN_CHILD_PROCESS_IMPORTS = new Set([
+  "exec",
+  "execSync",
+  "spawnSync",
+  "execFileSync",
+]);
+const SHELL_OPTION_CALLS = new Set(["execFile", "spawn"]);
 
 function collectTsFiles(dir) {
   const out = [];
@@ -34,6 +48,88 @@ function collectTsFiles(dir) {
     }
   }
   return out.sort();
+}
+
+function getPropertyNameText(nameNode) {
+  if (
+    ts.isIdentifier(nameNode) ||
+    ts.isStringLiteral(nameNode) ||
+    ts.isNoSubstitutionTemplateLiteral(nameNode)
+  ) {
+    return nameNode.text;
+  }
+  if (
+    ts.isComputedPropertyName(nameNode) &&
+    (ts.isStringLiteral(nameNode.expression) ||
+      ts.isNoSubstitutionTemplateLiteral(nameNode.expression))
+  ) {
+    return nameNode.expression.text;
+  }
+  return null;
+}
+
+function checkImportDeclaration(node, report) {
+  if (!ts.isStringLiteral(node.moduleSpecifier)) {
+    return;
+  }
+  const modName = node.moduleSpecifier.text;
+  if (!CHILD_PROCESS_MODULES.has(modName)) {
+    return;
+  }
+  const namedBindings = node.importClause?.namedBindings;
+  if (!namedBindings || !ts.isNamedImports(namedBindings)) {
+    return;
+  }
+  for (const spec of namedBindings.elements) {
+    const importedName = (spec.propertyName ?? spec.name).text;
+    if (FORBIDDEN_CHILD_PROCESS_IMPORTS.has(importedName)) {
+      report(
+        spec,
+        "no-forbidden-child-process-import",
+        `Forbidden import '${importedName}' from '${modName}' in mcp-server/src.`,
+      );
+    }
+  }
+}
+
+function checkShellOptionInCall(node, report) {
+  const expr = node.expression;
+  let calleeName = null;
+  if (ts.isIdentifier(expr) && SHELL_OPTION_CALLS.has(expr.text)) {
+    calleeName = expr.text;
+  } else if (
+    ts.isPropertyAccessExpression(expr) &&
+    SHELL_OPTION_CALLS.has(expr.name.text)
+  ) {
+    calleeName = expr.name.text;
+  }
+  if (calleeName === null) {
+    return;
+  }
+  for (const arg of node.arguments) {
+    if (!ts.isObjectLiteralExpression(arg)) {
+      continue;
+    }
+    for (const prop of arg.properties) {
+      if (ts.isShorthandPropertyAssignment(prop) && prop.name.text === "shell") {
+        report(
+          prop,
+          "no-shell-option",
+          `Forbidden non-false 'shell' option in '${calleeName}()' call.`,
+        );
+      } else if (
+        ts.isPropertyAssignment(prop) &&
+        getPropertyNameText(prop.name) === "shell" &&
+        prop.initializer.kind !== ts.SyntaxKind.FalseKeyword
+      ) {
+        report(
+          prop,
+          "no-shell-option",
+          `Forbidden non-false 'shell' option in '${calleeName}()' call.`,
+        );
+      }
+    }
+  }
 }
 
 function lintSourceFile(filePath) {
@@ -50,6 +146,9 @@ function lintSourceFile(filePath) {
     if (node.kind === ts.SyntaxKind.AnyKeyword) {
       report(node, "no-explicit-any", "Forbidden explicit 'any' type in mcp-server/src.");
     }
+    if (ts.isImportDeclaration(node)) {
+      checkImportDeclaration(node, report);
+    }
     if (ts.isCallExpression(node)) {
       const expr = node.expression;
       if (ts.isIdentifier(expr) && FORBIDDEN_IDENT_CALLS.has(expr.text)) {
@@ -64,6 +163,7 @@ function lintSourceFile(filePath) {
           report(node, "no-shell-or-eval", `Forbidden call '${recvText}.${propName}()' in mcp-server/src.`);
         }
       }
+      checkShellOptionInCall(node, report);
     }
     if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "Function") {
       report(node, "no-new-func", "Forbidden dynamic Function constructor.");

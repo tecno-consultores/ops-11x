@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
 # REQ-024: Dogfooding topology for qa-11x-hub over ssh_existing (operator-executed, 0 live agent mutation)
-schema_version: "1.0"
+schema_version: "2.0"
 client: "tecno-consultores"
 environment: "production"
 provider: "ssh_existing"
 topology_mode: "separated"
 deploy_trigger:
-  mode: "semaphore_api"
+  mode: "ssh_forced_command"
   protected_branch: "main"
   require_manual_gate: true
 artifact_delivery:
@@ -29,7 +29,7 @@ nodes:
     address: "10.30.10.10"
     ssh_user: "ops-deploy"
     ssh_port: 22
-    roles: ["runner", "semaphore", "gitlab_registry"]
+    roles: ["runner", "gitlab_registry"]
     spec: { cpu: 4, ram_mb: 8192, disk_gb: 80, vlan: 20 }
   - name: "hub-prod-01"
     address: "10.30.20.10"

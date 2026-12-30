@@ -14,6 +14,8 @@ readonly LOCK_DIR="${OPS11X_LOCK_DIR:-${ROOT_PREFIX}/run/ops-11x/backup}"
 readonly BACKUP_TIMEOUT="${OPS11X_BACKUP_TIMEOUT:-1800}"
 JSON_MODE=0
 DRY_RUN=0
+_OPS11X_CLEANUP_PATH=""
+_OPS11X_CLEANUP_TMP_REC=""
 
 json_escape() {
   local s="$1"
@@ -100,6 +102,10 @@ load_restic_env() {
     emit_msg "FAIL" 1 "RESTIC_REPOSITORY, RESTIC_PASSWORD_FILE, and OPS11X_BACKUP_PATHS are required" >&2
     exit 1
   fi
+  if [ -L "${RESTIC_PASSWORD_FILE}" ] || [ ! -f "${RESTIC_PASSWORD_FILE}" ]; then
+    emit_msg "FAIL" 1 "Missing or symlinked RESTIC_PASSWORD_FILE: ${RESTIC_PASSWORD_FILE}" >&2
+    exit 1
+  fi
 }
 
 run_with_timeout() {
@@ -115,8 +121,9 @@ execute_backup_body() {
   ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   local dump_dir=""
   dump_dir="$(mktemp -d "${TMPDIR:-/tmp}/ops11x-restic.XXXXXX")"
-  # shellcheck disable=SC2064
-  trap "rm -rf '${dump_dir}'" EXIT INT TERM
+  _OPS11X_CLEANUP_PATH="${dump_dir}"
+  _OPS11X_CLEANUP_TMP_REC=""
+  trap '[ -z "${_OPS11X_CLEANUP_PATH:-}" ] || rm -rf -- "${_OPS11X_CLEANUP_PATH}"; [ -z "${_OPS11X_CLEANUP_TMP_REC:-}" ] || rm -f -- "${_OPS11X_CLEANUP_TMP_REC}"' EXIT INT TERM
 
   if [ -L "${RECEIPT_PATH}" ]; then
     emit_msg "FAIL" 1 "Refusing symlink receipt path" >&2
@@ -126,23 +133,17 @@ execute_backup_body() {
   local -a paths=()
   IFS=':' read -r -a paths <<<"${OPS11X_BACKUP_PATHS}"
 
-  local dump_sha=""
+  local has_dump=0
   if [ -n "${OPS11X_PG_DUMP_URI:-}" ]; then
     if [ "${DRY_RUN}" = "0" ]; then
       run_with_timeout "${PG_DUMP_BIN}" --format=custom --file="${dump_dir}/pg-logical.dump" "${OPS11X_PG_DUMP_URI}"
-      if [ -f "${dump_dir}/pg-logical.dump" ]; then
-        dump_sha="$(sha256sum "${dump_dir}/pg-logical.dump" | awk '{print $1}')"
-      fi
     fi
-    paths+=("${dump_dir}")
+    has_dump=1
   elif [ -n "${PGDATABASE:-}" ]; then
     if [ "${DRY_RUN}" = "0" ]; then
       run_with_timeout "${PG_DUMP_BIN}" --format=custom --file="${dump_dir}/pg-logical.dump" "${PGDATABASE}"
-      if [ -f "${dump_dir}/pg-logical.dump" ]; then
-        dump_sha="$(sha256sum "${dump_dir}/pg-logical.dump" | awk '{print $1}')"
-      fi
     fi
-    paths+=("${dump_dir}")
+    has_dump=1
   fi
 
   if [ -n "${OPS11X_MYSQL_DB:-}" ]; then
@@ -152,11 +153,30 @@ execute_backup_body() {
         my_args=("--defaults-extra-file=${OPS11X_MYSQL_DEFAULTS_FILE}" "${my_args[@]}")
       fi
       run_with_timeout "${MYSQLDUMP_BIN}" "${my_args[@]}" "${OPS11X_MYSQL_DB}" >"${dump_dir}/mysql-logical.sql"
-      if [ -s "${dump_dir}/mysql-logical.sql" ]; then
-        dump_sha="$(sha256sum "${dump_dir}/mysql-logical.sql" | awk '{print $1}')"
-      fi
     fi
+    has_dump=1
+  fi
+
+  if [ "${has_dump}" = "1" ]; then
     paths+=("${dump_dir}")
+  fi
+
+  local dump_sha=""
+  if [ "${DRY_RUN}" = "0" ] && [ "${has_dump}" = "1" ]; then
+    local -a dump_names=()
+    local entry="" base=""
+    while IFS= read -r entry; do
+      [ -n "${entry}" ] || continue
+      base="${entry#./}"
+      if [ -s "${dump_dir}/${base}" ]; then
+        dump_names+=("${base}")
+      fi
+    done < <(cd "${dump_dir}" && LC_ALL=C find . -maxdepth 1 -type f | LC_ALL=C sort)
+    if [ "${#dump_names[@]}" -eq 1 ]; then
+      dump_sha="$(sha256sum "${dump_dir}/${dump_names[0]}" | awk '{print $1}')"
+    elif [ "${#dump_names[@]}" -gt 1 ]; then
+      dump_sha="$(cd "${dump_dir}" && sha256sum "${dump_names[@]}" | sha256sum | awk '{print $1}')"
+    fi
   fi
 
   if [ "${DRY_RUN}" = "1" ]; then
@@ -181,17 +201,26 @@ execute_backup_body() {
   fi
   local tmp_rec=""
   tmp_rec="$(mktemp "${rec_dir}/.ops11x-receipt.XXXXXX")"
+  _OPS11X_CLEANUP_TMP_REC="${tmp_rec}"
   printf '{"schema_version":"1.0.0","engine":"restic","status":"PASSED","backup_sha256":"%s","snapshot_sha256":"%s","verified_at_utc":"%s","dry_run":false}\n' \
     "${backup_sha}" "${snap_sha}" "${ts}" >"${tmp_rec}"
   chmod 0640 "${tmp_rec}"
+  if [ "$(id -u)" -eq 0 ] && id -g ops-deploy >/dev/null 2>&1; then
+    chown root:ops-deploy "${tmp_rec}"
+  fi
   mv -f "${tmp_rec}" "${RECEIPT_PATH}"
+  _OPS11X_CLEANUP_TMP_REC=""
   emit_msg "PASS" 0 "Backup receipt written to ${RECEIPT_PATH}"
 }
 
 main() {
   parse_args "$@"
   load_restic_env
-  if command -v flock >/dev/null 2>&1 && [ ! -L "${LOCK_DIR}" ] && [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
+  if [ -L "${LOCK_DIR}" ]; then
+    emit_msg "FAIL" 1 "Refusing symlink lock directory: ${LOCK_DIR}" >&2
+    exit 1
+  fi
+  if command -v flock >/dev/null 2>&1 && [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
     local lock_file="${LOCK_DIR}/ops-11x-restic-backup.lock"
     if [ -L "${lock_file}" ]; then
       emit_msg "FAIL" 1 "Refusing symlink lock file: ${lock_file}" >&2

@@ -79,7 +79,9 @@ prefetch_cli_cache() {
   mkdir -p "${target_dir}"
   local cache_abs=""
   cache_abs="$(cd "${target_dir}" && pwd -P)"
-  "${DOCKER_BIN}" run --rm --restart=no \
+  "${DOCKER_BIN}" run --rm --restart=no --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=256m \
+    --pids-limit=256 \
     --cap-drop=ALL --security-opt=no-new-privileges:true \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \
@@ -107,6 +109,7 @@ run_offline_mounted_cli() {
   shift 3
   "${DOCKER_BIN}" run --rm --restart=no --network none --read-only \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
+    --pids-limit=256 \
     --cap-drop=ALL --security-opt=no-new-privileges:true \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \
@@ -123,7 +126,9 @@ run_offline_mounted_cli() {
 }
 
 run_online_pinned_cli() {
-  "${DOCKER_BIN}" run --rm --restart=no \
+  "${DOCKER_BIN}" run --rm --restart=no --read-only \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=256m \
+    --pids-limit=256 \
     --cap-drop=ALL --security-opt=no-new-privileges:true \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \

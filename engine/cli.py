@@ -441,7 +441,7 @@ def _run_drift(args: argparse.Namespace) -> dict[str, Any]:
     )
     sarif = audit_drift(topo_path, opts)
     outcome = outcome_for(
-        not sarif["runs"][0]["results"],
+        not _first_blocking_rule(sarif),
         "OPS-DRIFT-000",
         (
             EXIT_FAIL,

@@ -5,9 +5,10 @@
 
 > 🌐 **Idioma:** [🇬🇧 Read in English (Canonical)](README.md) · **Español (Espejo 1:1)**
 
-Dockerfile multi-etapa non-root endurecido que ensambla la caja de herramientas aligerada `v2.0.0` de `ops-11x` (cero Ansible/Semaphore):
+Dockerfile multi-etapa non-root endurecido que ensambla la caja de herramientas aligerada `v2.1.0` de `ops-11x` (cero Ansible/Semaphore):
 
-- **CLIs estáticos Go/Rust (12):** `opentofu`, `tflint`, `sops`, `age`, `conftest`, `trivy`, `restic`, `zstd`, `cosign`, `squawk`, `gitleaks` (MIT), `greenmask` (Apache-2.0)
+- **CLIs estáticos Go/Rust (11):** `opentofu`, `tflint`, `sops`, `age`, `conftest`, `trivy`, `restic`, `cosign`, `squawk`, `gitleaks` (MIT), `greenmask` (Apache-2.0)
+- **Paquetes OS de Runtime (vía Debian APT):** `zstd`, `openssh-client` (más `ca-certificates`)
 - **Virtualenv Python mínimo (1):** CLI/motor `ops-11x` embebido directamente en `PATH` (`uv sync --frozen`, cero `ansible-core`/`ansible-lint`/colecciones)
 - **Perfil de Seguridad:** Imagen base fijada por `@sha256:`, `UID/GID 10001`, `HOME=/tmp`, cero secretos, compatible con `--read-only --cap-drop=ALL --security-opt=no-new-privileges:true --network none`.
 

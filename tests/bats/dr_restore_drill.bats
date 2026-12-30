@@ -43,7 +43,9 @@ case "${sub}" in
       exit 0
     fi
     if [[ "$*" == *"COALESCE(SUM"* ]]; then
-      if [ "${OPS11X_FAKE_MISMATCH:-0}" = "1" ] && [[ "$*" == *"-dst"* ]]; then
+      if [ "${OPS11X_FAKE_BAD_COUNT:-0}" = "1" ]; then
+        printf 'not-a-number\n'
+      elif [ "${OPS11X_FAKE_MISMATCH:-0}" = "1" ] && [[ "$*" == *"-dst"* ]]; then
         printf '1\n'
       else
         printf '3\n'
@@ -90,10 +92,32 @@ teardown() {
   [[ "${output}" == *'"status":"ERROR"'* ]]
   [[ "${output}" == *'"diagnostic_code":"OPS-DR-001"'* ]]
 
+  # AUD3-013: json_escape handles quotes, backslashes, newlines, and tabs in --json errors
+  run bash "${DRILL_SCRIPT}" $'--bad"arg\\x\n\tval' --json
+  [ "${status}" -eq 2 ]
+  python3 -c 'import json, sys; d = json.loads(sys.stdin.read()); assert d["status"] == "ERROR" and d["exit_code"] == 2' <<<"${output}"
+
   ln -s "${TMP_DIR}/missing-target.json" "${TMP_DIR}/sym-out.json"
   run bash "${DRILL_SCRIPT}" --dry-run --output "${TMP_DIR}/sym-out.json" --json
   [ "${status}" -eq 2 ]
   [[ "${output}" == *"Symlink"* ]]
+
+  # R2B-M09: Walk ALL ancestor segments (grandparent symlink) for --output and reject symlink/traversal --dump-file
+  mkdir -p "${TMP_DIR}/real-parent/nested"
+  ln -s "${TMP_DIR}/real-parent" "${TMP_DIR}/sym-grandparent"
+  run bash "${DRILL_SCRIPT}" --dry-run --output "${TMP_DIR}/sym-grandparent/nested/out.json" --json
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"Symlink"* ]]
+
+  printf 'SELECT 1;\n' >"${TMP_DIR}/real.sql"
+  ln -s "${TMP_DIR}/real.sql" "${TMP_DIR}/sym.sql"
+  run bash "${DRILL_SCRIPT}" --dry-run --dump-file "${TMP_DIR}/sym.sql" --output "${TMP_DIR}/ok.json" --json
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"Symlink"* ]]
+
+  run bash "${DRILL_SCRIPT}" --dry-run --dump-file "../escape.sql" --output "${TMP_DIR}/ok.json" --json
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"traversal"* ]]
 
   run bash "${DRILL_SCRIPT}" --output
   [ "${status}" -eq 2 ]
@@ -119,6 +143,7 @@ teardown() {
   grep -q '"checksum_match": true' "${report}"
   grep -q '"container_destroyed": true' "${report}"
   grep -q '"row_count_source": 3' "${report}"
+  [ -z "$(find "${TMP_DIR}" -name '.ops11x-dr-report.*' -print)" ]
 }
 
 @test "REQ-040 REQ-042: supports custom --dump-file input and fails closed on checksum mismatch" {
@@ -133,6 +158,19 @@ teardown() {
   OPS11X_FAKE_MISMATCH=1 OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${DRILL_SCRIPT}" --output "${report_bad}"
   [ "${status}" -eq 1 ]
   grep -q '"checksum_match": false' "${report_bad}"
+
+  # AUD3-013: Non-numeric src_rows/dst_rows default to 0 and emit valid JSON report
+  local report_nonnum="${TMP_DIR}/bad-count.json"
+  OPS11X_FAKE_BAD_COUNT=1 OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${DRILL_SCRIPT}" --output "${report_nonnum}"
+  [ "${status}" -eq 1 ]
+  python3 - "${report_nonnum}" <<'PY'
+import json, pathlib, sys
+d = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+assert d["status"] == "FAILED"
+assert d["checksum_match"] is False
+assert d["row_count_source"] == 0
+assert d["row_count_restored"] == 0
+PY
 
   OPS11X_FAKE_NOT_READY=1 OPS11X_MAX_READY_ATTEMPTS=2 OPS11X_READY_SLEEP_SECS=0 \
     OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${DRILL_SCRIPT}" --output "${TMP_DIR}/timeout.json"

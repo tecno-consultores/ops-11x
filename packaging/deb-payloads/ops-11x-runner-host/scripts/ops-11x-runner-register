@@ -15,6 +15,7 @@ TOKEN_FILE=""
 CLIENT_SLUG="client"
 DRY_RUN=1
 JSON_MODE=0
+_OPS11X_CLEANUP_PATH=""
 
 json_escape() {
   local s="$1"
@@ -121,8 +122,8 @@ validate_inputs() {
   if [[ ! "${CLIENT_SLUG}" =~ ${SLUG_RE} ]]; then
     fail_err 2 "OPS-RUNNER-003" "--client must be a lowercase slug"
   fi
-  if [ -z "${TOKEN_FILE}" ] || [ -L "${TOKEN_FILE}" ] || [ ! -f "${TOKEN_FILE}" ]; then
-    fail_err 1 "OPS-RUNNER-TOKEN" "Missing or symlinked --token-file"
+  if [ -z "${TOKEN_FILE}" ] || [ -L "${TOKEN_FILE}" ] || [ ! -f "${TOKEN_FILE}" ] || [ ! -r "${TOKEN_FILE}" ]; then
+    fail_err 1 "OPS-RUNNER-TOKEN" "Missing, unreadable, or symlinked --token-file"
   fi
 }
 
@@ -148,6 +149,7 @@ register_gitlab() {
   local -a reg_args=(
     register --non-interactive
     --executor docker
+    --description "ops-11x-${CLIENT_SLUG}-lan"
     --docker-image "sinfallas/base-ops-11x:2.1.0@sha256:c093b7dc406272d95a5a1ce3ec904f253e8b311c2f52e31a859516980f799838"
     --url "${FORGE_URL}"
   )
@@ -164,25 +166,49 @@ register_github() {
   local env_file="${runner_dir}/github-runner.env"
   local compose_out="${runner_dir}/github-runner.compose.yml"
   local compose_tpl="${runner_dir}/github-runner.compose.yml.template"
+  local clean_url="${FORGE_URL%/}"
+  local url_no_scheme="${clean_url#https://}"
+  local url_path=""
+  if [[ "${url_no_scheme}" == */* ]]; then
+    url_path="${url_no_scheme#*/}"
+  fi
+  local scope_lines=""
+  if [[ "${url_path}" =~ ^([A-Za-z0-9._-]+)$ ]]; then
+    local org_name="${BASH_REMATCH[1]}"
+    scope_lines="$(printf 'RUNNER_SCOPE=org\nORG_NAME=%s' "${org_name}")"
+  elif [[ "${url_path}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+    scope_lines="$(printf 'REPO_URL=%s\nRUNNER_SCOPE=repo' "${clean_url}")"
+  else
+    fail_err 2 "OPS-RUNNER-002" "GitHub --url must be https://<host>/<org> or https://<host>/<org>/<repo>"
+  fi
   if [ "${DRY_RUN}" = "1" ]; then
     emit_out "PASS" 0 "OPS-RUNNER-DRY" "Would configure GitHub Actions LAN Runner Hub (self-hosted,linux,x64,${CLIENT_SLUG}-lan)"
     return 0
   fi
+  if [ -L "${runner_dir}" ]; then
+    fail_err 1 "OPS-RUNNER-SYMLINK" "Refusing symlink directory: ${runner_dir}"
+  fi
   install -d -m 0750 "${runner_dir}"
-  if [ -L "${env_file}" ] || [ -L "${compose_out}" ]; then
+  if [ -L "${env_file}" ] || [ -L "${compose_out}" ] || [ -L "${compose_tpl}" ]; then
     fail_err 1 "OPS-RUNNER-SYMLINK" "Refusing symlink under ${runner_dir}"
   fi
   umask 0077
-  cat >"${env_file}" <<EOF
-REPO_URL=${FORGE_URL}
+  local tmp_env=""
+  tmp_env="$(mktemp "${runner_dir}/.github-runner.env.XXXXXX")"
+  _OPS11X_CLEANUP_PATH="${tmp_env}"
+  trap '[ -z "${_OPS11X_CLEANUP_PATH:-}" ] || rm -f -- "${_OPS11X_CLEANUP_PATH}"' EXIT INT TERM
+  cat >"${tmp_env}" <<EOF
+${scope_lines}
 ACCESS_TOKEN=${tok}
-RUNNER_SCOPE=repo
 OPS11X_CLIENT_SLUG=${CLIENT_SLUG}
 LABELS=self-hosted,linux,x64,${CLIENT_SLUG}-lan
 EPHEMERAL=true
 DISABLE_AUTO_UPDATE=true
 EOF
-  chmod 0600 "${env_file}"
+  chmod 0600 "${tmp_env}"
+  mv -f "${tmp_env}" "${env_file}"
+  _OPS11X_CLEANUP_PATH=""
+  trap - EXIT INT TERM
   if [ -f "${compose_tpl}" ]; then
     cp "${compose_tpl}" "${compose_out}"
     chmod 0640 "${compose_out}"

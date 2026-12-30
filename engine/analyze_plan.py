@@ -190,12 +190,25 @@ def _record_ansible_task(acc: _BlastAccumulator, task: Any) -> None:
     acc.update += int(task.get("changed") is True)
 
 
+def _extract_strict_list(
+    payload: dict[str, Any], keys: tuple[str, ...], label: str
+) -> list[Any]:
+    out: list[Any] = []
+    for key in keys:
+        if key not in payload:
+            continue
+        val = payload[key]
+        if not isinstance(val, list):
+            raise PlanAnalysisError(f"{label} '{key}' must be a JSON/YAML array")
+        out.extend(val)
+    return out
+
+
 def _analyze_ansible(payload: dict[str, Any]) -> _BlastAccumulator:
     acc = _BlastAccumulator(source_format="ansible_check_diff")
-    tasks = payload.get("tasks") or payload.get("changed_tasks") or []
-    if isinstance(tasks, list):
-        for task in tasks:
-            _record_ansible_task(acc, task)
+    tasks = _extract_strict_list(payload, ("tasks", "changed_tasks"), "Ansible")
+    for task in tasks:
+        _record_ansible_task(acc, task)
     return acc
 
 
@@ -211,18 +224,20 @@ def _collect_compose_removed(
             acc.update += 1
 
 
-def _extract_compose_pair(
+def _extract_compose_dict_pair(
     payload: dict[str, Any],
-) -> tuple[dict[str, Any], dict[str, Any]] | None:
+) -> tuple[dict[str, Any], dict[str, Any]]:
     before = payload.get("before")
     after = payload.get("after")
     if not isinstance(before, dict) or not isinstance(after, dict):
-        return None
-    b_svcs = before.get("services")
-    a_svcs = after.get("services")
-    if isinstance(b_svcs, dict) and isinstance(a_svcs, dict):
-        return b_svcs, a_svcs
-    return None
+        raise PlanAnalysisError(
+            "Compose diff 'before' and 'after' must be JSON/YAML objects"
+        )
+    return before, after
+
+
+def _dict_or_empty(val: Any) -> dict[str, Any]:
+    return val if isinstance(val, dict) else {}
 
 
 def _collect_compose_removed_volumes(
@@ -238,16 +253,27 @@ def _collect_compose_removed_volumes(
         _flag_if_stateful(acc, f"volume.{vol}", "docker_volume", "delete")
 
 
+def _analyze_compose_diff(
+    acc: _BlastAccumulator, before: dict[str, Any], after: dict[str, Any]
+) -> None:
+    _collect_compose_removed(
+        acc,
+        _dict_or_empty(before.get("services")),
+        _dict_or_empty(after.get("services")),
+    )
+    _collect_compose_removed_volumes(acc, before, after)
+
+
 def _analyze_compose(payload: dict[str, Any]) -> _BlastAccumulator:
     acc = _BlastAccumulator(source_format="compose_config")
-    pair = _extract_compose_pair(payload)
-    if pair is not None:
-        _collect_compose_removed(acc, *pair)
-        _collect_compose_removed_volumes(acc, payload["before"], payload["after"])
+    if "before" in payload or "after" in payload:
+        before, after = _extract_compose_dict_pair(payload)
+        _analyze_compose_diff(acc, before, after)
         return acc
     services = payload.get("services")
-    if isinstance(services, dict):
-        acc.create = len(services)
+    if not isinstance(services, dict):
+        raise PlanAnalysisError("Compose 'services' must be a JSON/YAML object")
+    acc.create = len(services)
     return acc
 
 
@@ -292,15 +318,15 @@ def _analyze_squawk(items: list[Any]) -> _BlastAccumulator:
 
 
 def _analyze_squawk_dict(parsed: dict[str, Any]) -> _BlastAccumulator:
-    raw = parsed.get("squawk_violations") or parsed.get("violations") or []
-    return _analyze_squawk(raw if isinstance(raw, list) else [])
+    raw = _extract_strict_list(parsed, ("squawk_violations", "violations"), "Squawk")
+    return _analyze_squawk(raw)
 
 
 _DICT_PLAN_DISPATCH: tuple[tuple[frozenset[str], Any], ...] = (
     (frozenset({"resource_changes"}), _analyze_opentofu),
     (frozenset({"squawk_violations", "violations"}), _analyze_squawk_dict),
     (frozenset({"tasks", "changed_tasks"}), _analyze_ansible),
-    (frozenset({"services", "before"}), _analyze_compose),
+    (frozenset({"services", "before", "after"}), _analyze_compose),
 )
 
 

@@ -370,6 +370,11 @@ def _collect_gov_vkey_entries(parsed: dict[str, Any]) -> list[Any]:
     return vkeys if isinstance(vkeys, list) else []
 
 
+def _collect_top_vkey_entries(parsed: dict[str, Any]) -> list[Any]:
+    vkeys = parsed.get("virtual_keys")
+    return vkeys if isinstance(vkeys, list) else []
+
+
 def _flag_unsafe_key_value(
     val: Any,
     ctx: tuple[str, list[str], set[int]],
@@ -390,6 +395,7 @@ def _check_bifrost_key_values(
     entries = [
         *_collect_provider_key_entries(parsed),
         *_collect_gov_vkey_entries(parsed),
+        *_collect_top_vkey_entries(parsed),
     ]
     for entry in entries:
         if isinstance(entry, dict) and "value" in entry:

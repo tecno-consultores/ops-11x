@@ -814,14 +814,17 @@ def test_f1_11_ascii_digit_guards_prevent_valueerror_crashes() -> None:
     assert token_hits_port("\u00b2", OBS_PORTS) is False
     assert token_hits_port("\u00b2-\u00b3", OBS_PORTS) is False
     wildcard_host = "0.0.0.0"  # noqa: S104
-    assert check_listening_ports(
+    ok_u, errs_u = check_listening_ports(
         {
             "listening_ports": [
                 f"{wildcard_host}:\u00b2",
                 {"host": wildcard_host, "port": "\u00b2"},
             ]
         }
-    ) == (True, [])
+    )
+    assert ok_u is False
+    assert len(errs_u) == 2
+    assert all("unparseable" in err for err in errs_u)
 
 
 def test_aud5_001_cli_audit_output_flag_confined_0600(

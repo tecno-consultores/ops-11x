@@ -24,7 +24,13 @@ _RUNS_ON_LATEST_RE = re.compile(
     r"^\s*runs-on\s*:\s*['\"]?ubuntu-latest['\"]?\s*(?:#.*)?$"
 )
 _ENV_BLOCK_RE = re.compile(r"^(\s*(?:-\s+)?)env\s*:\s*(?:#.*)?$")
-_ENV_PROD_RE = re.compile(r"^\s*environment\s*:\s*['\"]?production\b")
+_ENV_PROD_RE = re.compile(
+    r"^\s*environment\s*:\s*(?:'production'|\"production\"|production)\s*(?:#.*)?$"
+)
+_ENV_MAP_START_RE = re.compile(r"^(\s*)environment\s*:\s*(?:#.*)?$")
+_ENV_NAME_PROD_RE = re.compile(
+    r"^\s*name\s*:\s*(?:'production'|\"production\"|production)\s*(?:#.*)?$"
+)
 _CHECKOUT_RE = re.compile(r"actions/checkout@")
 _PERSIST_FALSE_RE = re.compile(r"^\s*persist-credentials\s*:\s*false\b")
 
@@ -191,10 +197,41 @@ def _is_reusable_workflow_job(block: list[str]) -> bool:
     )
 
 
+def _is_blank_or_comment(line: str) -> bool:
+    stripped = line.strip()
+    return not stripped or stripped.startswith("#")
+
+
+def _collect_indented_body(
+    block: list[str], start_idx: int, base_indent: int
+) -> list[str]:
+    body: list[str] = []
+    for ln in block[start_idx + 1 :]:
+        if _is_blank_or_comment(ln):
+            continue
+        if len(ln) - len(ln.lstrip(" ")) <= base_indent:
+            break
+        body.append(ln)
+    return body
+
+
+def _matches_prod_env_line(block: list[str], idx: int) -> bool:
+    ln = block[idx]
+    if _ENV_PROD_RE.match(ln):
+        return True
+    match = _ENV_MAP_START_RE.match(ln)
+    if not match:
+        return False
+    body = _collect_indented_body(block, idx, len(match.group(1)))
+    return any(_ENV_NAME_PROD_RE.match(entry) for entry in body)
+
+
+def _has_prod_env_gate(block: list[str]) -> bool:
+    return any(_matches_prod_env_line(block, idx) for idx in range(len(block)))
+
+
 def _needs_prod_env_gate(block: list[str]) -> bool:
-    return not _is_reusable_workflow_job(block) and not any(
-        _ENV_PROD_RE.match(ln) for ln in block
-    )
+    return not _is_reusable_workflow_job(block) and not _has_prod_env_gate(block)
 
 
 def _uses_floating_ubuntu(block: list[str]) -> bool:

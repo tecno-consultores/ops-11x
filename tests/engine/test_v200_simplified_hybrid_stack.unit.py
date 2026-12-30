@@ -8,6 +8,7 @@ import hashlib
 import http.client
 import json
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -521,14 +522,21 @@ def test_req_101_verify_checks_ports_and_backups() -> None:
         }
     )
     assert ok is False
-    assert len(errs) == 4
+    assert len(errs) == 7
 
+    fresh_now = datetime.now(UTC).isoformat()
+    hex64 = "9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d"
     assert check_backup_evidence(obs["backup_evidence"]) == (True, [])
     assert check_backup_evidence({"engine": "pbs", "status": "VERIFIED"}) == (True, [])
-    assert check_backup_evidence({"engine": "restic", "status": "VERIFIED"}) == (
-        True,
-        [],
-    )
+    assert check_backup_evidence({"engine": "restic", "status": "VERIFIED"})[0] is False
+    assert check_backup_evidence(
+        {
+            "engine": "restic",
+            "status": "VERIFIED",
+            "backup_sha256": hex64,
+            "verified_at_utc": fresh_now,
+        }
+    ) == (True, [])
     assert (
         check_backup_evidence({"status": "PASSED", "backup_sha256": "abc"})[0] is False
     )
@@ -833,12 +841,18 @@ def test_req_101_verify_checks_mutation_hardening() -> None:
     )
 
     # All backup evidence statuses & negative whitespace sha256
+    fresh_ts = datetime.now(UTC).isoformat()
+    hex64 = "9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d"
     for status in ("verified", "COVERED", "pass", "PASSED"):
         assert check_backup_evidence({"engine": "pbs", "status": status}) == (True, [])
-        assert check_backup_evidence({"engine": "restic", "status": status}) == (
-            True,
-            [],
-        )
+        assert check_backup_evidence(
+            {
+                "engine": "restic",
+                "status": status,
+                "backup_sha256": hex64,
+                "verified_at_utc": fresh_ts,
+            }
+        ) == (True, [])
     assert check_backup_evidence(None) == (
         False,
         ["OPS-VERIFY-BACKUP: missing PBS or Restic backup evidence"],

@@ -118,8 +118,10 @@ def scan_dict_cleartext_secrets(obj: Any, path: str = "root") -> None:
             scan_dict_cleartext_secrets(item, f"{path}[{idx}]")
 
 
-def _validate_topology_mode(topo_mode: Any) -> None:
-    if topo_mode is not None and topo_mode not in ("separated", "single_host_fallback"):
+def _validate_topology_mode(data: dict[str, Any]) -> None:
+    if "topology_mode" not in data:
+        return
+    if data["topology_mode"] not in ("separated", "single_host_fallback"):
         raise TopologyValidationError(
             "topology_mode must be separated|single_host_fallback"
         )
@@ -146,10 +148,10 @@ def _validate_trigger_fields(trigger: dict[str, Any]) -> None:
         )
 
 
-def _validate_deploy_trigger(raw_trigger: Any, schema_version: str = "1.0") -> None:
-    if raw_trigger is None:
+def _validate_deploy_trigger(data: dict[str, Any], schema_version: str = "1.0") -> None:
+    if "deploy_trigger" not in data:
         return
-    trigger = _ensure_dict(raw_trigger, "deploy_trigger")
+    trigger = _ensure_dict(data["deploy_trigger"], "deploy_trigger")
     _reject_unknown_keys(
         trigger,
         frozenset({"mode", "protected_branch", "require_manual_gate"}),
@@ -178,9 +180,9 @@ def _validate_root_scalars(data: dict[str, Any]) -> None:
         raise TopologyValidationError(
             "environment must be one of development|staging|production|lab"
         )
-    _validate_topology_mode(data.get("topology_mode"))
+    _validate_topology_mode(data)
     _validate_provider(data.get("provider"))
-    _validate_deploy_trigger(data.get("deploy_trigger"), str(schema_version))
+    _validate_deploy_trigger(data, str(schema_version))
 
 
 def _validate_registry_host(profile: Any, ad: dict[str, Any]) -> None:
@@ -220,8 +222,10 @@ def _is_nonempty_str(val: Any) -> bool:
 def _validate_proxy_options(proxy: dict[str, Any]) -> None:
     if "oshp_headers" in proxy and proxy.get("oshp_headers") is not True:
         raise TopologyValidationError("proxy.oshp_headers must be boolean true")
-    mode = proxy.get("traefik_provider_mode")
-    if mode is not None and mode not in ("socket_proxy_ro", "file_provider"):
+    if "traefik_provider_mode" in proxy and proxy["traefik_provider_mode"] not in (
+        "socket_proxy_ro",
+        "file_provider",
+    ):
         raise TopologyValidationError(
             "proxy.traefik_provider_mode must be socket_proxy_ro|file_provider"
         )
@@ -246,8 +250,11 @@ def _validate_proxy(data: dict[str, Any]) -> None:
 def _validate_backup_options(backup: dict[str, Any]) -> None:
     if "sops_encrypted" in backup and backup.get("sops_encrypted") is not True:
         raise TopologyValidationError("backup.sops_encrypted must be boolean true")
-    dump = backup.get("logical_dump")
-    if dump is not None and dump not in ("pg_dump", "mysqldump", "none"):
+    if "logical_dump" in backup and backup["logical_dump"] not in (
+        "pg_dump",
+        "mysqldump",
+        "none",
+    ):
         raise TopologyValidationError(
             "backup.logical_dump must be pg_dump|mysqldump|none"
         )

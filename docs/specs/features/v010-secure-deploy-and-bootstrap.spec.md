@@ -83,7 +83,7 @@ The following capabilities are explicitly excluded from Milestone 1 (`v0.1.0`) a
 
 | REQ-ID | Priority | Status | Implementation | Verification Test | Notes |
 | :--- | :---: | :---: | :--- | :--- | :--- |
-| REQ-001 | MUST | PASS | `schemas/client-topology.schema.json:L1` | `tests/engine/test_yaml_and_topology.unit.py:L97` | Schema v1.0 validated |
+| REQ-001 | MUST | PASS | `schemas/client-topology.schema.json:L1` | `tests/engine/test_yaml_and_topology.unit.py:L98` | Schema v1.0 validated |
 | REQ-002 | MUST | RETIRED | `n/a` | `n/a` | Superseded by SPEC-V020-IAC-ZOT-DR REQ-025 |
 | REQ-003 | MUST | PASS | `schemas/ops-deploy-verdict.schema.json:L1` | `tests/engine/test_deploy_gate_and_runbook.unit.py:L183` | SemVer 1.0.0 verdict schema |
 | REQ-004 | MUST | PASS | `engine/inspect_topology.py:L113` | `tests/engine/test_yaml_and_topology.unit.py:L247` | Frozen R1/R2/R5 contract parity |
@@ -93,17 +93,17 @@ The following capabilities are explicitly excluded from Milestone 1 (`v0.1.0`) a
 | REQ-008 | MUST | PASS | `packaging/deb-payloads/ops-11x-target-host/MANIFEST.json:L1` | `tests/bats/deb_payloads.bats:L16` | Target/Runner payloads & Conflicts |
 | REQ-009 | MUST | PASS | `packaging/deb-payloads/ops-11x-target-host/files/10-ops-11x-cis.conf:L1`, `packaging/deb-payloads/ops-11x-target-host/files/99-ops-11x-cis.conf:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L43` | CIS SSH, UFW, sysctl (v2.0.0 ADR-0002) |
 | REQ-010 | MUST | PASS | `blueprints/compose-prod/docker-compose.prod.template.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L66` | @sha256, read_only, internal DB |
-| REQ-011 | MUST | PASS | `blueprints/ai-gateway/traefik-ai-route.yml:L1`, `docs/adr/0002-simplified-hybrid-stack-no-ansible-cloud-tofu.md:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L94` | OSHP/TLS routes (v2.0.0 ADR-0002) |
+| REQ-011 | MUST | PASS | `blueprints/ai-gateway/traefik-ai-route.yml:L1`, `docs/adr/0002-simplified-hybrid-stack-no-ansible-cloud-tofu.md:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L107` | OSHP/TLS routes (v2.0.0 ADR-0002) |
 | REQ-012 | MUST | PASS | `packaging/deb-payloads/ops-11x-target-host/scripts/ops-11x-restic-backup:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L104` | Restic + pg_dump wrapper (v2.0.0 ADR-0002) |
 | REQ-013 | MUST | PASS | `docs/adr/0002-simplified-hybrid-stack-no-ansible-cloud-tofu.md:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L104` | Registry GC delegated out of Ansible (v2.0.0 ADR-0002) |
 | REQ-014 | MUST | PASS | `blueprints/gitlab-cd-components/profile-a-gitlab-registry.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L122` | 3-layer Profile A + Profile C |
 | REQ-015 | MUST | PASS | `blueprints/gitlab-cd-components/deploy-ssh-forced-command.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L122` | Protected when:manual SSH forced-command (v2.0.0 ADR-0002) |
 | REQ-016 | MUST | PASS | `blueprints/gitlab-cd-components/ops-11x-qa-gate.yml:L1` | `tests/engine/test_blueprints_and_schemas.unit.py:L229` | Strictly enforces APTO PARA MERGE + SHA-256/HMAC/Cosign |
 | REQ-017 | MUST | PASS | `engine/_yaml_lite.py:L28` | `tests/engine/test_yaml_and_topology.unit.py:L48` | Pure stdlib, CC<=5, mypy strict |
-| REQ-018 | MUST | PASS | `engine/audit_hardening.py:L261` | `tests/engine/test_audit_hardening.unit.py:L27` | SARIF 2.1.0 R6 + SEC-06 redaction |
+| REQ-018 | MUST | PASS | `engine/audit_hardening.py:L353` | `tests/engine/test_audit_hardening.unit.py:L27` | SARIF 2.1.0 R6 + SEC-06 redaction |
 | REQ-019 | MUST | PASS | `engine/deploy_gate.py:L302` | `tests/engine/test_deploy_gate_and_runbook.unit.py:L183` | GO/NO_GO + C-01 crypto + Restic + N-1 rollback |
 | REQ-020 | MUST | PASS | `engine/runbook_gen.py:L91` | `tests/engine/test_deploy_gate_and_runbook.unit.py:L208` | Deterministic runbook, 0 live ops |
 | REQ-021 | MUST | RETIRED | `n/a` | `n/a` | Superseded by SPEC-V020-IAC-ZOT-DR REQ-038 |
 | REQ-022 | MUST | PASS | `mcp-server/src/pathGuard.ts:L42` | `mcp-server/tests/mcp-server.test.ts:L332` | SEC-PATH-01 + QA-CLI-TTY-01 |
-| REQ-023 | MUST | PASS | `scripts/run-ops-lab.sh:L23` | `tests/engine/test_lab_and_dogfood.unit.py:L30` | Trimodal lab on internal network |
+| REQ-023 | MUST | PASS | `scripts/run-ops-lab.sh:L23` | `tests/engine/test_lab_and_dogfood.unit.py:L31` | Trimodal lab on internal network |
 | REQ-024 | MUST | PASS | `tests/lab/dogfood-qa-11x-hub/client-topology.yaml:L1` | `tests/engine/test_lab_and_dogfood.unit.py:L101` | qa-11x-hub dogfood GO + runbook |

@@ -159,13 +159,35 @@ tests:
             protocol: TCP
             port: 53
 
-  - it: renders PodDisruptionBudget when replicaCount > 1 and omits when replicaCount == 1
+  - it: omits PodDisruptionBudget when replicaCount == 1
     template: templates/pdb.yaml
     set:
       replicaCount: 1
     asserts:
       - hasDocuments:
           count: 0
+
+  - it: renders PodDisruptionBudget with minAvailable 1 and selector matchLabels when replicaCount == 2
+    template: templates/pdb.yaml
+    release:
+      name: billing
+      namespace: prod-billing
+    set:
+      replicaCount: 2
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: PodDisruptionBudget
+      - equal:
+          path: spec.minAvailable
+          value: 1
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/name"]
+          value: ops11x-app
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/instance"]
+          value: billing
 
   - it: omits Traefik middleware annotation on Ingress when createTraefikMiddleware is false
     template: templates/ingress.yaml

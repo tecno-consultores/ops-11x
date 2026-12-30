@@ -23,6 +23,17 @@ DUMP_FILE_IN=""
 DRY_RUN=0
 JSON_MODE=0
 WORK_DIR=""
+TMP_REPORT=""
+
+json_escape() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\n'/\\n}"
+  s="${s//$'\r'/\\r}"
+  s="${s//$'\t'/\\t}"
+  printf '%s' "${s}"
+}
 
 usage() {
   cat <<'EOF'
@@ -44,17 +55,16 @@ cleanup() {
     "${DOCKER_BIN}" network rm "${NET_NAME}" >/dev/null 2>&1 || true
   fi
   if [ -n "${WORK_DIR}" ] && [ -d "${WORK_DIR}" ]; then
-    rm -rf "${WORK_DIR}"
+    rm -rf -- "${WORK_DIR}"
   fi
+  [ -z "${TMP_REPORT}" ] || rm -f -- "${TMP_REPORT}"
 }
 
 emit_drill_error() {
   local code="$1"
   local msg="$2"
   if [ "${JSON_MODE}" = "1" ]; then
-    local esc="${msg//\\/\\\\}"
-    esc="${esc//\"/\\\"}"
-    printf '{"status":"ERROR","exit_code":%s,"diagnostic_code":"OPS-DR-001","error":"%s"}\n' "${code}" "${esc}" >&2
+    printf '{"status":"ERROR","exit_code":%s,"diagnostic_code":"OPS-DR-001","error":"%s"}\n' "${code}" "$(json_escape "${msg}")" >&2
   else
     echo "${msg}" >&2
   fi
@@ -99,19 +109,45 @@ parse_args() {
   done
 }
 
+check_no_symlink_segments() {
+  local target="$1"
+  local probe=""
+  local part=""
+  local -a parts=()
+  if [[ "${target}" != /* ]]; then
+    probe="."
+  fi
+  IFS='/' read -r -a parts <<<"${target}"
+  for part in "${parts[@]}"; do
+    if [ -z "${part}" ] || [ "${part}" = "." ]; then
+      continue
+    fi
+    probe="${probe}/${part}"
+    if [ -L "${probe}" ]; then
+      return 1
+    fi
+  done
+  return 0
+}
+
 validate_output_path() {
   case "${OUTPUT_PATH}" in
-    *'..'*)
+    "" | *'..'*)
       emit_drill_error 2 "BLOCKED: Path traversal forbidden in --output"
       ;;
   esac
-  if [ -L "${OUTPUT_PATH}" ]; then
+  if ! check_no_symlink_segments "${OUTPUT_PATH}"; then
     emit_drill_error 2 "BLOCKED: Symlink forbidden in --output"
   fi
-  local out_dir=""
-  out_dir="$(dirname "${OUTPUT_PATH}")"
-  if [ -L "${out_dir}" ]; then
-    emit_drill_error 2 "BLOCKED: Symlink parent directory forbidden in --output"
+  if [ -n "${DUMP_FILE_IN}" ]; then
+    case "${DUMP_FILE_IN}" in
+      *'..'*)
+        emit_drill_error 2 "BLOCKED: Path traversal forbidden in --dump-file"
+        ;;
+    esac
+    if ! check_no_symlink_segments "${DUMP_FILE_IN}"; then
+      emit_drill_error 2 "BLOCKED: Symlink forbidden in --dump-file"
+    fi
   fi
 }
 
@@ -186,13 +222,16 @@ write_report() {
   local img_digest="${PG_IMAGE#*@}"
   local now_utc
   now_utc="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  mkdir -p "$(dirname "${OUTPUT_PATH}")"
-  cat >"${OUTPUT_PATH}" <<EOF
+  local out_dir=""
+  out_dir="$(dirname -- "${OUTPUT_PATH}")"
+  mkdir -p "${out_dir}"
+  TMP_REPORT="$(mktemp "${out_dir}/.ops11x-dr-report.XXXXXX")"
+  cat >"${TMP_REPORT}" <<EOF
 {
   "schema_version": "1.0.0",
   "status": "${status_str}",
   "engine": "postgres17",
-  "image_digest": "${img_digest}",
+  "image_digest": "$(json_escape "${img_digest}")",
   "backup_sha256": "${dump_sha}",
   "dump_sha256": "${dump_sha}",
   "source_dataset_sha256": "${src_sha}",
@@ -205,6 +244,8 @@ write_report() {
   "verified_at_utc": "${now_utc}"
 }
 EOF
+  mv -f -- "${TMP_REPORT}" "${OUTPUT_PATH}"
+  TMP_REPORT=""
 }
 
 run_drill() {
@@ -241,6 +282,12 @@ run_drill() {
   dst_sha="$(sha256sum "${WORK_DIR}/dst.rows" | awk '{print $1}')"
   src_rows="$(tr -d '[:space:]' <"${WORK_DIR}/src.count")"
   dst_rows="$(tr -d '[:space:]' <"${WORK_DIR}/dst.count")"
+  if [[ ! "${src_rows}" =~ ^[0-9]+$ ]]; then
+    src_rows=0
+  fi
+  if [[ ! "${dst_rows}" =~ ^[0-9]+$ ]]; then
+    dst_rows=0
+  fi
 
   write_report "${dump_sha}" "${src_sha}" "${dst_sha}" "${src_rows}" "${dst_rows}" "${dur_secs}"
   if [ "${src_sha}" != "${dst_sha}" ] || [ "${src_rows}" != "${dst_rows}" ] || [ "${src_rows}" -lt 1 ]; then
@@ -259,7 +306,7 @@ main() {
   trap cleanup EXIT INT TERM
   if [ "${DRY_RUN}" = "1" ]; then
     printf '{"status":"DRY_RUN","image":"%s","output":"%s","network":"internal"}\n' \
-      "${PG_IMAGE}" "${OUTPUT_PATH}"
+      "$(json_escape "${PG_IMAGE}")" "$(json_escape "${OUTPUT_PATH}")"
     exit 0
   fi
   run_drill

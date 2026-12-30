@@ -137,14 +137,28 @@ def _is_env_secret_file(uri: str) -> bool:
     )
 
 
-def _is_scope_exit(indent: int, proxy_indent: int | None, stripped: str) -> bool:
-    return (
-        proxy_indent is not None and indent <= proxy_indent and stripped.endswith(":")
+def _is_seq_same_indent(
+    indent: int, scope_indent: int, stripped: str, allow_same_indent_seq: bool
+) -> bool:
+    return allow_same_indent_seq and indent == scope_indent and stripped.startswith("-")
+
+
+def _is_scope_exit(
+    indent: int, scope_indent: int | None, stripped: str, allow_same_indent_seq: bool
+) -> bool:
+    if scope_indent is None or indent > scope_indent:
+        return False
+    return not _is_seq_same_indent(
+        indent, scope_indent, stripped, allow_same_indent_seq
     )
 
 
 def _update_named_block_scope(
-    line: str, scope_indent: int | None, key: str
+    line: str,
+    scope_indent: int | None,
+    key: str,
+    *,
+    allow_same_indent_seq: bool = False,
 ) -> int | None:
     stripped = _strip_inline_comment(line).strip()
     if not stripped:
@@ -152,7 +166,9 @@ def _update_named_block_scope(
     indent = len(line) - len(line.lstrip(" "))
     if stripped.startswith(key):
         return indent
-    return None if _is_scope_exit(indent, scope_indent, stripped) else scope_indent
+    if _is_scope_exit(indent, scope_indent, stripped, allow_same_indent_seq):
+        return None
+    return scope_indent
 
 
 @dataclass(frozen=True)
@@ -168,7 +184,7 @@ def _is_dockerfile_uri(uri: str) -> bool:
     return (
         name == "Dockerfile"
         or name.startswith("Dockerfile.")
-        or name.endswith(".Dockerfile")
+        or name.lower().endswith(".dockerfile")
     )
 
 
@@ -231,7 +247,9 @@ def scan_file_lines(uri: str, text: str) -> list[HardeningFinding]:
         proxy_indent = _update_named_block_scope(
             line, proxy_indent, "docker-socket-proxy:"
         )
-        ports_indent = _update_named_block_scope(line, ports_indent, "ports:")
+        ports_indent = _update_named_block_scope(
+            line, ports_indent, "ports:", allow_same_indent_seq=True
+        )
         ctx = _LineScanContext(
             uri=uri,
             lineno=lineno,

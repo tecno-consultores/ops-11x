@@ -12,6 +12,7 @@ IMAGE_NAME="${QA_GRAPHIFY_IMAGE:-sinfallas/remote-graphify@sha256:25519c837d7a77
 QA_OFFLINE="${QA_OFFLINE:-1}"
 FORCE_ALL=false
 TARGET_STACK=""
+_OPS11X_GRAPHIFY_LOG=""
 
 usage() {
   echo "Uso: ./scripts/actualizar-grafos-graphify.sh [--all|--force] [stack]"
@@ -59,9 +60,8 @@ fi
 
 extract_graph_in_dir() {
   local target_dir="$1"
-  local log_file=""
-  log_file="$(mktemp /tmp/graphify_ast.XXXXXX.log)"
-  trap 'rm -f "${log_file}"' RETURN
+  _OPS11X_GRAPHIFY_LOG="$(mktemp "${TMPDIR:-/tmp}/graphify_ast.XXXXXX.log")"
+  trap '[ -z "${_OPS11X_GRAPHIFY_LOG:-}" ] || rm -f -- "${_OPS11X_GRAPHIFY_LOG}"; _OPS11X_GRAPHIFY_LOG=""' RETURN EXIT INT TERM
   if ! "${DOCKER_BIN}" run --rm --restart=no --network none --read-only \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
     --cap-drop=ALL --security-opt=no-new-privileges:true \
@@ -71,9 +71,9 @@ extract_graph_in_dir() {
     -v "${target_dir}:/app" \
     -w /app \
     "${IMAGE_NAME}" \
-    sh -c "graphify extract . --code-only --allow-dedup-shrink && graphify cluster-only ." >"${log_file}" 2>&1; then
+    sh -c "graphify extract . --code-only --allow-dedup-shrink && graphify cluster-only ." >"${_OPS11X_GRAPHIFY_LOG}" 2>&1; then
     echo "❌ [Graphify AST] Error al extraer el grafo en '${target_dir}':" >&2
-    cat "${log_file}" >&2
+    cat "${_OPS11X_GRAPHIFY_LOG}" >&2
     return 1
   fi
   "${DOCKER_BIN}" run --rm --restart=no --network none --read-only \

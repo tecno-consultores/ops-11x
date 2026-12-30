@@ -29,7 +29,7 @@ from engine._cli_ux import (
     outcome_for,
 )
 from engine._external_scanners import load_external_findings, sanitize_sarif_uri
-from engine._fs_safe import write_regular_nofollow_text
+from engine._fs_safe import read_regular_nofollow_bytes, write_regular_nofollow_text
 from engine._github_rules import audit_github_workflow, is_github_workflow_file
 from engine._gitlab_rules import audit_gitlab_ci, is_gitlab_ci_file
 from engine._k8s_rules import audit_k8s_manifest, is_k8s_yaml_candidate
@@ -49,6 +49,7 @@ from engine._sarif_rules import (
     SEVERITY_TO_LEVEL,
     SEVERITY_TO_SCORE,
     HardeningFinding,
+    _is_env_secret_file,
     normalize_severity,
     primary_location_line_hash,
     redact_sec06_text,
@@ -102,12 +103,15 @@ _RULE_CATALOG: dict[str, str] = {
     "OPS-AI-001": "LiteLLM Proxy is permanently forbidden; use Ollama + Bifrost (Apache-2.0)",
     "OPS-AI-002": "AI inference/gateway ports (11434/8085/4000) must never bind 0.0.0.0/host",
     "OPS-AI-003": "AI gateway configs require SOPS/env API keys and positive budget caps",
+    "OPS-AUDIT-LIMIT": "Workspace files must be readable regular files <= 10 MiB for fail-closed auditing",
 }
 
 
 def _is_special_infra_name(name: str) -> bool:
-    return name in (".env", ".gitlab-ci.yml", "Dockerfile") or name.startswith(
-        (".env.", "Dockerfile.")
+    return (
+        name in (".env", ".gitlab-ci.yml", "Dockerfile")
+        or name.startswith((".env.", "Dockerfile."))
+        or name.lower().endswith(".dockerfile")
     )
 
 
@@ -277,24 +281,50 @@ _SPECIALIZED_AUDITORS: tuple[
 )
 
 
-def _read_bounded_text(path: Path) -> str:
-    if path.stat().st_size > _MAX_SCAN_FILE_BYTES:
-        _LOGGER.warning("Skipping oversized file >10MiB: %s", path.name)
-        return ""
-    return path.read_text(encoding="utf-8", errors="replace")
+def _read_bounded_text(
+    path: Path, uri: str
+) -> tuple[str | None, HardeningFinding | None]:
+    try:
+        raw = read_regular_nofollow_bytes(path, max_bytes=_MAX_SCAN_FILE_BYTES)
+        return raw.decode("utf-8", errors="replace"), None
+    except (ValueError, OSError) as exc:
+        _LOGGER.warning("Fail-closed scan error on %s: %s", path.name, exc)
+        return None, HardeningFinding(
+            rule_id="OPS-AUDIT-LIMIT",
+            severity="HIGH",
+            uri=uri,
+            start_line=1,
+            message=(
+                "File could not be audited safely (oversized >10MiB or unsafe "
+                f"regular file): {exc}"
+            ),
+        )
 
 
-def _scan_single_file(path: Path, workspace: Path) -> list[HardeningFinding]:
-    uri = _sanitize_uri(path.relative_to(workspace).as_posix())
-    rel_path = Path(uri)
-    text = _read_bounded_text(path)
-    if not text:
-        return []
-    hits = scan_file_lines(uri, text) + scan_litellm_lines(uri, text)
+def _env_only_findings(uri: str) -> list[HardeningFinding]:
+    return scan_file_lines(uri, "") if _is_env_secret_file(uri) else []
+
+
+def _run_specialized_auditors(
+    rel_path: Path, uri: str, text: str
+) -> list[HardeningFinding]:
+    hits: list[HardeningFinding] = []
     for matcher, auditor in _SPECIALIZED_AUDITORS:
         if matcher(rel_path):
             hits.extend(auditor(rel_path, uri, text))
     return hits
+
+
+def _scan_single_file(path: Path, workspace: Path) -> list[HardeningFinding]:
+    uri = _sanitize_uri(path.relative_to(workspace).as_posix())
+    text, read_err = _read_bounded_text(path, uri)
+    if read_err is not None:
+        return [*_env_only_findings(uri), read_err]
+    if not text:
+        return _env_only_findings(uri)
+    rel_path = Path(uri)
+    hits = scan_file_lines(uri, text) + scan_litellm_lines(uri, text)
+    return [*hits, *_run_specialized_auditors(rel_path, uri, text)]
 
 
 def _collect_dir_files(base: Path, filenames: list[str], workspace: Path) -> list[Path]:

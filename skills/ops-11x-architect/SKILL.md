@@ -43,7 +43,7 @@ description: >-
 | 6 | `analyze_plan_blast_radius` | Offline RO | Classifies Cloud OpenTofu `tofu show -json`, Compose diffs, and `Squawk` PG17 migrations → `LOW`..`DESTRUCTIVE` (`ops-blast-radius.schema.json` `"1.0.0"`), blocking accidental DB/volume destruction. |
 | 7 | `verify_dr_backup_restore` | Offline RO / Host Drill | Validates backup SLA & unified `dr_restore_report.json` (`"1.0.0"` with row-content SHA-256) emitted by host `./scripts/run-dr-restore-drill.sh` (disposable `--read-only` PG17 on `--internal` network, `0` `docker.sock`). |
 | 8 | `audit_live_drift` | Offline / Opt-in RO | Compares declared topology vs observed snapshot (default `allow_live_ro: false`) or opt-in read-only HTTPS probe with OWASP anti-SSRF + locale-invariant TLS expiry + HTTP status check → **SARIF 2.1.0 (`SEC-06`)**. |
-| 9 | `verify_live_deployment` | Offline / Opt-in RO | Stateless-aware closed-loop post-deploy check (`engine.verify_deploy`, frozen `schemas/ops-verify-deploy.schema.json` `"1.0.0"`): container health/digest/`N-1`, HTTP 200 + TLS `>= 14d` + OSHP, zero public DB/admin ports, PBS/Restic receipt → compact JSON (`<= 2 KB`) + ticket Markdown. |
+| 9 | `verify_live_deployment` | Offline / Opt-in RO | Stateless-aware closed-loop post-deploy check (`engine.verify_deploy`, frozen `schemas/ops-verify-deploy.schema.json` `"1.0.0"`): container health/digest/`N-1`, HTTP 200 + TLS `>= 14d` + OSHP, zero public DB/admin ports, PBS/Restic receipt → compact JSON (`<= 2 KB`) including inline `markdown_summary` (optional `--markdown-out` CLI file). |
 
 ---
 
@@ -67,4 +67,4 @@ description: >-
 | `pr_verdict_attestation.json` | `1` (int) | `R1` + `Waves 4–5` + `C-01` | Skipped if `require_qa11x_verdict: false`; fail-closed unless `verdict == "APTO PARA MERGE"`, `release_gate.decision == "GO"` (if present), `worktree_clean == true`, valid canonical `attestation_sha256`, duplicate-key-free JSON, and verified optional HMAC/`.sha256`/`.cosign.bundle` sidecars. |
 | `fleet.lock.json` | `"1.0"` | `R2` + `C-01` | Fail-closed when `images` empty, target `@sha256:` digest missing or `certified != true`, duplicate JSON keys, or tampered `.sha256`/`.hmac`/`.cosign.bundle` sidecars. |
 | `architecture/*.calm.json` | CALM | `R5` | Discovers both `calm.json` and `*.calm.json`. |
-| `*.sarif` (`ops-11x` → `qa-11x`) | `"2.1.0"` | `R6` + `SEC-06` | 4 severities (`CRITICAL`..`LOW`, `INFO`→`LOW`), ignores `status: "rejected"`, emits `partialFingerprints.primaryLocationLineHash`, strips source snippets/secrets. |
+| `*.sarif` (`ops-11x` → `qa-11x`) | `"2.1.0"` | `R6` + `SEC-06` | 4 severities (`CRITICAL`..`LOW`, `INFO`→`LOW`), suppresses only `status: "accepted"` (`"rejected"` and `"underReview"` remain active), emits `partialFingerprints.primaryLocationLineHash`, strips source snippets/secrets. |

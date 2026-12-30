@@ -27,7 +27,7 @@ Esta guía orienta a ingenieros de plataforma para operar `tecno-consultores/ops
    ```
 3. **Evaluar compuerta de despliegue, generar runbook humano y verificar post-despliegue (`0` mutaciones vivas):**
    ```bash
-   ops-11x gate --topology client-topology.yaml --target-app app --image-digest sha256:... --rollback-digest sha256:... --dr-receipt dr_restore_report.json --json > verdict.json
+   ops-11x gate --topology client-topology.yaml --target-app app --image-digest sha256:... --rollback-digest sha256:... --backup-verified --dr-receipt dr_restore_report.json --json > verdict.json
    ops-11x runbook --topology client-topology.yaml --verdict verdict.json
    ops-11x verify-deploy --topology client-topology.yaml --app app --expected-digest sha256:... --observed-file observed.json --backup-evidence dr_restore_report.json --json
    ```

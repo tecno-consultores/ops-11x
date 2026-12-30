@@ -141,8 +141,9 @@ def _resolve_pinned_ip(
     host: str,
     port: int,
     allow_nets: tuple[IPv4Network | IPv6Network, ...] = (),
+    timeout: float = 5.0,
 ) -> str:
-    infos = _getaddrinfo_bounded(host, port, 5.0)
+    infos = _getaddrinfo_bounded(host, port, timeout)
     if not infos:
         raise DriftAuditError(f"No DNS records resolved for {host}")
     for entry in infos:
@@ -199,7 +200,7 @@ def _probe_live_https(
     host, port, path = validate_safe_ro_url(url, topology=topology)
     allow_nets = build_operator_allowlist(topology)
     bounded = max(0.5, min(timeout, 5.0))
-    pinned_ip = _resolve_pinned_ip(host, port, allow_nets)
+    pinned_ip = _resolve_pinned_ip(host, port, allow_nets, timeout=bounded)
     conn = _PinnedHTTPSConnection(pinned_ip, host, port, bounded)
     try:
         return _execute_pinned_head(conn, path, url)
@@ -513,6 +514,11 @@ def _build_drift_payload(
     return summarize_sarif(sarif, SummaryPage(args.limit, args.offset, rpath))
 
 
+def _has_blocking_drift(sarif: dict[str, Any]) -> bool:
+    results = sarif["runs"][0]["results"]
+    return any(r.get("level") in ("error", "warning") for r in results)
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for offline or opt-in read-only drift auditing."""
     args = _build_parser().parse_args(argv)
@@ -540,9 +546,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     payload = _build_drift_payload(topo_path, sarif, args)
-    has_findings = bool(sarif["runs"][0]["results"])
+    has_blocking = _has_blocking_drift(sarif)
     outcome = outcome_for(
-        not has_findings,
+        not has_blocking,
         "OPS-DRIFT-000",
         (
             1,
@@ -552,7 +558,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     env = build_envelope("engine.audit_drift", outcome, payload)
     emit_dual_output(human_mode=args.human, envelope=env, raw_payload=payload)
-    return 1 if has_findings else 0
+    return 1 if has_blocking else 0
 
 
 if __name__ == "__main__":  # pragma: no cover

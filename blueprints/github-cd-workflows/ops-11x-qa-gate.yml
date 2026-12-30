@@ -115,6 +115,14 @@ jobs:
             -e OPS11X_COSIGN_PUBLIC_KEY \
             "${OPS11X_IMAGE}" -s <<'OPS11X_GATE_SH'
           set -euo pipefail
+          case "${OPS11X_COSIGN_PUBLIC_KEY:-}" in
+            -----BEGIN*)
+              umask 0077
+              printf '%s\n' "${OPS11X_COSIGN_PUBLIC_KEY}" > /tmp/cosign.pub
+              chmod 0600 /tmp/cosign.pub
+              export OPS11X_COSIGN_PUBLIC_KEY="/tmp/cosign.pub"
+              ;;
+          esac
           if [ -n "${OPS11X_TOPOLOGY_PATH}" ] && [ -n "${OPS11X_APP_SLUG}" ] && [ -n "${OPS11X_IMAGE_DIGEST}" ]; then
             cmd=(ops-11x gate
               --topology "${OPS11X_TOPOLOGY_PATH}"
@@ -124,7 +132,7 @@ jobs:
             if [ -n "${OPS11X_DR_RECEIPT_PATH}" ]; then
               cmd+=(--dr-receipt "${OPS11X_DR_RECEIPT_PATH}" --backup-verified)
             fi
-            if [ -f "${QA11X_FLEET_LOCK_PATH}" ]; then
+            if [ -f "${QA11X_FLEET_LOCK_PATH}" ] || [ -L "${QA11X_FLEET_LOCK_PATH}" ]; then
               cmd+=(--fleet-lock "${QA11X_FLEET_LOCK_PATH}")
             fi
             if [ -n "${OPS11X_ROLLBACK_DIGEST}" ]; then
@@ -148,6 +156,7 @@ jobs:
               verify_attestation_sidecars,
               verify_fleet_lock_sidecars,
           )
+          from engine._deploy_dr import validate_dr_receipt
 
           def fail(msg):
               print(f"BLOCKED: {msg}", file=sys.stderr)
@@ -156,6 +165,7 @@ jobs:
           att_path = pathlib.Path(os.environ.get("QA11X_ATTESTATION_PATH", ".agents/artifacts/pr_verdict_attestation.json"))
           fleet_path = pathlib.Path(os.environ.get("QA11X_FLEET_LOCK_PATH", "dist/fleet.lock.json"))
           target_digest = os.environ.get("OPS11X_IMAGE_DIGEST", "").strip()
+          dr_receipt = os.environ.get("OPS11X_DR_RECEIPT_PATH", "").strip()
           if att_path.is_symlink() or not att_path.is_file():
               fail(f"missing or symlink QA-11X attestation at {att_path}")
           raw_bytes, data = read_strict_json_file(att_path)
@@ -168,6 +178,10 @@ jobs:
           side_err = verify_attestation_sidecars(att_path, raw_bytes, data, hmac_key)
           if side_err:
               fail(side_err)
+          if dr_receipt:
+              dr_err = validate_dr_receipt(pathlib.Path(dr_receipt))
+              if dr_err:
+                  fail(dr_err)
           if fleet_path.exists() or fleet_path.is_symlink():
               lock_bytes, lock_data = read_strict_json_file(fleet_path)
               if target_digest:

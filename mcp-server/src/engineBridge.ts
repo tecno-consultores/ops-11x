@@ -86,6 +86,8 @@ const PYTHON_CANDIDATES = [
 const PYTHON_BIN_NAME_RE = /^python(\d+(\.\d+)*)?$/i;
 const ANSI_RE = /\x1b\[[0-9;]*[A-Za-z]/g;
 const STDERR_SECRET_RES = [
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
   /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
   /\b(?:pypi-|ghp_|github_pat_|glpat-|glrt-|npm_|hf_)[A-Za-z0-9_-]{10,}\b/g,
@@ -93,7 +95,7 @@ const STDERR_SECRET_RES = [
   /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{12,}\b/g,
   /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
   /\bAGE-SECRET-KEY-1[0-9A-Z]{20,}\b/g,
-  /\b(?:postgres(?:ql)?|mysql|mariadb|rediss?|mongodb(?:\+srv)?|amqps?):\/\/[^/\s:@"'${}]+:[^/\s@"'${}]+@/gi,
+  /\b(?:https?|sftp|postgres(?:ql)?|mysql|mariadb|rediss?|mongodb(?:\+srv)?|amqps?):\/\/[^/\s"'${}]+@/gi,
   /\b[a-z0-9_]*(?:password|passwd|secret|api_key|private_key|access_key|client_secret|passphrase|token)\s*[:=]\s*(?:'[^']{6,}'|"[^"]{6,}"|[^\s'"]{6,})/gi,
 ];
 

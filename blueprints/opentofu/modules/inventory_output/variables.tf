@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# REQ-028: Unified logical node map consumed across Proxmox, AWS, Azure, and ssh_existing.
+# REQ-028: Unified logical node map consumed across AWS, Azure, and ssh_existing.
 
 variable "client" {
   type        = string

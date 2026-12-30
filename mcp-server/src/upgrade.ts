@@ -2,7 +2,14 @@
 // Copyright (C) 2026 Tecno Consultores
 // REQ-094, REQ-110 / OPS-DEPLOY-GATE-01: Assisted CLI upgrade with atomic anti-symlink _npx cache pruning (zero silent installs).
 
-import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
@@ -137,8 +144,16 @@ export function resolveNpxRoot(homeDir: string, customCache?: string): string {
   return trimmed ? join(trimmed, "_npx") : join(homeDir, ".npm", "_npx");
 }
 
+function canonicalizePath(targetPath: string): string {
+  try {
+    return realpathSync(targetPath);
+  } catch {
+    return resolve(targetPath);
+  }
+}
+
 function isPathInsideOrEqual(candidate: string, ancestor: string): boolean {
-  const rel = relative(resolve(ancestor), resolve(candidate));
+  const rel = relative(canonicalizePath(ancestor), canonicalizePath(candidate));
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
@@ -187,8 +202,15 @@ function assertSafeBoundaryAncestors(boundary: string): void {
   const resolvedBoundary = resolve(boundary);
   const parentDir = dirname(resolvedBoundary);
   for (const dir of [parentDir, resolvedBoundary]) {
-    if (existsSync(dir) && lstatSync(dir).isSymbolicLink()) {
-      throw new Error(`SEC-PATH-01: Refusing symlink npx cache boundary: ${dir}`);
+    try {
+      if (lstatSync(dir).isSymbolicLink()) {
+        throw new Error(`SEC-PATH-01: Refusing symlink npx cache boundary: ${dir}`);
+      }
+    } catch (err) {
+      if (err instanceof Error && (err as NodeJS.ErrnoException).code === "ENOENT") {
+        continue;
+      }
+      throw err;
     }
   }
 }

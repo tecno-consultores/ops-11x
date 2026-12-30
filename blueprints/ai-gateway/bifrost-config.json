@@ -74,10 +74,8 @@
         "name": "ops-11x-ro",
         "connection_type": "stdio",
         "stdio_config": {
-          "command": "npx",
+          "command": "/usr/local/bin/mcp-ops-11x",
           "args": [
-            "-y",
-            "@sinfallas/mcp-ops-11x",
             "--stdio"
           ]
         },

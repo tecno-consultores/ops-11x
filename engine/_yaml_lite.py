@@ -28,6 +28,9 @@ from engine._yaml_scalars import (
     parse_scalar_or_flow as _parse_scalar_or_flow,
 )
 from engine._yaml_scalars import (
+    peek_char as _peek_char,
+)
+from engine._yaml_scalars import (
     split_key_value as _split_key_value,
 )
 
@@ -117,7 +120,7 @@ def _strip_comment(line: str) -> str:
     for idx, ch in enumerate(line):
         if _is_unquoted_comment(line, idx, quote):
             return line[:idx].rstrip()
-        quote, escaped = _advance_quote(ch, quote, escaped)
+        quote, escaped = _advance_quote(ch, quote, escaped, _peek_char(line, idx))
     return line.rstrip()
 
 
@@ -136,9 +139,9 @@ def _mask_quoted_segments(text: str) -> str:
     out: list[str] = []
     quote: str | None = None
     escaped = False
-    for ch in text:
+    for idx, ch in enumerate(text):
         prev = quote
-        quote, escaped = _advance_quote(ch, quote, escaped)
+        quote, escaped = _advance_quote(ch, quote, escaped, _peek_char(text, idx))
         masked = prev is not None or quote is not None
         out.append(" " if masked else ch)
     return "".join(out)

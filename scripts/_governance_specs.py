@@ -148,12 +148,19 @@ def _is_line_out_of_range(line_no: int | None, total: int) -> bool:
     return line_no is not None and (line_no < 1 or line_no > total)
 
 
+def _is_blank_target_line(lines: list[str], line_no: int | None) -> bool:
+    return line_no is not None and line_no > 1 and not lines[line_no - 1].strip()
+
+
 def _check_line_and_token(
     text: str, rel_file: str, line_no: int | None, req_token: str | None
 ) -> str | None:
-    total = len(text.splitlines())
+    lines = text.splitlines()
+    total = len(lines)
     if _is_line_out_of_range(line_no, total):
         return f"Line L{line_no} out of range in {rel_file} ({total} lines)"
+    if _is_blank_target_line(lines, line_no):
+        return f"Line L{line_no} points to blank line in {rel_file}"
     if req_token is not None and req_token not in text:
         return f"Verification test {rel_file} missing literal token {req_token}"
     return None

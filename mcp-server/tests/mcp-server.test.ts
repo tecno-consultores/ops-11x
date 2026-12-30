@@ -1365,12 +1365,37 @@ describe("@sinfallas/mcp-ops-11x SDK contract & security suite", () => {
       ) as { name: string; version: string; mcpName?: string };
       const srvJson = JSON.parse(
         fs.readFileSync(path.resolve(__dirname, "..", "..", "server.json"), "utf-8"),
-      ) as { name: string; version: string; packages: Array<{ identifier: string; version: string }> };
+      ) as {
+        name: string;
+        version: string;
+        packages: Array<{
+          identifier: string;
+          version: string;
+          environmentVariables?: Array<{
+            name: string;
+            isRequired?: boolean;
+            isSecret?: boolean;
+          }>;
+        }>;
+      };
       assert.equal(pkgJson.mcpName, "io.github.tecno-consultores/mcp-ops-11x");
       assert.equal(srvJson.name, pkgJson.mcpName);
       assert.equal(srvJson.version, pkgJson.version);
       assert.equal(srvJson.packages[0]?.identifier, pkgJson.name);
       assert.equal(srvJson.packages[0]?.version, pkgJson.version);
+      const envVars = new Map(
+        (srvJson.packages[0]?.environmentVariables ?? []).map((entry) => [
+          entry.name,
+          entry,
+        ]),
+      );
+      assert.equal(envVars.get("QA11X_ATTESTATION_HMAC_KEY")?.isSecret, true);
+      assert.equal(envVars.get("QA11X_ATTESTATION_HMAC_KEY")?.isRequired, false);
+      assert.equal(envVars.get("FLEET_SIGNING_KEY")?.isSecret, true);
+      assert.equal(envVars.get("FLEET_SIGNING_KEY")?.isRequired, false);
+      assert.equal(envVars.get("SSL_CERT_DIR")?.isSecret, false);
+      assert.equal(envVars.get("SSL_CERT_DIR")?.isRequired, false);
+      assert.equal(envVars.get("SSL_CERT_FILE")?.isSecret, false);
       let badExit = 0;
       let badStderr = "";
       let badStdout = "";

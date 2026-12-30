@@ -10,20 +10,31 @@ readonly SCRIPT_DIR
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 readonly REPO_ROOT
 readonly QA_PYTHON_IMAGE="${QA_PYTHON_IMAGE:-sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7}"
+readonly DOCKER_BIN="${OPS11X_DOCKER_BIN:-docker}"
 export QA_MAX_CONCURRENT_CONTAINERS=1
 export COMPOSE_PARALLEL_LIMIT=1
 
 LAB_NET="ops11x-lab-internal-$$"
 JSON_MODE=0
 
+json_escape() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\n'/\\n}"
+  s="${s//$'\r'/\\r}"
+  s="${s//$'\t'/\\t}"
+  printf '%s' "${s}"
+}
+
 usage() {
   cat <<'EOF'
 Usage: run-ops-lab.sh [--json] [--help]
-Runs the host-orchestrated offline trimodal lab (9 scenarios + qa-11x-hub dogfooding)
+Runs the host-orchestrated offline trimodal lab (10 scenarios + qa-11x-hub dogfooding)
 on a Docker --internal network (non-root, --read-only, --cap-drop=ALL, 0 docker.sock, 0 live mutations).
 
 Exit codes (QA-CLI-DUAL-UX-01):
-  0  PASS (all 9 trimodal lab scenarios verified)
+  0  PASS (all 10 trimodal lab scenarios verified)
   1  FAIL (lab assertion failed)
   2  CLI usage error (OPS-CLI-001; run with --help)
 EOF
@@ -41,7 +52,7 @@ parse_args() {
         exit 0
         ;;
       *)
-        printf '{"schema_version":"1.0.0","command":"run-ops-lab.sh","status":"ERROR","exit_code":2,"diagnostic_code":"OPS-CLI-001","error":"Unknown argument: %s","remediation":"Run ./scripts/run-ops-lab.sh --help"}\n' "$1" >&2
+        printf '{"schema_version":"1.0.0","command":"run-ops-lab.sh","status":"ERROR","exit_code":2,"diagnostic_code":"OPS-CLI-001","error":"Unknown argument: %s","remediation":"Run ./scripts/run-ops-lab.sh --help"}\n' "$(json_escape "$1")" >&2
         exit 2
         ;;
     esac
@@ -49,16 +60,16 @@ parse_args() {
 }
 
 cleanup() {
-  docker rm -f "ops11x-lab-runner-$$" >/dev/null 2>&1 || true
-  docker network rm "${LAB_NET}" >/dev/null 2>&1 || true
+  "${DOCKER_BIN}" rm -f "ops11x-lab-runner-$$" >/dev/null 2>&1 || true
+  "${DOCKER_BIN}" network rm "${LAB_NET}" >/dev/null 2>&1 || true
 }
-trap cleanup EXIT INT TERM
 
 main() {
   parse_args "$@"
-  docker network create --driver bridge --internal "${LAB_NET}" >/dev/null
+  trap cleanup EXIT INT TERM
+  "${DOCKER_BIN}" network create --driver bridge --internal "${LAB_NET}" >/dev/null
 
-  docker run --rm --restart=no --init \
+  "${DOCKER_BIN}" run --rm --restart=no --init \
     --name "ops11x-lab-runner-$$" \
     --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
     --cpus=2 --memory=2g --pids-limit=256 \

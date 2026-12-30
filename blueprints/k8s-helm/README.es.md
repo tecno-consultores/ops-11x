@@ -24,7 +24,7 @@
 ```bash
 # Renderizar el chart Helm offline y validar contra esquemas JSON de Kubernetes
 helm template ops11x-app blueprints/k8s-helm/charts/ops11x-app \
-  | kubeconform -strict -summary
+  | kubeconform -strict -ignore-missing-schemas -summary
 
 # Ejecutar pruebas unitarias Helm validando Pod Security restricted y @sha256
 helm unittest blueprints/k8s-helm/charts/ops11x-app

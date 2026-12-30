@@ -231,6 +231,38 @@ def test_check_governance_rejects_ungraduated_roadmap_and_bad_specs(
     assert gov.check_spec_file(tmp_path, "../escape.spec.md") != []
 
 
+def test_aud5_016_check_spec_rejects_blank_line_pointers(tmp_path: Path) -> None:
+    """AUD5-016: Blank-line file:L<line> pointers (line_no > 1) are rejected fail-closed."""
+    gov = _load_governance_module()
+    (tmp_path / "impl.py").write_text("x = 1\n\ny = 2\n", encoding="utf-8")
+    (tmp_path / "test_impl.py").write_text(
+        "# REQ-001\n\ndef test_ok():\n    pass\n", encoding="utf-8"
+    )
+    spec_blank = "\n".join(
+        [
+            "- **Status:** APPROVED",
+            "- **REQ-001** `[MUST]`: THE SYSTEM SHALL validate non-blank pointers.",
+            "| REQ-001 | MUST | PASS | `impl.py:L2` | `test_impl.py:L2` | Blank lines |",
+        ]
+    )
+    (tmp_path / "blank.spec.md").write_text(spec_blank, encoding="utf-8")
+    errs = gov.check_spec_file(tmp_path, "blank.spec.md")
+    assert len(errs) == 2
+    assert any("Line L2 points to blank line in impl.py" in e for e in errs)
+    assert any("Line L2 points to blank line in test_impl.py" in e for e in errs)
+
+    # Non-blank pointers and L1 pointers pass cleanly
+    spec_ok = "\n".join(
+        [
+            "- **Status:** APPROVED",
+            "- **REQ-001** `[MUST]`: THE SYSTEM SHALL validate non-blank pointers.",
+            "| REQ-001 | MUST | PASS | `impl.py:L3` | `test_impl.py:L1` | Valid lines |",
+        ]
+    )
+    (tmp_path / "ok.spec.md").write_text(spec_ok, encoding="utf-8")
+    assert gov.check_spec_file(tmp_path, "ok.spec.md") == []
+
+
 def test_step23_h04_zero_synthetic_placeholder_digests() -> None:
     """Step 23 H-04: Zero synthetic d11..d15/d21..d22 placeholder digests remain."""
     synthetic_digests = (

@@ -196,7 +196,8 @@ EOF
   local stub_zstd="${TMP_DIR}/stub-zstd.sh"
   cat >"${stub_zstd}" <<'EOF'
 #!/usr/bin/env bash
-cat "${2}"
+[ "${1:-}" = "-dc" ] && [ "${2:-}" = "--" ] || { echo "MISSING_ZSTD_END_OF_OPTS" >&2; exit 97; }
+cat "${3}"
 EOF
   chmod 0755 "${stub_zstd}"
 
@@ -218,6 +219,24 @@ EOF
   run bash -c "OPS11X_DRY_RUN=0 OPS11X_APPS_DIR='${OPS11X_APPS_DIR}' OPS11X_COMPOSE_ROOTS='${TMP_DIR}' OPS11X_COMPOSE_BIN='${stub_docker}' OPS11X_ZSTD_BIN='${stub_zstd}' SSH_ORIGINAL_COMMAND='deploy-zstd env-app ${VALID_DIGEST} ${payload_sha}' bash '${GATE_SCRIPT}' < '${payload_file}'"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"IMG=ghcr.io/acme/web@${VALID_DIGEST}"* ]]
+
+  # AUD3-010 + R2B-M02: single-quote TMPDIR cleanup and timeout around docker load in direct mode
+  local qtmp="${TMP_DIR}/dg'tmp"
+  local tbin="${TMP_DIR}/dg-tbin"
+  local tlog="${TMP_DIR}/dg-timeout.log"
+  mkdir -p "${qtmp}" "${tbin}"
+  cat >"${tbin}/timeout" <<EOF
+#!/usr/bin/env bash
+printf 'TIMEOUT:%s\n' "\$*" >>"${tlog}"
+shift
+exec "\$@"
+EOF
+  chmod 0755 "${tbin}/timeout"
+  run bash -c 'PATH="$1:$PATH" TMPDIR="$2" OPS11X_DRY_RUN=0 OPS11X_LOCK_DIR="$3/no-such-lockdir" OPS11X_APPS_DIR="$4" OPS11X_COMPOSE_ROOTS="$3" OPS11X_COMPOSE_BIN="$5" OPS11X_ZSTD_BIN="$6" SSH_ORIGINAL_COMMAND="deploy-zstd env-app $7 $8" bash "$9" < "${10}"' \
+    _ "${tbin}" "${qtmp}" "${TMP_DIR}" "${OPS11X_APPS_DIR}" "${stub_docker}" "${stub_zstd}" "${VALID_DIGEST}" "${payload_sha}" "${GATE_SCRIPT}" "${payload_file}"
+  [ "${status}" -eq 0 ]
+  [ -z "$(find "${qtmp}" -name 'ops11x-zstd-*' -print)" ]
+  grep -qF "TIMEOUT:300 ${stub_docker} load" "${tlog}"
 
   run bash -c "OPS11X_DRY_RUN=0 OPS11X_APPS_DIR='${OPS11X_APPS_DIR}' OPS11X_COMPOSE_ROOTS='${TMP_DIR}' OPS11X_COMPOSE_BIN='${stub_docker}' OPS11X_ZSTD_BIN='${stub_zstd}' SSH_ORIGINAL_COMMAND='deploy-zstd env-app ${VALID_DIGEST} ${wrong_sha}' bash '${GATE_SCRIPT}' < '${payload_file}'"
   [ "${status}" -eq 126 ]
@@ -601,6 +620,34 @@ EOF
   [ "${status}" -eq 126 ]
   [[ "${output}" == *'"detail":"symlink_lock_file"'* ]]
   [ ! -e "${TMP_DIR}/pwned-lock" ]
+  rm -f "${OPS11X_LOCK_DIR}/ops-11x-deploy-lock-app.lock"
+
+  # R2B-M03: Symlink LOCK_DIR fails closed immediately without unlocked fallback
+  ln -s "${OPS11X_LOCK_DIR}" "${TMP_DIR}/sym-locks"
+  OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_LOCK_DIR="${TMP_DIR}/sym-locks" OPS11X_COMPOSE_BIN="${stub_docker}" \
+    SSH_ORIGINAL_COMMAND="deploy lock-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"symlink_lock_dir"'* ]]
+  [[ "${output}" != *"SHOULD_NOT_EXECUTE"* ]]
+
+  # R2B-M03: record_state_file executes inside flock critical section
+  local state_file="${TMP_DIR}/lock-app.state"
+  cat >"${OPS11X_APPS_DIR}/lock-state.env" <<EOF
+COMPOSE_FILE=${fake_compose}
+SERVICE_NAME=web
+STATE_FILE=${state_file}
+EOF
+  local lock_ok_docker="${TMP_DIR}/lock-ok-docker.sh"
+  cat >"${lock_ok_docker}" <<EOF
+#!/usr/bin/env bash
+flock -n "${OPS11X_LOCK_DIR}/ops-11x-deploy-lock-state.lock" true && exit 95
+exit 0
+EOF
+  chmod 0755 "${lock_ok_docker}"
+  OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${lock_ok_docker}" \
+    SSH_ORIGINAL_COMMAND="deploy lock-state ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -qF "CURRENT_DIGEST=${VALID_DIGEST}" "${state_file}"
 }
 
 @test "AUD3-008: OPS11X_FLEET_LOCK_PATH verifies inline Python .hmac and .cosign.bundle pass and fail-closed paths" {
@@ -652,6 +699,14 @@ EOF
     OPS11X_FLEET_LOCK_PATH="${lock_file}" SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
   [ "${status}" -eq 126 ]
   [[ "${output}" == *'"detail":"fleet_lock_hmac_mismatch"'* ]]
+
+  # AUD3-009: Non-UTF-8 .hmac fails closed cleanly without Python traceback
+  printf '\xff\xfe\x80\n' >"${lock_file}.hmac"
+  FLEET_SIGNING_KEY="${hmac_key}" OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_FLEET_LOCK_PATH="${lock_file}" SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"invalid_fleet_lock_hmac"'* ]]
+  [[ "${output}" != *"Traceback"* ]]
   rm -f "${lock_file}.hmac"
 
   # 2. Cosign bundle pass (key + keyless) and fail-closed branches
@@ -688,14 +743,43 @@ PY
   [ "${status}" -eq 126 ]
   [[ "${output}" == *'"detail":"cosign_verifier_unconfigured"'* ]]
 
-  # Public key verification -> pass and verify cosign argv
+  # Public key verification -> pass and verify cosign argv (with -- end-of-options, no tlog bypass by default)
   : >"${cosign_log}"
   OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
     OPS11X_FLEET_LOCK_PATH="${lock_file}" OPS11X_COSIGN_BIN="${stub_cosign}" \
     OPS11X_COSIGN_PUBLIC_KEY="${TMP_DIR}/cosign.pub" \
     SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
   [ "${status}" -eq 0 ]
-  grep -qF "COSIGN:verify-blob --key ${TMP_DIR}/cosign.pub --bundle ${lock_file}.cosign.bundle ${lock_file}" "${cosign_log}"
+  grep -qF "COSIGN:verify-blob --key ${TMP_DIR}/cosign.pub --bundle ${lock_file}.cosign.bundle -- ${lock_file}" "${cosign_log}"
+  ! grep -qF -- "--insecure-ignore-tlog" "${cosign_log}"
+
+  # AUD3-009: Explicit opt-in OPS11X_COSIGN_INSECURE_IGNORE_TLOG=1 passes --insecure-ignore-tlog
+  : >"${cosign_log}"
+  OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_FLEET_LOCK_PATH="${lock_file}" OPS11X_COSIGN_BIN="${stub_cosign}" \
+    OPS11X_COSIGN_PUBLIC_KEY="${TMP_DIR}/cosign.pub" OPS11X_COSIGN_INSECURE_IGNORE_TLOG=1 \
+    SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -qF "COSIGN:verify-blob --insecure-ignore-tlog --key ${TMP_DIR}/cosign.pub --bundle ${lock_file}.cosign.bundle -- ${lock_file}" "${cosign_log}"
+
+  # AUD3-009: Leading-dash fleet lock filename rejected fail-closed before invoking cosign
+  local dash_lock="${TMP_DIR}/-fleet.lock.json"
+  cp -- "${lock_file}" "${dash_lock}"
+  cp -- "${lock_file}.cosign.bundle" "${dash_lock}.cosign.bundle"
+  : >"${cosign_log}"
+  OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_FLEET_LOCK_PATH="${dash_lock}" OPS11X_COSIGN_BIN="${stub_cosign}" \
+    OPS11X_COSIGN_PUBLIC_KEY="${TMP_DIR}/cosign.pub" \
+    SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"invalid_cosign_verifier"'* ]]
+  [ ! -s "${cosign_log}" ]
+
+  run bash -c 'cd "$1" && OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_APPS_DIR="$2" OPS11X_COMPOSE_ROOTS="$1" OPS11X_LOCK_DIR="$3" OPS11X_COMPOSE_BIN="$4" OPS11X_FLEET_LOCK_PATH="-fleet.lock.json" OPS11X_COSIGN_BIN="$5" OPS11X_COSIGN_PUBLIC_KEY="$1/cosign.pub" SSH_ORIGINAL_COMMAND="deploy crypto-app $6" bash "$7"' \
+    _ "${TMP_DIR}" "${OPS11X_APPS_DIR}" "${OPS11X_LOCK_DIR}" "${stub_docker}" "${stub_cosign}" "${VALID_DIGEST}" "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"invalid_cosign_verifier"'* ]]
+  [ ! -s "${cosign_log}" ]
 
   # Keyless OIDC verification -> pass and verify cosign argv
   : >"${cosign_log}"

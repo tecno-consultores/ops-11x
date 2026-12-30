@@ -39,6 +39,12 @@ _PROD_NAME_RE = re.compile(r"(?:^|[-_])(prod|production)(?:$|[-_])")
 _PINNED_REV_RE = re.compile(
     r"^(?:v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?|[0-9a-f]{40})$"
 )
+_FLUX_COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+_FLUX_SEMVER_RE = re.compile(r"^v?[0-9]+\.[0-9]+\.[0-9]+$")
+_FLUX_FLOATING_TAGS = frozenset(
+    {"latest", "main", "master", "head", "develop", "dev", "stable", "edge", "nightly"}
+)
+_FLUX_TAG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+/-]{0,127}$")
 
 
 def is_k8s_yaml_candidate(path: Path) -> bool:
@@ -96,9 +102,9 @@ def _iter_containers(pod_spec: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _has_positive_limits(container: dict[str, Any]) -> bool:
     limits = as_dict(as_dict(container.get("resources")).get("limits"))
-    return is_positive_k8s_quantity(limits.get("cpu")) and is_positive_k8s_quantity(
-        limits.get("memory")
-    )
+    return is_positive_k8s_quantity(
+        limits.get("cpu"), "cpu"
+    ) and is_positive_k8s_quantity(limits.get("memory"), "memory")
 
 
 def _check_container_supply_and_limits(
@@ -246,11 +252,36 @@ def _check_argocd_spec(
     return hits
 
 
+def _is_valid_flux_commit(raw: Any) -> bool:
+    return isinstance(raw, str) and bool(_FLUX_COMMIT_RE.fullmatch(raw.strip()))
+
+
+def _is_valid_flux_semver(raw: Any) -> bool:
+    return isinstance(raw, str) and bool(_FLUX_SEMVER_RE.fullmatch(raw.strip()))
+
+
+def _is_valid_flux_tag(raw: Any) -> bool:
+    if not isinstance(raw, str):
+        return False
+    val = raw.strip()
+    return bool(_FLUX_TAG_RE.fullmatch(val)) and val.lower() not in _FLUX_FLOATING_TAGS
+
+
+def _has_pinned_flux_ref(ref: dict[str, Any]) -> bool:
+    if ref.get("commit") is not None:
+        return _is_valid_flux_commit(ref["commit"])
+    if ref.get("semver") is not None:
+        return _is_valid_flux_semver(ref["semver"])
+    if ref.get("tag") is not None:
+        return _is_valid_flux_tag(ref["tag"])
+    return False
+
+
 def _check_flux_git_repo(
     uri: str, lineno: int, spec: dict[str, Any]
 ) -> list[HardeningFinding]:
     ref = as_dict(spec.get("ref"))
-    if ref.get("tag") or ref.get("commit") or ref.get("semver"):
+    if _has_pinned_flux_ref(ref):
         return []
     return [
         HardeningFinding(

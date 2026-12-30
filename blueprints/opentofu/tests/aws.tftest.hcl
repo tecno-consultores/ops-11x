@@ -61,3 +61,95 @@ run "aws_unified_inventory_imdsv2_and_volume_attachment" {
     error_message = "AWS cloud-init must write sinfallas-stuff.sources inside runcmd after fetching keyring."
   }
 }
+
+run "aws_rejects_public_admin_cidr" {
+  command = plan
+
+  module {
+    source = "../modules/aws"
+  }
+
+  variables {
+    client            = "acme-aws"
+    environment       = "production"
+    vpc_id            = "vpc-0123456789abcdef0"
+    private_subnet_id = "subnet-0123456789abcdef0"
+    ami_id            = "ami-0123456789abcdef0"
+    ssh_key_name      = "ops-11x-admin"
+    admin_cidr        = "0.0.0.0/0"
+    nodes = {
+      "app-prod-01" = {
+        address  = "10.40.0.10"
+        ssh_user = "ubuntu"
+        ssh_port = 2222
+        stateful = false
+        roles    = ["target_host"]
+        spec     = { cpu = 2, ram_mb = 4096, disk_gb = 40, vlan = 30 }
+      }
+    }
+  }
+
+  expect_failures = [var.admin_cidr]
+}
+
+run "aws_rejects_invalid_ubuntu_codename" {
+  command = plan
+
+  module {
+    source = "../modules/aws"
+  }
+
+  variables {
+    client            = "acme-aws"
+    environment       = "production"
+    vpc_id            = "vpc-0123456789abcdef0"
+    private_subnet_id = "subnet-0123456789abcdef0"
+    ami_id            = "ami-0123456789abcdef0"
+    ssh_key_name      = "ops-11x-admin"
+    admin_cidr        = "10.0.0.0/24"
+    ubuntu_codename   = "jammy"
+    nodes = {
+      "app-prod-01" = {
+        address  = "10.40.0.10"
+        ssh_user = "ubuntu"
+        ssh_port = 2222
+        stateful = false
+        roles    = ["target_host"]
+        spec     = { cpu = 2, ram_mb = 4096, disk_gb = 40, vlan = 30 }
+      }
+    }
+  }
+
+  expect_failures = [var.ubuntu_codename]
+}
+
+run "aws_rejects_invalid_ppa_key_fingerprint" {
+  command = plan
+
+  module {
+    source = "../modules/aws"
+  }
+
+  variables {
+    client              = "acme-aws"
+    environment         = "production"
+    vpc_id              = "vpc-0123456789abcdef0"
+    private_subnet_id   = "subnet-0123456789abcdef0"
+    ami_id              = "ami-0123456789abcdef0"
+    ssh_key_name        = "ops-11x-admin"
+    admin_cidr          = "10.0.0.0/24"
+    ppa_key_fingerprint = "invalid-fingerprint"
+    nodes = {
+      "app-prod-01" = {
+        address  = "10.40.0.10"
+        ssh_user = "ubuntu"
+        ssh_port = 2222
+        stateful = false
+        roles    = ["target_host"]
+        spec     = { cpu = 2, ram_mb = 4096, disk_gb = 40, vlan = 30 }
+      }
+    }
+  }
+
+  expect_failures = [var.ppa_key_fingerprint]
+}

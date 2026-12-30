@@ -70,6 +70,22 @@ export interface DoctorReport {
   readonly update_check: DualUpdateCheckResult;
 }
 
+function isDoctorDegraded(
+  pythonRuntime: PythonRuntimeInspection,
+  live: boolean,
+  offline: boolean,
+  updateCheck: DualUpdateCheckResult,
+): boolean {
+  if (!pythonRuntime.resolved) {
+    return true;
+  }
+  return (
+    live &&
+    !offline &&
+    (updateCheck.npm.status === "error" || updateCheck.pypi.status === "error")
+  );
+}
+
 function formatDoctorText(report: DoctorReport): string {
   const pyInfo = report.python_runtime.resolved
     ? `${report.python_runtime.python_bin}${report.python_runtime.engine_version ? ` (ops-11x ${report.python_runtime.engine_version})` : ""}`
@@ -126,12 +142,13 @@ export async function runDoctorCli(opts: DoctorCliOptions): Promise<number> {
     pypiFetchFn: opts.pypiFetchFn,
     pypiDnsLookupFn: opts.pypiDnsLookupFn,
   });
+  const degraded = isDoctorDegraded(pythonRuntime, live, offline, updateCheck);
   const report: DoctorReport = {
     schema_version: "1.0.0",
     command: "mcp-ops-11x doctor",
-    status: pythonRuntime.resolved ? "PASS" : "DEGRADED",
+    status: degraded ? "DEGRADED" : "PASS",
     exit_code: 0,
-    diagnostic_code: pythonRuntime.resolved ? "OPS-DOCTOR-000" : "OPS-DOCTOR-WARN",
+    diagnostic_code: degraded ? "OPS-DOCTOR-WARN" : "OPS-DOCTOR-000",
     package: PACKAGE_NAME,
     version: PACKAGE_VERSION,
     live,

@@ -19,3 +19,9 @@ scrape_configs:
     metrics_path: "/metrics"
     static_configs:
       - targets: ["%{APP_INTERNAL_METRICS_TARGET}"]
+
+  # Optional: enable when blueprints/ai-gateway/ (Ollama + Bifrost) is attached to obs_internal
+  # - job_name: "bifrost-ai-gateway"
+  #   metrics_path: "/metrics"
+  #   static_configs:
+  #     - targets: ["bifrost:8085"]

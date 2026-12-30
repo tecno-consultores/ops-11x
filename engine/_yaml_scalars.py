@@ -35,11 +35,26 @@ def _toggle_quote(ch: str, quote: str | None) -> str | None:
     return ch if ch in ('"', "'") else None
 
 
-def advance_quote(ch: str, quote: str | None, escaped: bool) -> tuple[str | None, bool]:
-    """Advance single/double quote and backslash escape state across one character."""
+def peek_char(text: str, idx: int) -> str:
+    """Return the character immediately following idx, or empty string at end of text."""
+    return text[idx + 1] if idx + 1 < len(text) else ""
+
+
+def _starts_escape(ch: str, quote: str | None, next_ch: str) -> bool:
+    if quote == '"':
+        return ch == "\\"
+    if quote == "'":
+        return ch == "'" and next_ch == "'"
+    return False
+
+
+def advance_quote(
+    ch: str, quote: str | None, escaped: bool, next_ch: str = ""
+) -> tuple[str | None, bool]:
+    """Advance single/double quote and backslash/'' escape state across one character."""
     if escaped:
         return quote, False
-    if ch == "\\" and quote == '"':
+    if _starts_escape(ch, quote, next_ch):
         return quote, True
     return _toggle_quote(ch, quote), False
 
@@ -51,7 +66,7 @@ def find_unquoted_colon(text: str) -> int:
     for idx, ch in enumerate(text):
         if ch == ":" and quote is None:
             return idx
-        quote, escaped = advance_quote(ch, quote, escaped)
+        quote, escaped = advance_quote(ch, quote, escaped, peek_char(text, idx))
     return -1
 
 
@@ -77,7 +92,7 @@ def is_quoted(text: str) -> bool:
     escaped = False
     last_idx = len(text) - 1
     for idx, ch in enumerate(text):
-        quote, escaped = advance_quote(ch, quote, escaped)
+        quote, escaped = advance_quote(ch, quote, escaped, peek_char(text, idx))
         if quote is None and idx < last_idx:
             return False
     return quote is None
@@ -124,9 +139,9 @@ def split_flow_items(inner: str) -> list[str]:
     depth = 0
     quote: str | None = None
     escaped = False
-    for ch in inner:
+    for idx, ch in enumerate(inner):
         prev_q = quote
-        quote, escaped = advance_quote(ch, quote, escaped)
+        quote, escaped = advance_quote(ch, quote, escaped, peek_char(inner, idx))
         depth = _step_flow_depth(ch, prev_q, quote, depth)
         if _is_top_comma(ch, quote, depth):
             items.append("".join(buf).strip())

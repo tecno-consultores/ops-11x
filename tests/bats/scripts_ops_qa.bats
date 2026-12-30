@@ -36,6 +36,7 @@ exit 0
 EOF
   cat >"${stub_zstd}" <<'EOF'
 #!/usr/bin/env bash
+[ "${1:-}" = "-dc" ] && [ "${2:-}" = "--" ] || { echo "MISSING_ZSTD_END_OF_OPTS" >&2; exit 97; }
 printf 'TAR_STREAM\n'
 exit 0
 EOF
@@ -105,19 +106,112 @@ EOF
     run bash "${EXEC_HELPER}" rollback legacy
   [ "${status}" -eq 0 ]
 
-  # deploy-zstd missing archive vs valid archive
-  OPS11X_APPS_DIR="${apps_dir}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}/srv" \
+  # deploy-zstd confinement (R2B-H01) and bounded DEPLOY_TIMEOUT (R2B-M02)
+  local stage_dir="${TMP_DIR}/stage"
+  local outside_arch="${TMP_DIR}/outside.tar.zst"
+  mkdir -p "${stage_dir}"
+  printf 'zstd-data' >"${outside_arch}"
+
+  OPS11X_APPS_DIR="${apps_dir}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}/srv" OPS11X_LOCK_DIR="${stage_dir}" \
     OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_ZSTD_BIN="${stub_zstd}" OPS11X_IMAGE_DIGEST="${DIGEST_OK}" \
     run bash "${EXEC_HELPER}" deploy-zstd demo
   [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"reason":"invalid_zstd_archive"'* ]]
 
-  local fake_arch="${TMP_DIR}/img.tar.zst"
+  OPS11X_APPS_DIR="${apps_dir}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}/srv" OPS11X_LOCK_DIR="${stage_dir}" \
+    OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_ZSTD_BIN="${stub_zstd}" OPS11X_IMAGE_DIGEST="${DIGEST_OK}" \
+    OPS11X_ZSTD_ARCHIVE="-fo/etc/cron.d/pwn" \
+    run bash "${EXEC_HELPER}" deploy-zstd demo
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"reason":"invalid_zstd_archive"'* ]]
+
+  OPS11X_APPS_DIR="${apps_dir}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}/srv" OPS11X_LOCK_DIR="${stage_dir}" \
+    OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_ZSTD_BIN="${stub_zstd}" OPS11X_IMAGE_DIGEST="${DIGEST_OK}" \
+    OPS11X_ZSTD_ARCHIVE="${stage_dir}/../outside.tar.zst" \
+    run bash "${EXEC_HELPER}" deploy-zstd demo
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"reason":"invalid_zstd_archive"'* ]]
+
+  OPS11X_APPS_DIR="${apps_dir}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}/srv" OPS11X_LOCK_DIR="${stage_dir}" \
+    OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_ZSTD_BIN="${stub_zstd}" OPS11X_IMAGE_DIGEST="${DIGEST_OK}" \
+    OPS11X_ZSTD_ARCHIVE="${outside_arch}" \
+    run bash "${EXEC_HELPER}" deploy-zstd demo
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"reason":"zstd_archive_outside_staging"'* ]]
+
+  ln -s "${outside_arch}" "${stage_dir}/sym.tar.zst"
+  OPS11X_APPS_DIR="${apps_dir}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}/srv" OPS11X_LOCK_DIR="${stage_dir}" \
+    OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_ZSTD_BIN="${stub_zstd}" OPS11X_IMAGE_DIGEST="${DIGEST_OK}" \
+    OPS11X_ZSTD_ARCHIVE="${stage_dir}/sym.tar.zst" \
+    run bash "${EXEC_HELPER}" deploy-zstd demo
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"reason":"symlink_zstd_archive"'* ]]
+
+  ln -s "${stage_dir}" "${TMP_DIR}/stage-link"
+  OPS11X_APPS_DIR="${apps_dir}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}/srv" OPS11X_LOCK_DIR="${TMP_DIR}/stage-link" \
+    OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_ZSTD_BIN="${stub_zstd}" OPS11X_IMAGE_DIGEST="${DIGEST_OK}" \
+    OPS11X_ZSTD_ARCHIVE="${TMP_DIR}/stage-link/img.tar.zst" \
+    run bash "${EXEC_HELPER}" deploy-zstd demo
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"reason":"symlink_lock_dir"'* ]]
+
+  OPS11X_APPS_DIR="${apps_dir}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}/srv" OPS11X_LOCK_DIR="/" \
+    OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_ZSTD_BIN="${stub_zstd}" OPS11X_IMAGE_DIGEST="${DIGEST_OK}" \
+    OPS11X_ZSTD_ARCHIVE="${outside_arch}" \
+    run bash "${EXEC_HELPER}" deploy-zstd demo
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"reason":"invalid_lock_dir"'* ]]
+
+  OPS11X_APPS_DIR="${apps_dir}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}/srv" OPS11X_LOCK_DIR="${stage_dir}" \
+    OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_ZSTD_BIN="${stub_zstd}" OPS11X_IMAGE_DIGEST="${DIGEST_OK}" \
+    OPS11X_ZSTD_ARCHIVE="${stage_dir}/missing.tar.zst" \
+    run bash "${EXEC_HELPER}" deploy-zstd demo
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"reason":"missing_zstd_archive"'* ]]
+
+  local fake_arch="${stage_dir}/img.tar.zst"
   printf 'zstd-data' >"${fake_arch}"
-  OPS11X_APPS_DIR="${apps_dir}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}/srv" \
+  local tbin="${TMP_DIR}/timeout-bin"
+  local tlog="${TMP_DIR}/timeout.log"
+  mkdir -p "${tbin}"
+  cat >"${tbin}/timeout" <<EOF
+#!/usr/bin/env bash
+printf 'TIMEOUT:%s\n' "\$*" >>"${tlog}"
+shift
+exec "\$@"
+EOF
+  chmod 0755 "${tbin}/timeout"
+
+  PATH="${tbin}:${PATH}" OPS11X_APPS_DIR="${apps_dir}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}/srv" OPS11X_LOCK_DIR="${stage_dir}" \
     OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_ZSTD_BIN="${stub_zstd}" OPS11X_IMAGE_DIGEST="${DIGEST_OK}" \
     OPS11X_ZSTD_ARCHIVE="${fake_arch}" \
     run bash "${EXEC_HELPER}" deploy-zstd demo
   [ "${status}" -eq 0 ]
+  grep -qF "TIMEOUT:180 ${stub_zstd} -dc -- ${fake_arch}" "${tlog}"
+  grep -qF "TIMEOUT:180 ${stub_docker} load" "${tlog}"
+  grep -qF "TIMEOUT:180 ${stub_docker} compose -f ${srv_dir}/docker-compose.yml" "${tlog}"
+
+  # Verify bounded DEPLOY_TIMEOUT clamping (0 -> 1, 9999 -> 3600, bad -> 180)
+  : >"${tlog}"
+  PATH="${tbin}:${PATH}" OPS11X_DEPLOY_TIMEOUT=0 OPS11X_APPS_DIR="${apps_dir}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}/srv" \
+    OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_IMAGE_DIGEST="${DIGEST_OK}" \
+    run bash "${EXEC_HELPER}" deploy demo
+  [ "${status}" -eq 0 ]
+  grep -qF "TIMEOUT:1 ${stub_docker}" "${tlog}"
+
+  : >"${tlog}"
+  PATH="${tbin}:${PATH}" OPS11X_DEPLOY_TIMEOUT=9999 OPS11X_APPS_DIR="${apps_dir}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}/srv" \
+    OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_IMAGE_DIGEST="${DIGEST_OK}" \
+    run bash "${EXEC_HELPER}" deploy demo
+  [ "${status}" -eq 0 ]
+  grep -qF "TIMEOUT:3600 ${stub_docker}" "${tlog}"
+
+  : >"${tlog}"
+  PATH="${tbin}:${PATH}" OPS11X_DEPLOY_TIMEOUT=not-a-num OPS11X_APPS_DIR="${apps_dir}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}/srv" \
+    OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_IMAGE_DIGEST="${DIGEST_OK}" \
+    run bash "${EXEC_HELPER}" deploy demo
+  [ "${status}" -eq 0 ]
+  grep -qF "TIMEOUT:180 ${stub_docker}" "${tlog}"
 }
 
 @test "REQ-118: limpieza.sh cleans caches without root alpine and scopes docker compose down to docker-compose.qa.yml" {
@@ -388,9 +482,12 @@ EOF
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"Omitidos"* ]]
 
-  # Extract failure
-  FAIL_EXTRACT=1 OPS11X_REPO_ROOT="${ws}" OPS11X_DOCKER_BIN="${stub_docker}" run bash "${REPO_ROOT}/scripts/actualizar-grafos-graphify.sh" --force
+  # Extract failure + single-quote TMPDIR cleanup (AUD3-010)
+  local qtmp="${TMP_DIR}/graph'tmp"
+  mkdir -p "${qtmp}"
+  TMPDIR="${qtmp}" FAIL_EXTRACT=1 OPS11X_REPO_ROOT="${ws}" OPS11X_DOCKER_BIN="${stub_docker}" run bash "${REPO_ROOT}/scripts/actualizar-grafos-graphify.sh" --force
   [ "${status}" -eq 1 ]
+  [ -z "$(find "${qtmp}" -name 'graphify_ast.*.log' -print)" ]
 }
 
 @test "REQ-117: verificar-secretos.sh exercises CLI guards, Docker re-exec, directory scan, and .env protection" {

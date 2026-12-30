@@ -8,33 +8,32 @@ setup() {
   IMG_LAB="${REPO_ROOT}/scripts/run-image-lab.sh"
   TMP_DIR="$(mktemp -d /tmp/ops11x-bats-imglab-XXXXXX)"
   STUB_DOCKER="${TMP_DIR}/fake-docker"
-  cat >"${STUB_DOCKER}" <<'EOF'
+  DOCKER_LOG="${TMP_DIR}/docker.log"
+  cat >"${STUB_DOCKER}" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
-sub="${1:-}"
+printf 'DOCKER:%s\n' "\$*" >>"${DOCKER_LOG}"
+sub="\${1:-}"
 shift || true
-case "${sub}" in
-  images)
-    if [ "${OPS11X_FAKE_NO_TRIVY:-0}" = "1" ]; then
-      exit 0
-    fi
-    echo "aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb"
-    exit 0
-    ;;
+case "\${sub}" in
   image)
-    if [ "${OPS11X_FAKE_MISSING_IMG:-0}" = "1" ]; then
+    if [[ "\$*" == *"aquasec/trivy"* ]]; then
+      if [ "\${OPS11X_FAKE_NO_TRIVY:-0}" = "1" ]; then
+        exit 1
+      fi
+    elif [ "\${OPS11X_FAKE_MISSING_IMG:-0}" = "1" ]; then
       exit 1
     fi
     echo "{}"
     exit 0
     ;;
   save)
-    if [ "${OPS11X_FAKE_SAVE_FAIL:-0}" = "1" ]; then
+    if [ "\${OPS11X_FAKE_SAVE_FAIL:-0}" = "1" ]; then
       exit 1
     fi
-    while [ "$#" -gt 0 ]; do
-      if [ "$1" = "-o" ] && [ "$#" -ge 2 ]; then
-        printf 'fake-tar' >"$2"
+    while [ "\$#" -gt 0 ]; do
+      if [ "\$1" = "-o" ] && [ "\$#" -ge 2 ]; then
+        printf 'fake-tar' >"\$2"
         exit 0
       fi
       shift
@@ -43,35 +42,35 @@ case "${sub}" in
     ;;
   run)
     for req_flag in "--network none" "--cap-drop=ALL" "--security-opt=no-new-privileges:true" "--read-only"; do
-      if [[ "$*" != *"${req_flag}"* ]]; then
-        echo "MISSING_HARDENING_FLAG:${req_flag}" >&2
+      if [[ "\$*" != *"\${req_flag}"* ]]; then
+        echo "MISSING_HARDENING_FLAG:\${req_flag}" >&2
         exit 99
       fi
     done
-    if [[ "$*" == *"-v"*"docker.sock"* ]]; then
+    if [[ "\$*" == *"-v"*"docker.sock"* ]]; then
       echo "FORBIDDEN_DOCKER_SOCK" >&2
       exit 98
     fi
-    if [[ "$*" == *"aquasec/trivy"* ]]; then
-      if [ "${OPS11X_FAKE_TRIVY_FAIL:-0}" = "1" ]; then
+    if [[ "\$*" == *"aquasec/trivy"* ]]; then
+      if [ "\${OPS11X_FAKE_TRIVY_FAIL:-0}" = "1" ]; then
         exit 1
       fi
-      if [[ "$*" == *"/scan/image.tar"* ]]; then
-        if [[ "$*" != *"--ignore-unfixed"* ]] || [[ "$*" != *"--skip-dirs /opt/ops11x/bin"* ]]; then
+      if [[ "\$*" == *"/scan/image.tar"* ]]; then
+        if [[ "\$*" != *"--ignore-unfixed"* ]] || [[ "\$*" != *"--skip-dirs /opt/ops11x/bin"* ]]; then
           echo "MISSING_OS_PYTHON_TRIVY_SCOPE" >&2
           exit 97
         fi
-        if [ "${OPS11X_FAKE_IMG_TRIVY_FAIL:-0}" = "1" ]; then
+        if [ "\${OPS11X_FAKE_IMG_TRIVY_FAIL:-0}" = "1" ]; then
           exit 1
         fi
       fi
       exit 0
     fi
-    if [[ "$*" != *"command -v ssh >/dev/null"* ]]; then
+    if [[ "\$*" != *"command -v ssh >/dev/null"* ]]; then
       echo "MISSING_SSH_RUNTIME_PROBE" >&2
       exit 96
     fi
-    if [ "${OPS11X_FAKE_PROBE_FAIL:-0}" = "1" ]; then
+    if [ "\${OPS11X_FAKE_PROBE_FAIL:-0}" = "1" ]; then
       exit 1
     fi
     exit 0
@@ -112,9 +111,30 @@ teardown() {
 }
 
 @test "Mandate 2: exits 0 on full offline pass (Trivy 0 + 13/13 probes) in human and --json modes" {
+  : >"${DOCKER_LOG}"
   OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --image sinfallas/base-ops-11x:2.1.0
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"[PASS] run-image-lab.sh (OPS-IMG-LAB-000)"* ]]
+  grep -qF "DOCKER:image inspect aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36" "${DOCKER_LOG}"
+
+  # AUD3-012: QA_TRIVY_IMAGE pinned override and unpinned rejection
+  : >"${DOCKER_LOG}"
+  local custom_trivy="registry.internal/aquasec/trivy:0.77.0@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+  QA_TRIVY_IMAGE="${custom_trivy}" OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --json
+  [ "${status}" -eq 0 ]
+  grep -qF "DOCKER:image inspect ${custom_trivy}" "${DOCKER_LOG}"
+
+  QA_TRIVY_IMAGE="aquasec/trivy:0.77.0" OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --json
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *'"trivy_status":"INVALID_REF"'* ]]
+  [[ "${output}" == *'"diagnostic_code":"OPS-IMG-TRIVY-001"'* ]]
+
+  # AUD3-010: Single-quote TMPDIR safe cleanup
+  local qtmp="${TMP_DIR}/img'tmp"
+  mkdir -p "${qtmp}"
+  TMPDIR="${qtmp}" OPS11X_DOCKER_BIN="${STUB_DOCKER}" run bash "${IMG_LAB}" --json
+  [ "${status}" -eq 0 ]
+  [ -z "$(find "${qtmp}" -maxdepth 1 -name 'ops11x-trivy-img.*' -print)" ]
 
   local fake_cache="${TMP_DIR}/trivy-cache"
   mkdir -p "${fake_cache}/db" "${fake_cache}/java-db"

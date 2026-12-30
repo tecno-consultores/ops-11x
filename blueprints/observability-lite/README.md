@@ -37,4 +37,4 @@ Inject `GLITCHTIP_DATABASE_URL` and `GLITCHTIP_SECRET_KEY` at runtime from `0600
 
 ### 3. CrowdSec Read-Only Log Acquisition (`OPS-RULE-ZERO`)
 
-`crowdsec` mounts **only** parent log directories read-only (`/var/log/traefik:ro` and `/var/log:ro`) so log rotation never breaks bind mounts. Mounting `/var/run/docker.sock` (even `:ro`) or configuring `source: docker` in `crowdsec-acquis.yaml` is explicitly forbidden and blocked by `OPS-OBS-001`.
+`crowdsec` mounts **only** parent log directories read-only (`/var/log/traefik:/var/log/host-traefik:ro` and `/var/log/ops-11x-auth:/var/log/host-auth:ro`) so log rotation never breaks bind mounts. Mounting `/var/run/docker.sock` (even `:ro`) or configuring `source: docker` in `crowdsec-acquis.yaml` is explicitly forbidden and blocked by `OPS-OBS-001`.

@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
 # REQ-059 & REQ-070: Nominal Milestone 4 (v1.0.0) topology (K3s restricted + ArgoCD + Ollama/Bifrost).
-schema_version: "1.0"
+schema_version: "2.0"
 client: "acme-cloud-native-ai"
 environment: "production"
 provider: "proxmox"
 deploy_trigger:
-  mode: "semaphore_api"
+  mode: "ssh_forced_command"
   require_manual_gate: true
 artifact_delivery:
   profile: "zot"

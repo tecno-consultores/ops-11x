@@ -26,6 +26,7 @@ SERVICE_REGEX='^[a-z0-9][a-z0-9_.-]*$'
 REPO_REGEX='^[a-z0-9][a-z0-9._/:@-]{1,254}$'
 SECRETS_PATH_REGEX='^/[A-Za-z0-9._/+-]+$'
 readonly APPS_DIR LOG_FILE FLEET_LOCK_PATH DRY_RUN REMOVE_ORPHANS COMPOSE_ROOTS LOCK_DIR COMPOSE_BIN ZSTD_BIN DEPLOY_TIMEOUT MAX_ARCHIVE_BYTES USE_SUDO_EXEC EXEC_HELPER CMD_REGEX ZSTD_CMD_REGEX SERVICE_REGEX REPO_REGEX SECRETS_PATH_REGEX
+_OPS11X_CLEANUP_PATH=""
 
 json_escape() {
   local s="$1"
@@ -198,24 +199,38 @@ def parse_hex_line(text, expected_name, prefix=""):
 
 
 def verify_cosign_crypto(lock_path, bundle_path):
+    if (
+        str(bundle_path).startswith("-")
+        or str(lock_path).startswith("-")
+        or bundle_path.name.startswith("-")
+        or lock_path.name.startswith("-")
+    ):
+        return "invalid_cosign_verifier"
     pub_key = os.environ.get("OPS11X_COSIGN_PUBLIC_KEY", "").strip()
     ident = os.environ.get("OPS11X_COSIGN_CERT_IDENTITY", "").strip()
     issuer = os.environ.get("OPS11X_COSIGN_CERT_OIDC_ISSUER", "").strip()
+    tlog_flags = (
+        ["--insecure-ignore-tlog"]
+        if os.environ.get("OPS11X_COSIGN_INSECURE_IGNORE_TLOG", "").strip() == "1"
+        else []
+    )
     if pub_key:
         if pub_key.startswith("-"):
             return "invalid_cosign_verifier"
-        args = ["verify-blob", "--key", pub_key, "--bundle", str(bundle_path), str(lock_path)]
+        args = ["verify-blob", *tlog_flags, "--key", pub_key, "--bundle", str(bundle_path), "--", str(lock_path)]
     elif ident and issuer:
         if ident.startswith("-") or issuer.startswith("-"):
             return "invalid_cosign_verifier"
         args = [
             "verify-blob",
+            *tlog_flags,
             "--certificate-identity",
             ident,
             "--certificate-oidc-issuer",
             issuer,
             "--bundle",
             str(bundle_path),
+            "--",
             str(lock_path),
         ]
     else:
@@ -240,7 +255,11 @@ def verify_cosign_crypto(lock_path, bundle_path):
 
 lock_path = pathlib.Path(sys.argv[1])
 target_digest = sys.argv[2]
-raw = lock_path.read_bytes()
+try:
+    raw = lock_path.read_bytes()
+except (OSError, UnicodeDecodeError):
+    print("invalid_fleet_lock_path")
+    sys.exit(1)
 
 sidecar = lock_path.with_name(f"{lock_path.name}.sha256")
 if sidecar.exists() or sidecar.is_symlink():
@@ -263,7 +282,11 @@ if hmac_sidecar.exists() or hmac_sidecar.is_symlink():
     if hmac_sidecar.is_symlink() or not hmac_sidecar.is_file() or not fleet_key:
         print("invalid_fleet_lock_hmac")
         sys.exit(1)
-    stored_hmac = parse_hex_line(hmac_sidecar.read_text(encoding="utf-8"), lock_path.name, prefix="hmac-sha256:")
+    try:
+        stored_hmac = parse_hex_line(hmac_sidecar.read_text(encoding="utf-8"), lock_path.name, prefix="hmac-sha256:")
+    except (OSError, UnicodeDecodeError):
+        print("invalid_fleet_lock_hmac")
+        sys.exit(1)
     exp_hmac = hmac.new(fleet_key.encode("utf-8"), raw, hashlib.sha256).hexdigest()
     if not (stored_hmac and hmac.compare_digest(stored_hmac, exp_hmac)):
         print("fleet_lock_hmac_mismatch")
@@ -333,7 +356,7 @@ verify_fleet_lock() {
   local lock_path="$1"
   local target_digest="$2"
   local lock_dir
-  lock_dir="$(dirname "${lock_path}")"
+  lock_dir="$(dirname -- "${lock_path}")"
   if [ -L "${lock_path}" ] || [ -L "${lock_dir}" ] || [ ! -f "${lock_path}" ]; then
     reject_command "invalid_fleet_lock_path"
   fi
@@ -421,7 +444,7 @@ execute_compose_deploy() {
   fi
 
   if [ "${action}" = "deploy-zstd" ]; then
-    run_with_timeout "${ZSTD_BIN}" -dc "${zstd_archive}" | "${COMPOSE_BIN}" load >/dev/null
+    run_with_timeout "${ZSTD_BIN}" -dc -- "${zstd_archive}" | run_with_timeout "${COMPOSE_BIN}" load >/dev/null
   fi
 
   local -a compose_flags=(compose -f "${compose_file}")
@@ -600,20 +623,24 @@ main() {
     reject_command "missing_compose_file"
   fi
 
+  if [ -L "${LOCK_DIR}" ] || ! check_no_symlink_ancestors "${LOCK_DIR}"; then
+    reject_command "symlink_lock_dir"
+  fi
+
   local zstd_tmp=""
   if [ "${action}" = "deploy-zstd" ]; then
     local stage_dir="${TMPDIR:-/tmp}"
-    if [ ! -L "${LOCK_DIR}" ] && [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
+    if [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
       stage_dir="${LOCK_DIR}"
     fi
     zstd_tmp="$(mktemp "${stage_dir}/ops11x-zstd-${app}.XXXXXX")"
-    # shellcheck disable=SC2064
-    trap "rm -f '${zstd_tmp}'" EXIT INT TERM
+    _OPS11X_CLEANUP_PATH="${zstd_tmp}"
+    trap '[ -z "${_OPS11X_CLEANUP_PATH:-}" ] || rm -rf -- "${_OPS11X_CLEANUP_PATH}"' EXIT INT TERM
     receive_zstd_archive "${archive_sha}" "${zstd_tmp}"
   fi
 
   log_event "deploy_gate_executing" "${action}" "${app}" "${digest}"
-  if command -v flock >/dev/null 2>&1 && [ ! -L "${LOCK_DIR}" ] && [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
+  if command -v flock >/dev/null 2>&1 && [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
     local lock_file="${LOCK_DIR}/ops-11x-deploy-${app}.lock"
     if [ -L "${lock_file}" ]; then
       reject_command "symlink_lock_file"
@@ -621,11 +648,12 @@ main() {
     (
       flock -n 9 || reject_command "deploy_already_in_progress"
       execute_compose_deploy "${action}" "${app}" "${digest}" "${compose_file}" "${service_name}" "${image_repo}" "${secrets_file}" "${zstd_tmp}"
+      record_state_file "${state_file}" "${action}" "${digest}"
     ) 9>"${lock_file}"
   else
     execute_compose_deploy "${action}" "${app}" "${digest}" "${compose_file}" "${service_name}" "${image_repo}" "${secrets_file}" "${zstd_tmp}"
+    record_state_file "${state_file}" "${action}" "${digest}"
   fi
-  record_state_file "${state_file}" "${action}" "${digest}"
   log_event "deploy_gate_completed" "${action}" "${app}" "${digest}"
 }
 

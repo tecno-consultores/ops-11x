@@ -15,11 +15,11 @@ is_delete_only(rc) if {
 }
 
 aws_rule_exposes_datastore(rule) if {
-  tostring(object.get(rule, "protocol", "")) == "-1"
+  lower(tostring(object.get(rule, "protocol", ""))) in {"-1", "all"}
 }
 
 aws_rule_exposes_datastore(rule) if {
-  tostring(object.get(rule, "ip_protocol", "")) == "-1"
+  lower(tostring(object.get(rule, "ip_protocol", ""))) in {"-1", "all"}
 }
 
 aws_rule_exposes_datastore(rule) if {
@@ -103,7 +103,7 @@ deny contains msg if {
 deny contains msg if {
   some rc in input.resource_changes
   not is_delete_only(rc)
-  rc.type in {"aws_db_instance", "aws_rds_cluster"}
+  rc.type in {"aws_db_instance", "aws_rds_cluster", "aws_rds_cluster_instance"}
   object.get(rc.change.after, "publicly_accessible", false) == true
   msg := sprintf("OPS-ZERO-EXPOSURE-01: Managed AWS database %s must set publicly_accessible = false", [rc.address])
 }

@@ -99,6 +99,7 @@ const STRICT_SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const REDACT_SECRET_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 const REDACT_TOKEN_RE = /\b(?:pypi-|npm_|ghp_|glpat-|glrt-|hf_)[A-Za-z0-9_-]{8,}/gi;
+const REDACT_URL_USERINFO_RE = /\b([a-z][a-z0-9+.-]*:\/\/)[^/\s"'${}]+@/gi;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 
 interface Ipv4PrefixBlock {
@@ -166,8 +167,7 @@ function parseIpv6GroupList(raw: string): number[] | null {
 }
 
 function parseIpv6Hextets(rawIp: string): readonly number[] | null {
-  const zoneIdx = rawIp.indexOf("%");
-  const clean = (zoneIdx === -1 ? rawIp : rawIp.slice(0, zoneIdx)).toLowerCase();
+  const clean = rawIp.toLowerCase();
   const halves = clean.split("::");
   if (halves.length > 2) {
     return null;
@@ -194,29 +194,29 @@ function isAllZeroRange(h: readonly number[], count: number): boolean {
   return true;
 }
 
-function isBlockedEmbeddedIpv4(h: readonly number[]): boolean {
-  if (isAllZeroRange(h, 5) && (h[5] === 0xffff || h[5] === 0x0000)) {
-    return isBlockedIpv4Uint32((h[6] << 16) | h[7]);
-  }
+function isBlockedGlobalUnicastIpv6(h: readonly number[]): boolean {
   if (h[0] === 0x2002) {
-    return isBlockedIpv4Uint32((h[1] << 16) | h[2]);
+    return isBlockedIpv4Uint32(((h[1] << 16) | h[2]) >>> 0);
   }
-  if (h[0] === 0x2001 && h[1] === 0x0000) {
-    const inverted = (~((h[6] << 16) | h[7])) >>> 0;
-    return isBlockedIpv4Uint32(inverted);
-  }
-  return h[0] === 0x0064 && h[1] === 0xff9b;
-}
-
-function isBlockedIpv6Prefix(h: readonly number[]): boolean {
-  if (isAllZeroRange(h, 7) && (h[7] === 0 || h[7] === 1)) {
+  if (h[0] === 0x3fff && (h[1] & 0xf000) === 0) {
     return true;
   }
-  const lead = h[0];
-  if ((lead & 0xfe00) === 0xfc00 || (lead & 0xffc0) === 0xfe80) return true;
-  if ((lead & 0xffc0) === 0xfec0 || (lead & 0xff00) === 0xff00) return true;
-  if (lead === 0x0100 && h[1] === 0 && h[2] === 0 && h[3] === 0) return true;
-  return lead === 0x2001 && h[1] === 0x0db8;
+  if (h[0] !== 0x2001) {
+    return false;
+  }
+  if (h[1] === 0x0000) {
+    const serverV4 = ((h[2] << 16) | h[3]) >>> 0;
+    const clientV4 = (~((h[6] << 16) | h[7])) >>> 0;
+    return isBlockedIpv4Uint32(serverV4) || isBlockedIpv4Uint32(clientV4);
+  }
+  if (h[1] === 0x0002 && h[2] === 0x0000) {
+    return true;
+  }
+  return (
+    h[1] === 0x0db8 ||
+    (h[1] & 0xfff0) === 0x0010 ||
+    (h[1] & 0xfff0) === 0x0020
+  );
 }
 
 function isBlockedIpv6(rawIp: string): boolean {
@@ -224,17 +224,25 @@ function isBlockedIpv6(rawIp: string): boolean {
   if (hextets === null) {
     return true;
   }
-  return isBlockedIpv6Prefix(hextets) || isBlockedEmbeddedIpv4(hextets);
+  // Allow only public ::ffff:0:0/96 or IANA Global Unicast 2000::/3 (blocks RFC 2765 ::ffff:0:0:0/96 & non-public ranges).
+  if (isAllZeroRange(hextets, 5) && hextets[5] === 0xffff) {
+    return isBlockedIpv4Uint32(((hextets[6] << 16) | hextets[7]) >>> 0);
+  }
+  if ((hextets[0] & 0xe000) !== 0x2000) {
+    return true;
+  }
+  return isBlockedGlobalUnicastIpv6(hextets);
 }
 
 export function isBlockedNonPublicIp(rawIp: string): boolean {
   const trimmed = rawIp.trim();
+  if (trimmed.includes("%")) {
+    return true;
+  }
   if (isIPv4(trimmed)) {
     return isBlockedIpv4(trimmed);
   }
-  const zoneIdx = trimmed.indexOf("%");
-  const stripped = zoneIdx === -1 ? trimmed : trimmed.slice(0, zoneIdx);
-  if (isIPv6(stripped)) {
+  if (isIPv6(trimmed)) {
     return isBlockedIpv6(trimmed);
   }
   return true;
@@ -373,6 +381,7 @@ export function isNewerSemver(latest: string, current: string): boolean {
 function redactErrorText(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err);
   return raw
+    .replace(REDACT_URL_USERINFO_RE, "$1[REDACTED]@")
     .replace(REDACT_SECRET_RE, "$1 [REDACTED]")
     .replace(REDACT_TOKEN_RE, "[REDACTED]")
     .slice(0, 200);

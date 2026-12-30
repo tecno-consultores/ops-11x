@@ -28,6 +28,10 @@ _HEX64_RE = re.compile(r"^[a-f0-9]{64}$")
 _DIGEST_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
 _UTC_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 _DR_ENGINES = frozenset({"postgres17", "mysql"})
+_DUMP_TO_ENGINE: dict[str, str] = {
+    "pg_dump": "postgres17",
+    "mysqldump": "mysql",
+}
 _MAX_DR_REPORT_BYTES = 2 * 1024 * 1024
 _REQUIRED_REPORT_KEYS = frozenset(
     {
@@ -240,6 +244,52 @@ def _evaluate_report(
     return errs, data
 
 
+def _node_db_roles(node: Any) -> set[str]:
+    if not isinstance(node, dict):
+        return set()
+    return {str(r) for r in node.get("roles", []) if r in _DR_ENGINES}
+
+
+def _collect_db_node_roles(topo: dict[str, Any]) -> set[str]:
+    roles: set[str] = set()
+    for node in topo.get("nodes", []):
+        roles.update(_node_db_roles(node))
+    return roles
+
+
+def _check_dump_engine_parity(topo: dict[str, Any], rep_engine: str) -> list[str]:
+    dump = str(topo.get("backup", {}).get("logical_dump") or "")
+    expected = _DUMP_TO_ENGINE.get(dump)
+    if expected is None or rep_engine == expected:
+        return []
+    return [
+        f"DR report engine '{rep_engine}' mismatches topology backup.logical_dump "
+        f"'{dump}' (expected '{expected}')"
+    ]
+
+
+def _check_role_engine_parity(topo: dict[str, Any], rep_engine: str) -> list[str]:
+    db_roles = _collect_db_node_roles(topo)
+    if not db_roles or rep_engine in db_roles:
+        return []
+    return [
+        f"DR report engine '{rep_engine}' not present in topology database node "
+        f"roles {sorted(db_roles)}"
+    ]
+
+
+def _check_topology_engine_parity(
+    topo: dict[str, Any] | None, report_data: dict[str, Any] | None
+) -> list[str]:
+    if topo is None or report_data is None:
+        return []
+    rep_engine = str(report_data.get("engine") or "")
+    return [
+        *_check_dump_engine_parity(topo, rep_engine),
+        *_check_role_engine_parity(topo, rep_engine),
+    ]
+
+
 def verify_dr_restore(
     topology_path: Path, opts: DrVerifyOptions | None = None
 ) -> dict[str, Any]:
@@ -248,6 +298,7 @@ def verify_dr_restore(
     now = eff.now_utc or datetime.now(UTC)
     blockers: list[str] = []
     client = "unknown"
+    topo: dict[str, Any] | None = None
     try:
         topo = load_topology(topology_path)
         client = str(topo["client"])
@@ -255,6 +306,7 @@ def verify_dr_restore(
         blockers.append(f"Topology invalid: {exc}")
     rep_errs, report_data = _evaluate_report(eff, now)
     blockers.extend(rep_errs)
+    blockers.extend(_check_topology_engine_parity(topo, report_data))
     verdict = "VERIFIED" if not blockers else "UNVERIFIED"
     return {
         "schema_version": "1.0.0",

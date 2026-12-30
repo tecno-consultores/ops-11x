@@ -7,16 +7,43 @@ set -euo pipefail
 
 readonly APPS_DIR="${OPS11X_APPS_DIR:-/etc/ops-11x/apps.d}"
 readonly COMPOSE_ROOTS="${OPS11X_COMPOSE_ROOTS:-/srv:/opt:/etc/ops-11x}"
+readonly LOCK_DIR="${OPS11X_LOCK_DIR:-/run/ops-11x/deploy}"
 readonly COMPOSE_BIN="${OPS11X_COMPOSE_BIN:-docker}"
 readonly ZSTD_BIN="${OPS11X_ZSTD_BIN:-zstd}"
 readonly SLUG_RE='^[a-z0-9][a-z0-9-]{0,62}$'
 readonly DIGEST_RE='^sha256:[a-f0-9]{64}$'
 readonly SERVICE_RE='^[a-z0-9][a-z0-9_.-]*$'
 readonly SECRETS_PATH_RE='^/[A-Za-z0-9._/+-]+$'
+readonly ARCHIVE_PATH_RE='^/[A-Za-z0-9._/+-]+$'
 
 fail() {
   printf '{"event":"deploy_gate_exec_rejected","reason":"%s"}\n' "$1" >&2
   exit 126
+}
+
+resolve_deploy_timeout() {
+  local raw="${OPS11X_DEPLOY_TIMEOUT:-180}"
+  if [[ ! "${raw}" =~ ^[0-9]{1,6}$ ]]; then
+    printf '180'
+    return 0
+  fi
+  local val=$((10#${raw}))
+  if [ "${val}" -lt 1 ]; then
+    val=1
+  elif [ "${val}" -gt 3600 ]; then
+    val=3600
+  fi
+  printf '%s' "${val}"
+}
+
+run_with_timeout() {
+  local secs=""
+  secs="$(resolve_deploy_timeout)"
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "${secs}" "$@"
+  else
+    "$@"
+  fi
 }
 
 check_no_symlink_ancestors() {
@@ -97,10 +124,25 @@ main() {
   fi
 
   if [ "${action}" = "deploy-zstd" ]; then
+    local stage_dir="${LOCK_DIR%/}"
     local archive="${OPS11X_ZSTD_ARCHIVE:-}"
-    [ -n "${archive}" ] && [ -f "${archive}" ] && [ ! -L "${archive}" ] || fail "missing_zstd_archive"
-    check_no_symlink_ancestors "${archive}" || fail "symlink_zstd_archive"
-    "${ZSTD_BIN}" -dc "${archive}" | "${COMPOSE_BIN}" load >/dev/null
+    if [ -z "${stage_dir}" ] || [[ ! "${stage_dir}" =~ ${ARCHIVE_PATH_RE} ]] || [[ "${stage_dir}" == *".."* ]]; then
+      fail "invalid_lock_dir"
+    fi
+    if [ -L "${stage_dir}" ] || [ ! -d "${stage_dir}" ] || ! check_no_symlink_ancestors "${stage_dir}"; then
+      fail "symlink_lock_dir"
+    fi
+    if [[ ! "${archive}" =~ ${ARCHIVE_PATH_RE} ]] || [[ "${archive}" == *".."* ]]; then
+      fail "invalid_zstd_archive"
+    fi
+    if [[ "${archive}" != "${stage_dir}/"* ]]; then
+      fail "zstd_archive_outside_staging"
+    fi
+    if [ -L "${archive}" ] || ! check_no_symlink_ancestors "${archive}"; then
+      fail "symlink_zstd_archive"
+    fi
+    [ -f "${archive}" ] || fail "missing_zstd_archive"
+    run_with_timeout "${ZSTD_BIN}" -dc -- "${archive}" | run_with_timeout "${COMPOSE_BIN}" load >/dev/null
   fi
 
   local -a compose_flags=(compose -f "${compose_file}")
@@ -120,7 +162,7 @@ main() {
   OPS11X_IMAGE_DIGEST="${digest}" \
     OPS11X_APP_IMAGE_REPO="${image_repo}" \
     OPS11X_APP_IMAGE="${app_image}" \
-    "${COMPOSE_BIN}" "${compose_flags[@]}"
+    run_with_timeout "${COMPOSE_BIN}" "${compose_flags[@]}"
 }
 
 main "$@"

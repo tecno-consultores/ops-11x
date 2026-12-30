@@ -46,6 +46,7 @@ PY
   grep -q '^d /run/ops-11x/backup 0700 root root -$' "${PAYLOADS_DIR}/ops-11x-target-host/files/ops-11x.tmpfiles.conf"
   grep -q '^RuntimeDirectory=ops-11x/backup$' "${PAYLOADS_DIR}/ops-11x-target-host/files/ops-11x-restic-backup.service"
   grep -q '^RuntimeDirectoryMode=0700$' "${PAYLOADS_DIR}/ops-11x-target-host/files/ops-11x-restic-backup.service"
+  grep -q '^RuntimeDirectoryPreserve=yes$' "${PAYLOADS_DIR}/ops-11x-target-host/files/ops-11x-restic-backup.service"
   ! grep -q '"hosts"' "${PAYLOADS_DIR}/ops-11x-target-host/files/daemon.json.ops11x"
   grep -q 'executor = "docker"' "${PAYLOADS_DIR}/ops-11x-runner-host/files/config.toml.template"
   grep -q 'CI_SERVER_TOKEN' "${PAYLOADS_DIR}/ops-11x-runner-host/files/config.toml.template"
@@ -222,8 +223,17 @@ EOF
   [ "${status}" -eq 1 ]
   [ ! -e "${sym_root}/etc/ops-11x/apps.d/atomic-sym-fb.env" ]
 
-  # No leaked temp files under apps.d
+  # No leaked temp files under apps.d or secrets
   [ -z "$(find "${root}/etc/ops-11x/apps.d" -name '.*.env.*' -print)" ]
+  [ -z "$(find "${root}/etc/ops-11x/secrets" -name '.*.env.*' -print)" ]
+
+  # R2B-M10: --lock-root symlink pre-validation prevents partial apps.d write
+  local lock_root_ws="${TMP_DIR}/lock-root-ws"
+  mkdir -p "${lock_root_ws}/etc/ssh/sshd_config.d"
+  ln -s /tmp/pwn-sshd "${lock_root_ws}/etc/ssh/sshd_config.d/20-ops-11x-lock-root.conf"
+  OPS11X_ROOT_PREFIX="${lock_root_ws}" run bash "${script}" init-app --app atomic-sym-lock --compose-file /srv/a.yml --service web --lock-root
+  [ "${status}" -eq 1 ]
+  [ ! -e "${lock_root_ws}/etc/ops-11x/apps.d/atomic-sym-lock.env" ]
 
   # Fail-closed CLI validation & symlink guard
   run bash "${script}" badcmd
@@ -279,6 +289,7 @@ EOF
   OPS11X_ROOT_PREFIX="${root}" run bash "${script}" --json
   [ "${status}" -eq 1 ]
 
+  printf 'bats-restic-pass\n' >"${TMP_DIR}/pw"
   cat >"${root}/etc/ops-11x/restic.env" <<EOF
 # comment
 RESTIC_REPOSITORY=s3:https://s3.internal/ops11x-repo
@@ -327,11 +338,102 @@ EOF
   [ ! -e "${TMP_DIR}/pwn-bk-lock" ]
   rm -f "${root}/run/ops-11x/backup/ops-11x-restic-backup.lock"
 
+  # Symlink lock dir fails closed without fallback to unlocked execution (R2B-M03)
+  : >"${restic_log}"
+  ln -s "${root}/run/ops-11x/backup" "${TMP_DIR}/sym-lock-dir"
+  OPS11X_ROOT_PREFIX="${root}" OPS11X_LOCK_DIR="${TMP_DIR}/sym-lock-dir" OPS11X_RESTIC_BIN="${stub_restic}" OPS11X_PG_DUMP_BIN="${stub_pg}" \
+    run bash "${script}" --dry-run
+  [ "${status}" -eq 1 ]
+  [ ! -s "${restic_log}" ]
+
+  # Symlinked and missing RESTIC_PASSWORD_FILE fail closed (AUD3-011)
+  ln -s "${TMP_DIR}/pw" "${TMP_DIR}/pw-link"
+  printf 'RESTIC_REPOSITORY=sftp://b\nRESTIC_PASSWORD_FILE=%s/pw-link\nOPS11X_BACKUP_PATHS=%s/srv/data\n' "${TMP_DIR}" "${root}" >"${root}/etc/ops-11x/restic-sympw.env"
+  OPS11X_ROOT_PREFIX="${root}" OPS11X_RESTIC_ENV="${root}/etc/ops-11x/restic-sympw.env" run bash "${script}" --dry-run
+  [ "${status}" -eq 1 ]
+
+  printf 'RESTIC_REPOSITORY=sftp://b\nRESTIC_PASSWORD_FILE=%s/missing-pw\nOPS11X_BACKUP_PATHS=%s/srv/data\n' "${TMP_DIR}" "${root}" >"${root}/etc/ops-11x/restic-misspw.env"
+  OPS11X_ROOT_PREFIX="${root}" OPS11X_RESTIC_ENV="${root}/etc/ops-11x/restic-misspw.env" run bash "${script}" --dry-run
+  [ "${status}" -eq 1 ]
+
+  # Dual-DB deduped dump_dir + deterministic combined dump_sha + single-quote TMPDIR + root:ops-deploy chown & failure cleanup (AUD3-010, AUD3-011)
+  local stub_mysql="${TMP_DIR}/stub-mysqldump"
+  cat >"${stub_mysql}" <<'EOF'
+#!/usr/bin/env bash
+printf 'ops11x-deterministic-mysql-dump-bytes\n'
+exit 0
+EOF
+  chmod 0755 "${stub_mysql}"
+
+  cat >"${root}/etc/ops-11x/restic-dual.env" <<EOF
+RESTIC_REPOSITORY=s3:https://s3.internal/ops11x-repo
+RESTIC_PASSWORD_FILE=${TMP_DIR}/pw
+OPS11X_BACKUP_PATHS=${root}/srv/data
+OPS11X_PG_DUMP_URI=postgresql://ro@127.0.0.1/app
+OPS11X_MYSQL_DB=appdb
+EOF
+  local qtmp="${TMP_DIR}/bk'tmp"
+  mkdir -p "${qtmp}"
+  local chown_bin="${TMP_DIR}/bk-bin"
+  local chown_log="${TMP_DIR}/bk-chown.log"
+  mkdir -p "${chown_bin}"
+  cat >"${chown_bin}/id" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = "-u" ]; then
+  echo 0
+  exit 0
+fi
+if [ "${1:-}" = "-g" ] && [ "${2:-}" = "ops-deploy" ]; then
+  echo 999
+  exit 0
+fi
+exec /usr/bin/id "$@"
+EOF
+  cat >"${chown_bin}/chown" <<EOF
+#!/usr/bin/env bash
+printf 'CHOWN:%s\n' "\$*" >>"${chown_log}"
+if [ "\${OPS11X_FAIL_CHOWN:-0}" = "1" ]; then
+  exit 1
+fi
+exit 0
+EOF
+  chmod 0755 "${chown_bin}/id" "${chown_bin}/chown"
+
+  : >"${restic_log}"
+  : >"${chown_log}"
+  local dual_rec="${root}/var/lib/ops-11x/backups/dual-receipt.json"
+  PATH="${chown_bin}:${PATH}" TMPDIR="${qtmp}" OPS11X_ROOT_PREFIX="${root}" \
+    OPS11X_RESTIC_ENV="${root}/etc/ops-11x/restic-dual.env" OPS11X_BACKUP_RECEIPT="${dual_rec}" \
+    OPS11X_RESTIC_BIN="${stub_restic}" OPS11X_PG_DUMP_BIN="${stub_pg}" OPS11X_MYSQLDUMP_BIN="${stub_mysql}" \
+    run bash "${script}"
+  [ "${status}" -eq 0 ]
+  local mysql_sha="" pg_sha="" expected_dual_sha=""
+  mysql_sha="$(printf 'ops11x-deterministic-mysql-dump-bytes\n' | sha256sum | awk '{print $1}')"
+  pg_sha="$(printf 'ops11x-deterministic-pg-dump-bytes\n' | sha256sum | awk '{print $1}')"
+  expected_dual_sha="$(printf '%s  mysql-logical.sql\n%s  pg-logical.dump\n' "${mysql_sha}" "${pg_sha}" | sha256sum | awk '{print $1}')"
+  grep -q "\"backup_sha256\":\"${expected_dual_sha}\"" "${dual_rec}"
+  grep -qF "CHOWN:root:ops-deploy ${root}/var/lib/ops-11x/backups/.ops11x-receipt." "${chown_log}"
+  # dump_dir passed exactly once to restic backup
+  local backup_line="" dump_dir_hits=""
+  backup_line="$(grep '^RESTIC:backup ' "${restic_log}" | head -n 1)"
+  dump_dir_hits="$(printf '%s\n' "${backup_line}" | grep -o 'ops11x-restic\.' | wc -l | tr -d '[:space:]')"
+  [ "${dump_dir_hits}" -eq 1 ]
+  [ -z "$(find "${qtmp}" -maxdepth 1 -name 'ops11x-restic.*' -print)" ]
+  [ -z "$(find "${root}/var/lib/ops-11x/backups" -name '.ops11x-receipt.*' -print)" ]
+
+  # Failure during chown cleans up tmp_rec via trap
+  PATH="${chown_bin}:${PATH}" OPS11X_FAIL_CHOWN=1 OPS11X_ROOT_PREFIX="${root}" \
+    OPS11X_RESTIC_ENV="${root}/etc/ops-11x/restic-dual.env" OPS11X_BACKUP_RECEIPT="${root}/var/lib/ops-11x/backups/fail-receipt.json" \
+    OPS11X_RESTIC_BIN="${stub_restic}" OPS11X_PG_DUMP_BIN="${stub_pg}" OPS11X_MYSQLDUMP_BIN="${stub_mysql}" \
+    run bash "${script}"
+  [ "${status}" -ne 0 ]
+  [ -z "$(find "${root}/var/lib/ops-11x/backups" -name '.ops11x-receipt.*' -print)" ]
+
   printf 'RESTIC_REPOSITORY=only\n' >"${root}/etc/ops-11x/restic.env"
   OPS11X_ROOT_PREFIX="${root}" run bash "${script}"
   [ "${status}" -eq 1 ]
 
-  printf 'RESTIC_REPOSITORY=sftp://b\nRESTIC_PASSWORD_FILE=/tmp/p\nOPS11X_BACKUP_PATHS=/srv\n' >"${root}/etc/ops-11x/restic.env"
+  printf 'RESTIC_REPOSITORY=sftp://b\nRESTIC_PASSWORD_FILE=%s/pw\nOPS11X_BACKUP_PATHS=/srv\n' "${TMP_DIR}" >"${root}/etc/ops-11x/restic.env"
   ln -sf /tmp/x "${root}/var/lib/ops-11x/sym-receipt.json"
   OPS11X_ROOT_PREFIX="${root}" OPS11X_BACKUP_RECEIPT="${root}/var/lib/ops-11x/sym-receipt.json" run bash "${script}" --dry-run
   [ "${status}" -eq 1 ]
@@ -391,8 +493,9 @@ EOF
   [ ! -s "${runner_log}" ]
   OPS11X_ROOT_PREFIX="${root}" OPS11X_GITLAB_RUNNER_BIN="${stub_runner}" run bash "${reg}" --forge gitlab --url https://gitlab.internal --token-file "${gl_tok}" --client acme --apply
   [ "${status}" -eq 0 ]
-  grep -qF "ENV_TOK=glrt-fake-token-for-bats-test|" "${runner_log}"
+  grep -qF "ENV_TOK=glrt-fake-token-for-bats-test|" "${runner_log}" # qa-secret-fixture-ok
   grep -qF "register --non-interactive --executor docker" "${runner_log}"
+  grep -qF -- "--description ops-11x-acme-lan" "${runner_log}"
   grep -qF -- "--url https://gitlab.internal" "${runner_log}"
   grep -qF -- "--template-config ${root}/etc/ops-11x/runner/config.toml.template" "${runner_log}"
   ! grep -q "ARGV=.*glrt-" "${runner_log}"
@@ -401,18 +504,39 @@ EOF
   run bash "${reg}" --forge gitlab --url https://gitlab.internal --token-file "${gh_tok}"
   [ "${status}" -eq 1 ]
 
-  # GitHub dry-run & apply (verifies 0600 env + LABELS not clobbered in compose template)
+  # GitHub dry-run & apply for repo URL (0600 atomic env + RUNNER_SCOPE=repo + LABELS not clobbered)
   OPS11X_ROOT_PREFIX="${root}" run bash "${reg}" --forge github --url https://github.com/acme/app --token-file "${gh_tok}" --client acme --json
   [ "${status}" -eq 0 ]
   OPS11X_ROOT_PREFIX="${root}" run bash "${reg}" --forge github --url https://github.com/acme/app --token-file "${gh_tok}" --client acme --apply --json
   [ "${status}" -eq 0 ]
   [ -f "${root}/etc/ops-11x/runner/github-runner.env" ]
   [ "$(stat -c '%a' "${root}/etc/ops-11x/runner/github-runner.env")" = "600" ]
+  grep -q '^RUNNER_SCOPE=repo$' "${root}/etc/ops-11x/runner/github-runner.env"
+  grep -q '^REPO_URL=https://github.com/acme/app$' "${root}/etc/ops-11x/runner/github-runner.env"
   grep -q '^LABELS=self-hosted,linux,x64,acme-lan$' "${root}/etc/ops-11x/runner/github-runner.env"
+  [ -z "$(find "${root}/etc/ops-11x/runner" -name '.github-runner.env.*' -print)" ]
   [ -f "${root}/etc/ops-11x/runner/github-runner.compose.yml" ]
   ! grep -qE '^[[:space:]]*LABELS:' "${root}/etc/ops-11x/runner/github-runner.compose.yml"
 
-  # Validation & symlink fail-closed checks
+  # R2B-M11: GitHub org URL auto-detection (RUNNER_SCOPE=org + ORG_NAME) and malformed URL rejection
+  OPS11X_ROOT_PREFIX="${root}" run bash "${reg}" --forge github --url https://github.com/acme --token-file "${gh_tok}" --client acme --apply --json
+  [ "${status}" -eq 0 ]
+  grep -q '^RUNNER_SCOPE=org$' "${root}/etc/ops-11x/runner/github-runner.env"
+  grep -q '^ORG_NAME=acme$' "${root}/etc/ops-11x/runner/github-runner.env"
+  ! grep -q '^REPO_URL=' "${root}/etc/ops-11x/runner/github-runner.env"
+
+  OPS11X_ROOT_PREFIX="${root}" run bash "${reg}" --forge github --url https://github.com --token-file "${gh_tok}" --client acme
+  [ "${status}" -eq 2 ]
+
+  # Unreadable token-file rejected fail-closed
+  local unread_tok="${TMP_DIR}/unread.tok"
+  printf 'gh-secret\n' >"${unread_tok}"
+  chmod 0000 "${unread_tok}"
+  run bash "${reg}" --forge github --url https://github.com/acme/app --token-file "${unread_tok}" --client acme
+  chmod 0600 "${unread_tok}"
+  [ "${status}" -eq 1 ]
+
+  # Validation & symlink fail-closed checks (runner_dir, env_file, compose_tpl)
   run bash "${reg}" --bogus
   [ "${status}" -eq 2 ]
   run bash "${reg}" --forge svn --url https://gitlab.internal --token-file "${gl_tok}"
@@ -427,6 +551,19 @@ EOF
   : >"${empty_tok}"
   run bash "${reg}" --forge gitlab --url https://gitlab.internal --token-file "${empty_tok}"
   [ "${status}" -eq 1 ]
+
+  local sym_rdir_root="${TMP_DIR}/sym-rdir-root"
+  mkdir -p "${sym_rdir_root}/etc/ops-11x"
+  ln -s "${root}/etc/ops-11x/runner" "${sym_rdir_root}/etc/ops-11x/runner"
+  OPS11X_ROOT_PREFIX="${sym_rdir_root}" run bash "${reg}" --forge github --url https://github.com/acme/app --token-file "${gh_tok}" --client acme --apply
+  [ "${status}" -eq 1 ]
+
+  ln -sf /tmp/nope "${root}/etc/ops-11x/runner/github-runner.compose.yml.template"
+  OPS11X_ROOT_PREFIX="${root}" run bash "${reg}" --forge github --url https://github.com/acme/app --token-file "${gh_tok}" --client acme --apply
+  [ "${status}" -eq 1 ]
+  rm -f "${root}/etc/ops-11x/runner/github-runner.compose.yml.template"
+  cp "${PAYLOADS_DIR}/ops-11x-runner-host/files/github-runner.compose.yml.template" "${root}/etc/ops-11x/runner/github-runner.compose.yml.template"
+
   ln -sf /tmp/nope "${root}/etc/ops-11x/runner/github-runner.env"
   OPS11X_ROOT_PREFIX="${root}" run bash "${reg}" --forge github --url https://github.com/acme/app --token-file "${gh_tok}" --client acme --apply
   [ "${status}" -eq 1 ]

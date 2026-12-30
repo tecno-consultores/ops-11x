@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from engine._fs_safe import write_regular_nofollow_text
+
 DEFAULT_FINDINGS_LIMIT = 15
 MAX_FINDINGS_LIMIT = 50
 _MAX_MSG_CHARS = 140
@@ -163,13 +165,10 @@ def summarize_sarif(
 
 
 def _write_private_file(target: Path, rendered: str) -> None:
-    if target.is_symlink():
-        raise OSError(f"SEC-PATH-01 symlink rejected: {target.name}")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
-    fd = os.open(target, flags, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(rendered)
-    os.chmod(target, 0o600)
+    try:
+        write_regular_nofollow_text(target, rendered, mode=0o600)
+    except ValueError as exc:
+        raise OSError(str(exc)) from exc
 
 
 def _assert_safe_cache_ancestors(workspace: Path, rel_target: Path) -> None:
