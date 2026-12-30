@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 from dataclasses import dataclass
@@ -39,6 +38,7 @@ from engine._deploy_dr import (
     validate_safe_output_path,
 )
 from engine._deploy_dr import read_secret_key_file as read_secret_key_file
+from engine._fs_safe import write_regular_nofollow_text
 from engine.inspect_topology import (
     TopologyValidationError,
     is_topology_stateful,
@@ -393,7 +393,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def _opt_path(raw: str | None) -> Path | None:
-    return Path(raw).resolve() if raw else None
+    return Path(raw) if raw else None
 
 
 def _emit_json_output(
@@ -401,13 +401,8 @@ def _emit_json_output(
 ) -> None:
     if out_path:
         target = validate_safe_output_path(out_path)
-        target.parent.mkdir(parents=True, exist_ok=True)
         rendered = json.dumps(result, indent=2, sort_keys=True) + "\n"
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
-        fd = os.open(target, flags, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(rendered)
-        os.chmod(target, 0o600)
+        write_regular_nofollow_text(target, rendered, mode=0o600)
         return
     outcome = outcome_for(
         result["verdict"] == "GO",
@@ -438,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     try:
         req = DeployGateRequest(
-            topology_path=Path(args.topology).resolve(),
+            topology_path=Path(args.topology),
             target_app=args.target_app,
             image_digest=args.image_digest,
             rollback_digest=args.rollback_digest,

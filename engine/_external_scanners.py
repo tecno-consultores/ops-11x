@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from engine._deploy_sidecars import strict_json_loads
+from engine._fs_safe import read_regular_nofollow_bytes
 from engine._gitlab_rules import convert_gitleaks_entry, is_gitleaks_entry
 from engine._sarif_rules import HardeningFinding, normalize_severity, redact_sec06_text
 
@@ -306,13 +307,11 @@ _MAX_EXTERNAL_BYTES = 10 * 1024 * 1024
 
 
 def _read_external_text(safe_path: Path) -> str:
-    if not safe_path.is_file():
-        raise ValueError(f"External report not a regular file: {safe_path}")
-    if safe_path.stat().st_size > _MAX_EXTERNAL_BYTES:
-        raise ValueError(
-            f"External report exceeds {_MAX_EXTERNAL_BYTES} byte safety cap"
-        )
-    return safe_path.read_text(encoding="utf-8")
+    try:
+        raw = read_regular_nofollow_bytes(safe_path, max_bytes=_MAX_EXTERNAL_BYTES)
+    except FileNotFoundError as exc:
+        raise ValueError(f"External report not a regular file: {safe_path}") from exc
+    return raw.decode("utf-8")
 
 
 def load_external_findings(

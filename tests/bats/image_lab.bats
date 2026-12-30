@@ -67,6 +67,10 @@ case "${sub}" in
       fi
       exit 0
     fi
+    if [[ "$*" != *"command -v ssh >/dev/null"* ]]; then
+      echo "MISSING_SSH_RUNTIME_PROBE" >&2
+      exit 96
+    fi
     if [ "${OPS11X_FAKE_PROBE_FAIL:-0}" = "1" ]; then
       exit 1
     fi

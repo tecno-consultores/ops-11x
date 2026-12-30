@@ -19,6 +19,7 @@ from engine._cli_ux import (
     build_envelope,
     emit_dual_output,
 )
+from engine._fs_safe import read_regular_nofollow_bytes
 from engine._topology_schema import (
     TopologyValidationError,
     scan_raw_cleartext_secrets,
@@ -28,6 +29,8 @@ from engine._yaml_lite import YamlParseError, parse_structured_text
 
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _STATEFUL_ROLES = frozenset({"postgres17", "keydb", "mysql"})
+_MAX_TOPOLOGY_BYTES = 2 * 1024 * 1024
+_MAX_CONTRACT_BYTES = 10 * 1024 * 1024
 
 __all__ = [
     "TopologyValidationError",
@@ -38,11 +41,19 @@ __all__ = [
 ]
 
 
+def _read_topology_raw(path: Path) -> str:
+    try:
+        raw = read_regular_nofollow_bytes(path, max_bytes=_MAX_TOPOLOGY_BYTES)
+        return raw.decode("utf-8")
+    except FileNotFoundError as exc:
+        raise TopologyValidationError(f"Topology file not found: {path}") from exc
+    except (ValueError, OSError, UnicodeDecodeError) as exc:
+        raise TopologyValidationError(str(exc)) from exc
+
+
 def load_topology(path: Path) -> dict[str, Any]:
     """Load and fail-closed validate a client-topology.{yaml,json} file."""
-    if not path.is_file():
-        raise TopologyValidationError(f"Topology file not found: {path}")
-    raw = path.read_text(encoding="utf-8")
+    raw = _read_topology_raw(path)
     scan_raw_cleartext_secrets(raw)
     try:
         parsed = parse_structured_text(raw)
@@ -69,7 +80,7 @@ def _find_default_topology(workspace: Path) -> Path:
         workspace / "client-topology.json",
     ]
     for cand in candidates:
-        if cand.is_file():
+        if cand.is_symlink() or cand.is_file():
             return cand
     raise TopologyValidationError("No client-topology.{yaml,json} found in workspace")
 
@@ -82,8 +93,9 @@ def _is_valid_manifest_sha(manifest: Any) -> bool:
 
 def _read_safe_json_dict(path: Path) -> dict[str, Any] | None:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+        raw = read_regular_nofollow_bytes(path, max_bytes=_MAX_CONTRACT_BYTES)
+        data = json.loads(raw.decode("utf-8"))
+    except (json.JSONDecodeError, OSError, ValueError, UnicodeDecodeError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -220,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for read-only topology inspection."""
     args = _build_parser().parse_args(argv)
     workspace = Path(args.workspace).resolve()
-    topo_path = Path(args.topology).resolve() if args.topology else None
+    topo_path = Path(args.topology) if args.topology else None
     try:
         report = inspect_workspace_topology(workspace, topo_path)
     except (TopologyValidationError, OSError) as exc:

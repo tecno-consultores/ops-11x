@@ -7,17 +7,23 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from engine._sarif_rules import HardeningFinding
+from engine._sarif_rules import HardeningFinding, is_synthetic_sha256_hex
 
 _USES_RE = re.compile(r"^\s*-?\s*uses\s*:\s*['\"]?([^'\"#\s]+)['\"]?")
 _SHA40_USE_RE = re.compile(r"@[0-9a-f]{40}$")
-_PERM_WRITE_ALL_RE = re.compile(r"^\s*permissions\s*:\s*['\"]?write-all['\"]?\s*$")
+_DOCKER_SHA256_RE = re.compile(r"@sha256:([a-f0-9]{64})$")
+_PERM_WRITE_ALL_RE = re.compile(
+    r"^\s*permissions\s*:\s*['\"]?write-all['\"]?\s*(?:#.*)?$"
+)
 _UNTRUSTED_EXPR_RE = re.compile(
     r"\$\{\{\s*github\.event\.(?:issue|pull_request|comment|review|discussion|head_commit|commits)"
     r"[^}]*\.(?:title|body|label|head\.ref|head\.label|message|name)\s*\}\}"
 )
-_PROD_JOB_RE = re.compile(r"^  ([a-zA-Z0-9_-]*deploy[a-zA-Z0-9_-]*)\s*:\s*$")
-_RUNS_ON_LATEST_RE = re.compile(r"^\s*runs-on\s*:\s*['\"]?ubuntu-latest['\"]?\s*$")
+_PROD_JOB_RE = re.compile(r"^  ([a-zA-Z0-9_-]*deploy[a-zA-Z0-9_-]*)\s*:\s*(?:#.*)?$")
+_RUNS_ON_LATEST_RE = re.compile(
+    r"^\s*runs-on\s*:\s*['\"]?ubuntu-latest['\"]?\s*(?:#.*)?$"
+)
+_ENV_BLOCK_RE = re.compile(r"^(\s*(?:-\s+)?)env\s*:\s*(?:#.*)?$")
 _ENV_PROD_RE = re.compile(r"^\s*environment\s*:\s*['\"]?production\b")
 _CHECKOUT_RE = re.compile(r"actions/checkout@")
 _PERSIST_FALSE_RE = re.compile(r"^\s*persist-credentials\s*:\s*false\b")
@@ -35,8 +41,19 @@ def is_github_workflow_file(path: Path) -> bool:
     )
 
 
-def _is_local_or_docker_use(ref: str) -> bool:
-    return ref.startswith(("./", "docker://"))
+def _is_pinned_docker_use(ref: str) -> bool:
+    if not ref.startswith("docker://") or ":latest" in ref.lower():
+        return False
+    match = _DOCKER_SHA256_RE.search(ref)
+    return match is not None and not is_synthetic_sha256_hex(match.group(1))
+
+
+def _is_valid_uses_ref(ref: str) -> bool:
+    return (
+        ref.startswith("./")
+        or bool(_SHA40_USE_RE.search(ref))
+        or _is_pinned_docker_use(ref)
+    )
 
 
 def _check_uses_line(uri: str, lineno: int, line: str) -> HardeningFinding | None:
@@ -44,14 +61,14 @@ def _check_uses_line(uri: str, lineno: int, line: str) -> HardeningFinding | Non
     if not match:
         return None
     ref = match.group(1)
-    if _is_local_or_docker_use(ref) or _SHA40_USE_RE.search(ref):
+    if _is_valid_uses_ref(ref):
         return None
     return HardeningFinding(
         rule_id="OPS-GH-001",
         severity="HIGH",
         uri=uri,
         start_line=lineno,
-        message=f"GitHub Action '{ref}' must pin a full 40-char commit SHA (SEC-CI-ACTION-REF).",
+        message=f"GitHub Action '{ref}' must pin a full 40-char commit SHA or @sha256 digest (SEC-CI-ACTION-REF).",
     )
 
 
@@ -66,21 +83,33 @@ def _check_checkout_persist(lines: list[str], start_idx: int) -> bool:
     return False
 
 
-def _scan_lines_rules(uri: str, lines: list[str]) -> list[HardeningFinding]:
-    hits: list[HardeningFinding] = []
-    for idx, line in enumerate(lines):
-        lineno = idx + 1
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        use_hit = _check_uses_line(uri, lineno, line)
-        if use_hit is not None:
-            hits.append(use_hit)
-        hits.extend(_check_line_security(uri, lines, idx))
-    return hits
+def _update_env_indent(line: str, env_indent: int | None) -> int | None:
+    match = _ENV_BLOCK_RE.match(line)
+    if match:
+        return len(match.group(1))
+    indent = len(line) - len(line.lstrip(" "))
+    if env_indent is not None and indent <= env_indent:
+        return None
+    return env_indent
 
 
-def _check_line_security(
+def _check_untrusted_expr(
+    uri: str, lineno: int, line: str, in_env: bool
+) -> list[HardeningFinding]:
+    if in_env or not _UNTRUSTED_EXPR_RE.search(line):
+        return []
+    return [
+        HardeningFinding(
+            "OPS-GH-003",
+            "CRITICAL",
+            uri,
+            lineno,
+            "Untrusted github.event.* expression interpolated directly; pass via env: instead.",
+        )
+    ]
+
+
+def _check_perms_and_checkout(
     uri: str, lines: list[str], idx: int
 ) -> list[HardeningFinding]:
     lineno = idx + 1
@@ -106,16 +135,32 @@ def _check_line_security(
                 "actions/checkout must declare 'persist-credentials: false'.",
             )
         )
-    if _UNTRUSTED_EXPR_RE.search(line):
-        hits.append(
-            HardeningFinding(
-                "OPS-GH-003",
-                "CRITICAL",
-                uri,
-                lineno,
-                "Untrusted github.event.* expression interpolated directly; pass via env: instead.",
-            )
-        )
+    return hits
+
+
+def _scan_active_line(
+    uri: str, lines: list[str], idx: int, in_env: bool
+) -> list[HardeningFinding]:
+    lineno = idx + 1
+    line = lines[idx]
+    hits: list[HardeningFinding] = []
+    use_hit = _check_uses_line(uri, lineno, line)
+    if use_hit is not None:
+        hits.append(use_hit)
+    hits.extend(_check_perms_and_checkout(uri, lines, idx))
+    hits.extend(_check_untrusted_expr(uri, lineno, line, in_env))
+    return hits
+
+
+def _scan_lines_rules(uri: str, lines: list[str]) -> list[HardeningFinding]:
+    hits: list[HardeningFinding] = []
+    env_indent: int | None = None
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        env_indent = _update_env_indent(line, env_indent)
+        hits.extend(_scan_active_line(uri, lines, idx, env_indent is not None))
     return hits
 
 

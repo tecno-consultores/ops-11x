@@ -34,7 +34,7 @@
           --image-digest "${OPS11X_IMAGE_DIGEST}"
           --attestation "${QA11X_ATTESTATION_PATH}")
         if [ -n "${OPS11X_DR_RECEIPT_PATH}" ]; then
-          cmd+=(--dr-receipt "${OPS11X_DR_RECEIPT_PATH}")
+          cmd+=(--dr-receipt "${OPS11X_DR_RECEIPT_PATH}" --backup-verified)
         elif [ "${OPS11X_ALLOW_EXPLICIT_BACKUP_FLAG,,}" = "true" ]; then
           cmd+=(--backup-verified)
         fi

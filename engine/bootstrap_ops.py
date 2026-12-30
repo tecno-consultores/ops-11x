@@ -19,6 +19,7 @@ from engine._cli_ux import (
     build_envelope,
     emit_dual_output,
 )
+from engine._fs_safe import write_regular_nofollow_text
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 _PROVIDERS = frozenset({"ssh_existing", "proxmox", "aws", "azure"})
@@ -36,7 +37,9 @@ _UPLOAD_ART_SHA = (
 _DOWNLOAD_ART_SHA = (
     "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0"
 )
-_BASH_IMG = "sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d"
+_OPS_TEMPLATES_WF = "tecno-consultores/ops-11x-templates/.github/workflows"
+_OPS_TEMPLATES_SHA = "8bd019f000000000000000000000000000000000 # v2.1.0"
+_BASH_IMG = "sinfallas/base-ops-11x:2.1.0@sha256:c093b7dc406272d95a5a1ce3ec904f253e8b311c2f52e31a859516980f799838"
 _BUILDKIT_IMG = "moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
 
 _GITLAB_INCLUDE_MAP: dict[str, tuple[str, str]] = {
@@ -260,8 +263,74 @@ def _render_gitlab_ci_standalone(client: str, profile: str) -> str:
     )
 
 
-def _render_github_include(client: str, profile: str) -> str:
+def _github_include_build_job(client: str, profile: str) -> str:
     wf_file = _GITHUB_INCLUDE_MAP[profile]
+    uses_ref = f"{_OPS_TEMPLATES_WF}/{wf_file}@{_OPS_TEMPLATES_SHA}"
+    if profile == "zot":
+        return (
+            "  build:\n"
+            f"    uses: {uses_ref}\n"
+            "    with:\n"
+            f'      zot_registry_host: "registry.{client}.internal"\n'
+            f'      image_repo: "{client}"\n'
+            "    secrets:\n"
+            "      ZOT_USERNAME: ${{ secrets.ZOT_USERNAME }}\n"
+            "      ZOT_PASSWORD: ${{ secrets.ZOT_PASSWORD }}\n"
+        )
+    if profile == "zero_registry_zstd":
+        return (
+            f'  build:\n    uses: {uses_ref}\n    with:\n      app_slug: "{client}"\n'
+        )
+    return (
+        "  build:\n"
+        "    permissions:\n"
+        "      contents: read\n"
+        "      packages: write\n"
+        f"    uses: {uses_ref}\n"
+        "    with:\n"
+        f'      image_name: "ghcr.io/example-org/{client}"\n'
+    )
+
+
+def _github_include_deploy_job(opts: BootstrapOptions) -> str:
+    if opts.profile == "zero_registry_zstd":
+        action = "deploy-zstd"
+        zstd_inputs = (
+            "      archive_sha256: ${{ needs.build.outputs.archive_sha256 }}\n"
+            "      artifact_name: ${{ needs.build.outputs.artifact_name }}\n"
+        )
+    else:
+        action = "deploy"
+        zstd_inputs = ""
+    if opts.provider == "proxmox":
+        runs_on_mode = "lan_self_hosted"
+        lan_input = f'      lan_runner_label: "{opts.client}-lan"\n'
+    else:
+        runs_on_mode = "cloud_hosted"
+        lan_input = ""
+    deploy_ref = (
+        f"{_OPS_TEMPLATES_WF}/deploy-ssh-forced-command.yml@{_OPS_TEMPLATES_SHA}"
+    )
+    return (
+        "  deploy_production:\n"
+        "    needs: [build]\n"
+        f"    uses: {deploy_ref}\n"
+        "    with:\n"
+        f'      action: "{action}"\n'
+        f'      app_slug: "{opts.client}"\n'
+        "      image_digest: ${{ needs.build.outputs.image_digest }}\n"
+        f"{zstd_inputs}"
+        "      target_host: ${{ vars.OPS11X_TARGET_HOST }}\n"
+        '      ssh_port: "22"\n'
+        f'      runs_on_mode: "{runs_on_mode}"\n'
+        f"{lan_input}"
+        "    secrets:\n"
+        "      OPS11X_DEPLOY_SSH_KEY: ${{ secrets.OPS11X_DEPLOY_SSH_KEY }}\n"
+        "      OPS11X_KNOWN_HOSTS: ${{ secrets.OPS11X_KNOWN_HOSTS }}\n"
+    )
+
+
+def _render_github_include(opts: BootstrapOptions) -> str:
     return (
         "# Reusable ops-11x v2.1.0 GitHub Actions caller workflow (REQ-099 / REQ-100)\n"
         "name: ops-11x-deploy\n"
@@ -272,12 +341,8 @@ def _render_github_include(client: str, profile: str) -> str:
         "permissions:\n"
         "  contents: read\n"
         "jobs:\n"
-        "  release:\n"
-        f"    uses: tecno-consultores/ops-11x/.github/workflows/{wf_file}@v2.1.0\n"
-        "    with:\n"
-        f'      app_slug: "{client}"\n'
-        '      environment_name: "production"\n'
-        "    secrets: inherit\n"
+        f"{_github_include_build_job(opts.client, opts.profile)}"
+        f"{_github_include_deploy_job(opts)}"
     )
 
 
@@ -335,7 +400,7 @@ def _github_build_step(profile: str) -> tuple[str, str]:
 
 def _render_github_workflow(opts: BootstrapOptions) -> str:
     if opts.ci_mode == "include":
-        return _render_github_include(opts.client, opts.profile)
+        return _render_github_include(opts)
     deploy_runner = (
         f"[self-hosted, {opts.client}-lan]"
         if opts.provider == "proxmox"
@@ -522,6 +587,13 @@ def _assert_valid_target_dir(target_dir: Path) -> Path:
     return target_dir.resolve()
 
 
+def _write_nofollow(target: Path, content: str) -> None:
+    try:
+        write_regular_nofollow_text(target, content, mode=0o644)
+    except ValueError as exc:
+        raise BootstrapError(str(exc)) from exc
+
+
 def _write_conflict_entry(
     root: Path, rel: str, content: str, opts: BootstrapOptions
 ) -> dict[str, Any]:
@@ -533,8 +605,7 @@ def _write_conflict_entry(
     if opts.write_examples_on_conflict:
         example_rel = f"{rel}.ops-11x.example"
         sidecar = _safe_target_file(root, example_rel)
-        sidecar.parent.mkdir(parents=True, exist_ok=True)
-        sidecar.write_text(content, encoding="utf-8")
+        _write_nofollow(sidecar, content)
         entry["example_path"] = example_rel
     return entry
 
@@ -550,8 +621,7 @@ def _write_single_entry(
         return {"path": rel, "status": status, "sha256": digest}
     if exists:
         return _write_conflict_entry(root, rel, content, opts)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(content, encoding="utf-8")
+    _write_nofollow(target, content)
     return {"path": rel, "status": "created", "sha256": digest}
 
 

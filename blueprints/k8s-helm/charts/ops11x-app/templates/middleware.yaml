@@ -4,7 +4,7 @@
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
-  name: {{ include "ops11x-app.fullname" . }}-ops11x-oshp-headers
+  name: {{ include "ops11x-app.middlewareName" . }}
   namespace: {{ include "ops11x-app.namespace" . }}
   labels:
     {{- include "ops11x-app.labels" . | nindent 4 }}

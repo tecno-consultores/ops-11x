@@ -77,14 +77,25 @@ def _check_verdict_enum(verdict: Any) -> str | None:
     return None
 
 
+def _has_blocking_reasons(data: dict[str, Any]) -> bool:
+    if "blocking_reasons" not in data:
+        return False
+    reasons = data["blocking_reasons"]
+    return not isinstance(reasons, list) or len(reasons) > 0
+
+
 def _is_breaker_blocked(data: dict[str, Any]) -> bool:
-    breaker = data.get("breaker_health")
-    return isinstance(breaker, dict) and breaker.get("blocked") is True
+    if "breaker_health" not in data:
+        return False
+    breaker = data["breaker_health"]
+    return not isinstance(breaker, dict) or breaker.get("blocked") is not False
 
 
 def _is_release_gate_no_go(data: dict[str, Any]) -> bool:
-    gate = data.get("release_gate")
-    return isinstance(gate, dict) and gate.get("decision") != "GO"
+    if "release_gate" not in data:
+        return False
+    gate = data["release_gate"]
+    return not isinstance(gate, dict) or gate.get("decision") != "GO"
 
 
 def _check_attestation_gates(data: dict[str, Any]) -> str | None:
@@ -94,7 +105,7 @@ def _check_attestation_gates(data: dict[str, Any]) -> str | None:
             "QA-11X attestation requires worktree_clean=true",
         ),
         (
-            bool(data.get("blocking_reasons")),
+            _has_blocking_reasons(data),
             "QA-11X attestation reports non-empty blocking_reasons",
         ),
         (_is_breaker_blocked(data), "QA-11X circuit breaker is blocked"),

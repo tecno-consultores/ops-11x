@@ -14,15 +14,22 @@
   script:
     - |
       set -euo pipefail
+      if [ "$(printf '%s\n' "${OPS11X_APP_SLUG:-}" | wc -l)" -ne 1 ] || ! printf '%s\n' "${OPS11X_APP_SLUG:-}" | grep -Eq '^[a-z0-9][a-z0-9-]{0,62}$'; then
+        printf 'BLOCKED: invalid OPS11X_APP_SLUG format\n' >&2
+        exit 1
+      fi
       mkdir -p dist-oci
-      buildctl-daemonless.sh build \
+      set -- \
         --frontend dockerfile.v0 \
         --local context=. \
         --local dockerfile=. \
         --export-cache type=local,dest=.buildkit-cache,mode=max \
-        --import-cache type=local,src=.buildkit-cache \
         --output type=docker,name="${OPS11X_APP_SLUG}:${CI_COMMIT_SHORT_SHA}",dest=dist-oci/image.tar \
         --metadata-file dist-oci/build-metadata.json
+      if [ -f .buildkit-cache/index.json ]; then
+        set -- "$@" --import-cache type=local,src=.buildkit-cache
+      fi
+      buildctl-daemonless.sh build "$@"
       img_digest="$(sed -nE 's/.*"containerimage\.digest"[[:space:]]*:[[:space:]]*"(sha256:[a-f0-9]{64})".*/\1/p' dist-oci/build-metadata.json | head -n 1)"
       if [ -z "${img_digest}" ]; then
         img_digest="sha256:$(sha256sum dist-oci/image.tar | awk '{print $1}')"
@@ -48,6 +55,10 @@
   script:
     - |
       set -euo pipefail
+      if [ "$(printf '%s\n' "${OPS11X_APP_SLUG:-}" | wc -l)" -ne 1 ] || ! printf '%s\n' "${OPS11X_APP_SLUG:-}" | grep -Eq '^[a-z0-9][a-z0-9-]{0,62}$'; then
+        printf 'BLOCKED: invalid OPS11X_APP_SLUG format\n' >&2
+        exit 1
+      fi
       test -f dist-oci/image.tar
       out_file="dist-oci/${OPS11X_APP_SLUG}-${CI_COMMIT_SHORT_SHA}.tar.zst"
       zstd -T0 -9 --rm dist-oci/image.tar -o "${out_file}"

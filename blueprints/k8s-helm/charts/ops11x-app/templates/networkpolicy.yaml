@@ -3,7 +3,7 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "ops11x-app.fullname" . }}-default-deny
+  name: {{ include "ops11x-app.networkPolicyName" . }}
   namespace: {{ include "ops11x-app.namespace" . }}
   labels:
     {{- include "ops11x-app.labels" . | nindent 4 }}
@@ -23,6 +23,7 @@ spec:
         - protocol: TCP
           port: {{ .Values.service.port }}
   egress:
+    {{- if .Values.networkPolicy.datastorePorts }}
     - to:
         - namespaceSelector:
             matchLabels:
@@ -32,6 +33,7 @@ spec:
         - protocol: TCP
           port: {{ . }}
         {{- end }}
+    {{- end }}
     - to:
         - namespaceSelector:
             matchLabels:

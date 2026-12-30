@@ -12,7 +12,7 @@ teardown() {
   rm -rf "${TMP_DIR}"
 }
 
-@test "REQ-086: limpieza.sh prefix match never matches sibling repo (ops-11x vs ops-11x-website)" {
+@test "REQ-086: limpieza.sh removes own project containers while preserving mocked ops-11x-website sibling container" {
   local pattern_line
   pattern_line="$(grep -F '"${REPO_ROOT}" | "${REPO_ROOT}/"*' "${REPO_ROOT}/scripts/limpieza.sh")"
   [ -n "${pattern_line}" ]
@@ -21,11 +21,38 @@ teardown() {
   local repo_a="${TMP_DIR}/ops-11x"
   local repo_b="${TMP_DIR}/ops-11x-website"
   mkdir -p "${repo_a}" "${repo_b}"
-  local matched_a=0 matched_b=0
-  case "${repo_a}" in "${repo_a}" | "${repo_a}/"*) matched_a=1 ;; esac
-  case "${repo_b}" in "${repo_a}" | "${repo_a}/"*) matched_b=1 ;; esac
-  [ "${matched_a}" -eq 1 ]
-  [ "${matched_b}" -eq 0 ]
+  local docker_log="${TMP_DIR}/limpieza-sibling.log"
+  local stub_docker="${TMP_DIR}/stub-docker"
+  cat >"${stub_docker}" <<EOF
+#!/usr/bin/env bash
+printf 'DOCKER:%s\n' "\$*" >>"${docker_log}"
+case "\${1:-}" in
+  ps)
+    printf 'cid-self\ncid-sibling\n'
+    ;;
+  inspect)
+    if [ "\${4:-}" = "cid-self" ]; then
+      printf '%s|ops11x_qa|exited\n' "${repo_a}"
+    elif [ "\${4:-}" = "cid-sibling" ]; then
+      printf '%s|ops11x_website|exited\n' "${repo_b}"
+    fi
+    ;;
+  network)
+    if [ "\${2:-}" = "ls" ]; then
+      printf 'net-self\n'
+    fi
+    ;;
+esac
+exit 0
+EOF
+  chmod 0755 "${stub_docker}"
+
+  OPS11X_REPO_ROOT="${repo_a}" OPS11X_DOCKER_BIN="${stub_docker}" run bash "${REPO_ROOT}/scripts/limpieza.sh" --quiet
+  [ "${status}" -eq 0 ]
+  grep -qF "DOCKER:rm -fv cid-self" "${docker_log}"
+  grep -qF "DOCKER:network rm ops11x_qa_default" "${docker_log}"
+  ! grep -q "rm -fv cid-sibling" "${docker_log}"
+  ! grep -q "ops11x_website" "${docker_log}"
 }
 
 @test "REQ-086: verificar-secretos.sh detects modern token prefixes and separator-wrapped fake secrets" {

@@ -19,6 +19,7 @@ from engine._cli_ux import (
     outcome_for,
 )
 from engine._deploy_sidecars import strict_json_loads
+from engine._fs_safe import read_regular_nofollow_bytes
 from engine._sarif_rules import redact_sec06_text
 from engine._topology_schema import TopologyValidationError
 from engine.inspect_topology import load_topology
@@ -196,25 +197,25 @@ def _check_no_secrets(raw_text: str) -> list[str]:
     return []
 
 
-def _check_report_file(report_path: Path) -> str | None:
-    if report_path.is_symlink():
-        return f"SEC-PATH-01 symlink DR report rejected: {report_path.name}"
-    if not report_path.is_file():
-        return f"DR restore report not found: {report_path}"
-    if report_path.stat().st_size > _MAX_DR_REPORT_BYTES:
-        return f"DR report exceeds {_MAX_DR_REPORT_BYTES} byte limit"
-    return None
+def _read_report_text(report_path: Path) -> tuple[str | None, list[str]]:
+    try:
+        raw = read_regular_nofollow_bytes(report_path, max_bytes=_MAX_DR_REPORT_BYTES)
+        return raw.decode("utf-8"), []
+    except FileNotFoundError:
+        return None, [f"DR restore report not found: {report_path}"]
+    except (ValueError, OSError, UnicodeDecodeError) as exc:
+        if "SEC-PATH-01 symlink" in str(exc):
+            return None, [f"SEC-PATH-01 symlink DR report rejected: {report_path.name}"]
+        return None, [str(exc)]
 
 
 def _load_report(report_path: Path) -> tuple[dict[str, Any] | None, list[str]]:
-    file_err = _check_report_file(report_path)
-    if file_err is not None:
-        return None, [file_err]
-    raw = report_path.read_text(encoding="utf-8")
+    raw, read_errs = _read_report_text(report_path)
+    if raw is None:
+        return None, read_errs
     secret_errs = _check_no_secrets(raw)
-    parsed: Any = None
     try:
-        parsed = strict_json_loads(raw)
+        parsed: Any = strict_json_loads(raw)
     except ValueError as exc:
         return None, [*secret_errs, f"Malformed DR report JSON: {exc}"]
     schema_errs = _check_report_schema(parsed)

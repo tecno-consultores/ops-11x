@@ -10,7 +10,7 @@ readonly RESTIC_BIN="${OPS11X_RESTIC_BIN:-restic}"
 readonly PG_DUMP_BIN="${OPS11X_PG_DUMP_BIN:-pg_dump}"
 readonly MYSQLDUMP_BIN="${OPS11X_MYSQLDUMP_BIN:-mysqldump}"
 readonly RECEIPT_PATH="${OPS11X_BACKUP_RECEIPT:-${ROOT_PREFIX}/var/lib/ops-11x/backups/last-backup-receipt.json}"
-readonly LOCK_DIR="${OPS11X_LOCK_DIR:-${ROOT_PREFIX}/run/ops-11x}"
+readonly LOCK_DIR="${OPS11X_LOCK_DIR:-${ROOT_PREFIX}/run/ops-11x/backup}"
 readonly BACKUP_TIMEOUT="${OPS11X_BACKUP_TIMEOUT:-1800}"
 JSON_MODE=0
 DRY_RUN=0
@@ -191,8 +191,12 @@ execute_backup_body() {
 main() {
   parse_args "$@"
   load_restic_env
-  if command -v flock >/dev/null 2>&1 && [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
+  if command -v flock >/dev/null 2>&1 && [ ! -L "${LOCK_DIR}" ] && [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
     local lock_file="${LOCK_DIR}/ops-11x-restic-backup.lock"
+    if [ -L "${lock_file}" ]; then
+      emit_msg "FAIL" 1 "Refusing symlink lock file: ${lock_file}" >&2
+      exit 1
+    fi
     (
       flock -n 9 || {
         emit_msg "FAIL" 1 "Another ops-11x-restic-backup run is already in progress" >&2

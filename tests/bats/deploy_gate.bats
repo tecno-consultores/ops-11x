@@ -21,6 +21,7 @@ EOF
 }
 
 teardown() {
+  chmod -R u+rwx "${TMP_DIR}" 2>/dev/null || true
   rm -rf "${TMP_DIR}"
 }
 
@@ -411,4 +412,339 @@ EOF
     SSH_ORIGINAL_COMMAND="deploy fleet-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
   [ "${status}" -eq 126 ]
   [[ "${output}" == *'"detail":"invalid_fleet_lock_path"'* ]]
+}
+
+@test "AUD3-001: USE_SUDO_EXEC=auto routes non-root docker deploys via sudo -n deploy-gate-exec, honors 0/1, and rejects invalid values" {
+  local exec_helper="${REPO_ROOT}/packaging/deb-payloads/ops-11x-target-host/scripts/deploy-gate-exec"
+  local fake_compose="${TMP_DIR}/docker-compose.yml"
+  printf 'services:\n  web: {}\n' >"${fake_compose}"
+  cat >"${OPS11X_APPS_DIR}/auto-app.env" <<EOF
+COMPOSE_FILE=${fake_compose}
+SERVICE_NAME=web
+IMAGE_REPO=ghcr.io/acme/web
+EOF
+  local stub_bin="${TMP_DIR}/bin"
+  mkdir -p "${stub_bin}"
+  local stub_docker="${TMP_DIR}/stub-docker.sh"
+  cat >"${stub_docker}" <<'EOF'
+#!/usr/bin/env bash
+printf 'DIRECT_DOCKER digest=%s img=%s args=%s\n' "${OPS11X_IMAGE_DIGEST:-}" "${OPS11X_APP_IMAGE:-}" "$*"
+EOF
+  chmod 0755 "${stub_docker}"
+
+  local sudo_log="${TMP_DIR}/sudo.log"
+  cat >"${stub_bin}/sudo" <<EOF
+#!/usr/bin/env bash
+printf 'SUDO_ARGV=%s|DIGEST=%s|IMG=%s\n' "\$*" "\${OPS11X_IMAGE_DIGEST:-}" "\${OPS11X_APP_IMAGE:-}" >>"${sudo_log}"
+[ "\${1:-}" = "-n" ] || exit 91
+shift
+OPS11X_COMPOSE_BIN="${stub_docker}" exec "\$@"
+EOF
+  chmod 0755 "${stub_bin}/sudo"
+
+  cat >"${stub_bin}/docker" <<'EOF'
+#!/usr/bin/env bash
+printf 'PATH_DOCKER digest=%s args=%s\n' "${OPS11X_IMAGE_DIGEST:-}" "$*"
+EOF
+  chmod 0755 "${stub_bin}/docker"
+
+  # Default OPS11X_USE_SUDO_EXEC (auto) + COMPOSE_BIN=docker as non-root routes via sudo -n deploy-gate-exec
+  PATH="${stub_bin}:${PATH}" OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="docker" OPS11X_DEPLOY_EXEC_HELPER="${exec_helper}" \
+    SSH_ORIGINAL_COMMAND="deploy auto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -qF "SUDO_ARGV=-n ${exec_helper} deploy auto-app|DIGEST=${VALID_DIGEST}|IMG=ghcr.io/acme/web@${VALID_DIGEST}" "${sudo_log}"
+  [[ "${output}" == *"DIRECT_DOCKER digest=${VALID_DIGEST}"*"-- web"* ]]
+
+  # Explicit OPS11X_USE_SUDO_EXEC=1 routes through sudo -n even with custom COMPOSE_BIN
+  : >"${sudo_log}"
+  PATH="${stub_bin}:${PATH}" OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=1 OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_DEPLOY_EXEC_HELPER="${exec_helper}" \
+    SSH_ORIGINAL_COMMAND="deploy auto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -qF "SUDO_ARGV=-n ${exec_helper} deploy auto-app|" "${sudo_log}"
+
+  # Explicit OPS11X_USE_SUDO_EXEC=0 bypasses sudo even with COMPOSE_BIN=docker
+  : >"${sudo_log}"
+  PATH="${stub_bin}:${PATH}" OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="docker" OPS11X_DEPLOY_EXEC_HELPER="${exec_helper}" \
+    SSH_ORIGINAL_COMMAND="deploy auto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ ! -s "${sudo_log}" ]
+  [[ "${output}" == *"PATH_DOCKER digest=${VALID_DIGEST}"* ]]
+
+  # Invalid OPS11X_USE_SUDO_EXEC fails closed
+  OPS11X_USE_SUDO_EXEC="maybe" SSH_ORIGINAL_COMMAND="deploy auto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"invalid_use_sudo_exec_value"'* ]]
+}
+
+@test "AUD3-002: chmod 0000 secrets dir defers leaf check to root deploy-gate-exec while rejecting symlink ancestors and bad paths" {
+  local exec_helper="${REPO_ROOT}/packaging/deb-payloads/ops-11x-target-host/scripts/deploy-gate-exec"
+  local fake_compose="${TMP_DIR}/docker-compose.yml"
+  local etc_dir="${TMP_DIR}/etc/ops-11x"
+  local sec_dir="${etc_dir}/secrets"
+  mkdir -p "${sec_dir}" "${TMP_DIR}/bin"
+  printf 'services:\n  web: {}\n' >"${fake_compose}"
+  printf 'APP_MODE=prod\n' >"${sec_dir}/sec-app.env"
+  chmod 0600 "${sec_dir}/sec-app.env"
+  cat >"${OPS11X_APPS_DIR}/sec-app.env" <<EOF
+COMPOSE_FILE=${fake_compose}
+SERVICE_NAME=web
+SECRETS_FILE=${sec_dir}/sec-app.env
+EOF
+
+  local stub_docker="${TMP_DIR}/stub-docker.sh"
+  cat >"${stub_docker}" <<'EOF'
+#!/usr/bin/env bash
+printf 'EXEC_DOCKER args=%s\n' "$*"
+EOF
+  chmod 0755 "${stub_docker}"
+
+  local sudo_log="${TMP_DIR}/sudo-sec.log"
+  cat >"${TMP_DIR}/bin/sudo" <<EOF
+#!/usr/bin/env bash
+printf 'SUDO_CALLED:%s\n' "\$*" >>"${sudo_log}"
+shift
+chmod 0700 "${sec_dir}"
+rc=0
+OPS11X_COMPOSE_BIN="${stub_docker}" "\$@" || rc=\$?
+chmod 0000 "${sec_dir}"
+exit "\${rc}"
+EOF
+  chmod 0755 "${TMP_DIR}/bin/sudo"
+
+  # Lock secrets dir to 0000 (simulating 0700 root:root EACCES for unprivileged ops-deploy)
+  chmod 0000 "${sec_dir}"
+  [ ! -f "${sec_dir}/sec-app.env" ]
+
+  # Under USE_SUDO_EXEC=auto + COMPOSE_BIN=docker, deploy-gate hands off to deploy-gate-exec cleanly
+  PATH="${TMP_DIR}/bin:${PATH}" OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="docker" OPS11X_DEPLOY_EXEC_HELPER="${exec_helper}" \
+    SSH_ORIGINAL_COMMAND="deploy sec-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -qF "SUDO_CALLED:-n ${exec_helper} deploy sec-app" "${sudo_log}"
+  [[ "${output}" == *"EXEC_DOCKER args=compose -f ${fake_compose} --env-file ${sec_dir}/sec-app.env up -d --no-build -- web"* ]]
+
+  # Readable ancestor symlink MUST fail closed BEFORE invoking sudo
+  : >"${sudo_log}"
+  ln -s "${etc_dir}" "${TMP_DIR}/sym-etc"
+  cat >"${OPS11X_APPS_DIR}/sym-sec.env" <<EOF
+COMPOSE_FILE=${fake_compose}
+SERVICE_NAME=web
+SECRETS_FILE=${TMP_DIR}/sym-etc/secrets/sec-app.env
+EOF
+  PATH="${TMP_DIR}/bin:${PATH}" OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="docker" OPS11X_DEPLOY_EXEC_HELPER="${exec_helper}" \
+    SSH_ORIGINAL_COMMAND="deploy sym-sec ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"invalid_secrets_file"'* ]]
+  [ ! -s "${sudo_log}" ]
+
+  # Unsafe characters / traversal in SECRETS_FILE MUST fail closed BEFORE invoking sudo
+  for bad_sec in "/etc/ops-11x/secrets/bad;id.env" "/etc/ops-11x/../shadow"; do
+    cat >"${OPS11X_APPS_DIR}/bad-sec.env" <<EOF
+COMPOSE_FILE=${fake_compose}
+SERVICE_NAME=web
+SECRETS_FILE=${bad_sec}
+EOF
+    PATH="${TMP_DIR}/bin:${PATH}" OPS11X_DRY_RUN=0 OPS11X_COMPOSE_BIN="docker" OPS11X_DEPLOY_EXEC_HELPER="${exec_helper}" \
+      SSH_ORIGINAL_COMMAND="deploy bad-sec ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+    [ "${status}" -eq 126 ]
+    [[ "${output}" == *'"detail":"invalid_secrets_file"'* ]]
+    [ ! -s "${sudo_log}" ]
+  done
+
+  # Restore permissions and verify readable secrets dir + direct mode missing file rejection
+  chmod 0700 "${sec_dir}"
+  PATH="${TMP_DIR}/bin:${PATH}" OPS11X_DRY_RUN=1 OPS11X_COMPOSE_BIN="docker" OPS11X_DEPLOY_EXEC_HELPER="${exec_helper}" \
+    SSH_ORIGINAL_COMMAND="deploy sec-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+
+  cat >"${OPS11X_APPS_DIR}/missing-sec.env" <<EOF
+COMPOSE_FILE=${fake_compose}
+SERVICE_NAME=web
+SECRETS_FILE=${sec_dir}/does-not-exist.env
+EOF
+  OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    SSH_ORIGINAL_COMMAND="deploy missing-sec ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"invalid_secrets_file"'* ]]
+}
+
+@test "AUD3-003: real flock contention rejects concurrent deploy and symlink lock_file fails closed" {
+  local fake_compose="${TMP_DIR}/docker-compose.yml"
+  printf 'services:\n  web: {}\n' >"${fake_compose}"
+  cat >"${OPS11X_APPS_DIR}/lock-app.env" <<EOF
+COMPOSE_FILE=${fake_compose}
+SERVICE_NAME=web
+EOF
+  local stub_docker="${TMP_DIR}/stub-docker.sh"
+  cat >"${stub_docker}" <<'EOF'
+#!/usr/bin/env bash
+printf 'SHOULD_NOT_EXECUTE\n'
+EOF
+  chmod 0755 "${stub_docker}"
+
+  # Hold real exclusive flock on app lock file
+  run bash -c '
+    exec 9>"$1/ops-11x-deploy-lock-app.lock"
+    flock -n 9
+    OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_APPS_DIR="$2" OPS11X_COMPOSE_ROOTS="$3" \
+      OPS11X_LOCK_DIR="$1" OPS11X_COMPOSE_BIN="$4" \
+      SSH_ORIGINAL_COMMAND="deploy lock-app $5" bash "$6"
+  ' _ "${OPS11X_LOCK_DIR}" "${OPS11X_APPS_DIR}" "${TMP_DIR}" "${stub_docker}" "${VALID_DIGEST}" "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"deploy_already_in_progress"'* ]]
+  [[ "${output}" != *"SHOULD_NOT_EXECUTE"* ]]
+
+  # Symlink lock_file fails closed before opening redirection
+  rm -f "${OPS11X_LOCK_DIR}/ops-11x-deploy-lock-app.lock"
+  ln -s "${TMP_DIR}/pwned-lock" "${OPS11X_LOCK_DIR}/ops-11x-deploy-lock-app.lock"
+  OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    SSH_ORIGINAL_COMMAND="deploy lock-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"symlink_lock_file"'* ]]
+  [ ! -e "${TMP_DIR}/pwned-lock" ]
+}
+
+@test "AUD3-008: OPS11X_FLEET_LOCK_PATH verifies inline Python .hmac and .cosign.bundle pass and fail-closed paths" {
+  local fake_compose="${TMP_DIR}/docker-compose.yml"
+  printf 'services:\n  web: {}\n' >"${fake_compose}"
+  cat >"${OPS11X_APPS_DIR}/crypto-app.env" <<EOF
+COMPOSE_FILE=${fake_compose}
+SERVICE_NAME=web
+EOF
+  local stub_docker="${TMP_DIR}/stub-docker.sh"
+  cat >"${stub_docker}" <<'EOF'
+#!/usr/bin/env bash
+printf 'DEPLOYED digest=%s\n' "${OPS11X_IMAGE_DIGEST:-}"
+EOF
+  chmod 0755 "${stub_docker}"
+
+  local lock_file="${TMP_DIR}/fleet.lock.json"
+  cat >"${lock_file}" <<EOF
+{"schema_version":"1.0","images":[{"id":"crypto-app","digest":"${VALID_DIGEST}","certified":true}]}
+EOF
+
+  # 1. HMAC-SHA256 pass and fail-closed branches
+  local hmac_key="fake-bats-hmac-signing-key-012345" # qa-secret-fixture-ok
+  local good_hmac=""
+  good_hmac="$(python3 -c 'import hashlib,hmac,pathlib,sys; print(hmac.new(sys.argv[1].encode(), pathlib.Path(sys.argv[2]).read_bytes(), hashlib.sha256).hexdigest())' "${hmac_key}" "${lock_file}")"
+
+  # Missing .hmac when FLEET_SIGNING_KEY is set -> fail closed
+  FLEET_SIGNING_KEY="${hmac_key}" OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_FLEET_LOCK_PATH="${lock_file}" SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"missing_fleet_lock_hmac"'* ]]
+
+  # Valid .hmac + FLEET_SIGNING_KEY -> pass
+  printf 'hmac-sha256:%s  fleet.lock.json\n' "${good_hmac}" >"${lock_file}.hmac"
+  FLEET_SIGNING_KEY="${hmac_key}" OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_FLEET_LOCK_PATH="${lock_file}" SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"DEPLOYED digest=${VALID_DIGEST}"* ]]
+
+  # .hmac present without FLEET_SIGNING_KEY -> fail closed
+  FLEET_SIGNING_KEY="" OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_FLEET_LOCK_PATH="${lock_file}" SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"invalid_fleet_lock_hmac"'* ]]
+
+  # Tampered .hmac -> fail closed
+  printf 'hmac-sha256:0000000000000000000000000000000000000000000000000000000000000000  fleet.lock.json\n' >"${lock_file}.hmac"
+  FLEET_SIGNING_KEY="${hmac_key}" OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_FLEET_LOCK_PATH="${lock_file}" SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"fleet_lock_hmac_mismatch"'* ]]
+  rm -f "${lock_file}.hmac"
+
+  # 2. Cosign bundle pass (key + keyless) and fail-closed branches
+  local cosign_log="${TMP_DIR}/cosign.log"
+  local stub_cosign="${TMP_DIR}/cosign-stub"
+  cat >"${stub_cosign}" <<EOF
+#!/usr/bin/env bash
+printf 'COSIGN:%s\n' "\$*" >>"${cosign_log}"
+exit "\${COSIGN_STUB_RC:-0}"
+EOF
+  chmod 0755 "${stub_cosign}"
+
+  python3 - "${lock_file}" "${lock_file}.cosign.bundle" <<'PY'
+import base64, hashlib, json, pathlib, sys
+raw = pathlib.Path(sys.argv[1]).read_bytes()
+bundle = {
+    "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+    "verificationMaterial": {"publicKey": {"hint": "bats-key"}},
+    "messageSignature": {
+        "messageDigest": {
+            "algorithm": "SHA2_256",
+            "digest": base64.b64encode(hashlib.sha256(raw).digest()).decode("ascii"),
+        },
+        "signature": base64.b64encode(b"bats-signature-bytes").decode("ascii"),
+    },
+}
+pathlib.Path(sys.argv[2]).write_text(json.dumps(bundle), encoding="utf-8")
+PY
+
+  # Unconfigured verifier -> fail closed
+  OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_FLEET_LOCK_PATH="${lock_file}" OPS11X_COSIGN_BIN="${stub_cosign}" \
+    SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"cosign_verifier_unconfigured"'* ]]
+
+  # Public key verification -> pass and verify cosign argv
+  : >"${cosign_log}"
+  OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_FLEET_LOCK_PATH="${lock_file}" OPS11X_COSIGN_BIN="${stub_cosign}" \
+    OPS11X_COSIGN_PUBLIC_KEY="${TMP_DIR}/cosign.pub" \
+    SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -qF "COSIGN:verify-blob --key ${TMP_DIR}/cosign.pub --bundle ${lock_file}.cosign.bundle ${lock_file}" "${cosign_log}"
+
+  # Keyless OIDC verification -> pass and verify cosign argv
+  : >"${cosign_log}"
+  OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_FLEET_LOCK_PATH="${lock_file}" OPS11X_COSIGN_BIN="${stub_cosign}" \
+    OPS11X_COSIGN_CERT_IDENTITY="https://github.com/acme/app/.github/workflows/cd.yml@refs/heads/main" \
+    OPS11X_COSIGN_CERT_OIDC_ISSUER="https://token.actions.githubusercontent.com" \
+    SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q -- "--certificate-identity https://github.com/acme/app/.github/workflows/cd.yml@refs/heads/main" "${cosign_log}"
+  grep -q -- "--certificate-oidc-issuer https://token.actions.githubusercontent.com" "${cosign_log}"
+
+  # Cosign non-zero exit -> fail closed
+  COSIGN_STUB_RC=1 OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_FLEET_LOCK_PATH="${lock_file}" OPS11X_COSIGN_BIN="${stub_cosign}" \
+    OPS11X_COSIGN_PUBLIC_KEY="${TMP_DIR}/cosign.pub" \
+    SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"fleet_lock_cosign_verify_failed"'* ]]
+
+  # Invalid OPS11X_COSIGN_BIN name -> fail closed
+  OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_FLEET_LOCK_PATH="${lock_file}" OPS11X_COSIGN_BIN="${TMP_DIR}/evil-bin" \
+    OPS11X_COSIGN_PUBLIC_KEY="${TMP_DIR}/cosign.pub" \
+    SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"invalid_cosign_bin"'* ]]
+
+  # Mismatched bundle digest -> fail closed
+  python3 - "${lock_file}.cosign.bundle" <<'PY'
+import base64, hashlib, json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+b = json.loads(p.read_text(encoding="utf-8"))
+b["messageSignature"]["messageDigest"]["digest"] = base64.b64encode(hashlib.sha256(b"tampered").digest()).decode("ascii")
+p.write_text(json.dumps(b), encoding="utf-8")
+PY
+  OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_FLEET_LOCK_PATH="${lock_file}" OPS11X_COSIGN_BIN="${stub_cosign}" \
+    OPS11X_COSIGN_PUBLIC_KEY="${TMP_DIR}/cosign.pub" \
+    SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"fleet_lock_cosign_mismatch"'* ]]
+
+  # Malformed JSON bundle -> fail closed
+  printf 'not-json\n' >"${lock_file}.cosign.bundle"
+  OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_FLEET_LOCK_PATH="${lock_file}" OPS11X_COSIGN_BIN="${stub_cosign}" \
+    OPS11X_COSIGN_PUBLIC_KEY="${TMP_DIR}/cosign.pub" \
+    SSH_ORIGINAL_COMMAND="deploy crypto-app ${VALID_DIGEST}" run bash "${GATE_SCRIPT}"
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"detail":"invalid_fleet_lock_cosign_bundle"'* ]]
 }

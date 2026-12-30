@@ -18,7 +18,7 @@ COMPOSE_RUN = docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_
 
 qa-lint:
 	@echo "🔍 [ops-11x | 11X] Running serialized Rule Zero linters (Secrets, Python, Governance, TypeScript+ESLint, Bash, Actionlint)..."
-	@[ ! -x ./scripts/verificar-secretos.sh ] || ./scripts/verificar-secretos.sh
+	@./scripts/verificar-secretos.sh
 	@$(COMPOSE_RUN) qa-python bash -euo pipefail -c '\
 		if [ -d engine ]; then \
 			ruff check engine/ tests/ scripts/check_governance.py scripts/_governance_specs.py scripts/run-bash-kcov.py scripts/run_ops_lab_scenarios.py mutmut_gates.py && \
@@ -77,7 +77,7 @@ qa-unit:
 
 qa-integration:
 	@echo "🔗 [ops-11x | 11X] Running real-world chained integration tests (Compose config, TLS loopback, Cosign, end-to-end chains)..."
-	@tmp_env="$$(mktemp)" && trap 'rm -f "$${tmp_env}"' EXIT && printf 'RUNNER_NAME=ops-runner-01\n' > "$${tmp_env}" && \
+	@tmp_env="$$(mktemp)" && trap 'rm -f "$${tmp_env}"' EXIT && printf 'LABELS=self-hosted,linux,x64,demo-lan\n' > "$${tmp_env}" && \
 	for f in \
 		blueprints/compose-prod/docker-compose.prod.template.yml \
 		blueprints/observability-lite/docker-compose.obs.yml \
@@ -96,9 +96,6 @@ qa-integration:
 		GLITCHTIP_DATABASE_URL="postgres://glitchtip:placeholder@postgres:5432/glitchtip" \
 		BESZEL_APP_URL="https://beszel.internal.invalid" \
 		BIFROST_PROVIDER_API_KEY="placeholder" BIFROST_TEAM_KEY_ENG="placeholder" \
-		GITHUB_REPO_URL="https://github.com/example/app" \
-		GITHUB_ACCESS_TOKEN="placeholder" \
-		RUNNER_NAME="ops-runner-01" RUNNER_LABELS="client-lan" \
 		docker compose -f "$$f" config -q; \
 	done
 	@$(COMPOSE_RUN) qa-python bash -euo pipefail -c '\
@@ -118,16 +115,28 @@ qa-integration:
 		echo "COSIGN_REAL_VERIFY_PASS"'
 
 qa-helm:
-	@echo "⎈ [ops-11x | 11X] Running real Helm strict lint, template, and helm-unittest checks..."
+	@echo "⎈ [ops-11x | 11X] Running real Helm strict lint, template, kubeconform, and helm-unittest checks..."
 	@if [ "$(QA_SKIP_EXTRA_IMAGES)" != "1" ]; then \
+		tmp_manifest="$$(mktemp)"; \
+		trap 'rm -f "$${tmp_manifest}"' EXIT; \
 		docker compose --profile extra-qa --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" --entrypoint sh qa-helm -c '\
 			set -eu; \
 			cp -r /app/blueprints/k8s-helm/charts/ops11x-app /tmp/chart; \
 			helm lint /tmp/chart --strict; \
-			helm template rel-check /tmp/chart -n prod-check >/dev/null; \
 			helm unittest /tmp/chart'; \
+		docker compose --profile extra-qa --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" --entrypoint sh qa-helm -c '\
+			set -eu; \
+			cp -r /app/blueprints/k8s-helm/charts/ops11x-app /tmp/chart; \
+			helm template rel-check /tmp/chart -n prod-check' > "$${tmp_manifest}"; \
+		if [ -n "$${QA_KUBECONFORM_SCHEMAS_DIR:-}" ] && [ -d "$${QA_KUBECONFORM_SCHEMAS_DIR}" ]; then \
+			docker compose --profile extra-qa --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" qa-kubeconform -strict -ignore-missing-schemas -schema-location '/schemas/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json' -summary < "$${tmp_manifest}"; \
+		elif [ "$(QA_OFFLINE)" = "0" ]; then \
+			docker run --rm --restart=no --read-only --cap-drop=ALL --security-opt no-new-privileges:true --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m -u "$(QA_UID):$(QA_GID)" -i ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc9495e9fc5f92293d4ff3b7e1b30f5611823c -strict -ignore-missing-schemas -summary < "$${tmp_manifest}"; \
+		else \
+			echo "SKIP (QA_OFFLINE=1 without QA_KUBECONFORM_SCHEMAS_DIR): kubeconform schema check skipped offline"; \
+		fi; \
 	else \
-		echo "SKIP (QA_SKIP_EXTRA_IMAGES=1): helm lint/unittest skipped locally"; \
+		echo "SKIP (QA_SKIP_EXTRA_IMAGES=1): helm lint/unittest/kubeconform skipped locally"; \
 	fi
 
 qa-mutation:
@@ -151,8 +160,46 @@ validate-calm:
 	@./scripts/run-qa11x-cli.sh audit --mode calm --project-path /app --architecture-path architecture/ops-11x.calm.json --profile generic
 
 qa-payloads:
-	@echo "📦 [ops-11x | 11X] Verifying manual Launchpad.net .deb payloads, manifests, and BATS/kcov..."
+	@echo "📦 [ops-11x | 11X] Verifying manual Launchpad.net .deb payloads, manifests, host syntax, and BATS/kcov..."
 	@$(COMPOSE_RUN) qa-bash bash -euo pipefail -c 'python3 scripts/run-bash-kcov.py'
+	@if [ "$(QA_SKIP_EXTRA_IMAGES)" != "1" ]; then \
+		docker compose --profile extra-qa --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" qa-host-syntax bash -euo pipefail -c '\
+			t="/app/packaging/deb-payloads/ops-11x-target-host/files"; \
+			r="/app/packaging/deb-payloads/ops-11x-runner-host/files"; \
+			check_lines() { \
+				local f="$$1" re="$$2" ln=""; \
+				[ -f "$$f" ] || { echo "MISSING: $$f" >&2; exit 1; }; \
+				while IFS= read -r ln || [ -n "$$ln" ]; do \
+					[[ -z "$$ln" || "$$ln" =~ ^[[:space:]]*# ]] && continue; \
+					[[ "$$ln" =~ $$re ]] || { echo "INVALID_LINE ($$f): $$ln" >&2; exit 1; }; \
+				done < "$$f"; \
+			}; \
+			check_lines "$$t/10-ops-11x-cis.conf" "^[A-Za-z][A-Za-z0-9]+[[:space:]]+[^[:space:]].*$$"; \
+			check_lines "$$t/90-ops-11x-deploy-gate.conf" "^[[:space:]]*[A-Za-z][A-Za-z0-9]+[[:space:]]+[^[:space:]].*$$"; \
+			grep -qx "Match User ops-deploy" "$$t/90-ops-11x-deploy-gate.conf"; \
+			check_lines "$$t/90-ops-11x-deploy-gate.sudoers" "^(Defaults:[a-z0-9_-]+[[:space:]]+(!?[a-z_]+(=(\"[^\"]+\"|[^[:space:]]+))?)|[a-z0-9_-]+[[:space:]]+ALL=[(][a-z0-9_:-]+[)][[:space:]]+NOPASSWD:[[:space:]]+/[A-Za-z0-9._/-]+)$$"; \
+			if command -v visudo >/dev/null 2>&1; then visudo -cf "$$t/90-ops-11x-deploy-gate.sudoers" >/dev/null; fi; \
+			check_lines "$$t/99-ops-11x-cis.conf" "^-?[a-z0-9_]+([.][a-z0-9_]+)+[[:space:]]*=[[:space:]]*[0-9]+$$"; \
+			check_lines "$$t/ops-11x.tmpfiles.conf" "^d[[:space:]]+/[A-Za-z0-9._/-]+[[:space:]]+0[0-7]{3}[[:space:]]+[a-z0-9_-]+[[:space:]]+[a-z0-9_-]+[[:space:]]+-$$"; \
+			sec_re="^[[](Unit|Service|Timer|Install)[]]$$"; \
+			for u in "$$t/ops-11x-restic-backup.service" "$$t/ops-11x-restic-backup.timer" "$$r/ops-11x-github-runner.service"; do \
+				[ -f "$$u" ] || { echo "MISSING: $$u" >&2; exit 1; }; \
+				sec=""; \
+				while IFS= read -r ln || [ -n "$$ln" ]; do \
+					[[ -z "$$ln" || "$$ln" =~ ^[[:space:]]*[#\;] ]] && continue; \
+					if [[ "$$ln" =~ $$sec_re ]]; then sec="$$ln"; continue; fi; \
+					[ -n "$$sec" ] && [[ "$$ln" =~ ^[A-Za-z][A-Za-z0-9]*=.+$$ ]] || { echo "INVALID_UNIT ($$u): $$ln" >&2; exit 1; }; \
+				done < "$$u"; \
+				grep -qxF "[Unit]" "$$u"; \
+				case "$$u" in \
+					*.service) grep -qxF "[Service]" "$$u" && grep -q "^ExecStart=/" "$$u" ;; \
+					*.timer) grep -qxF "[Timer]" "$$u" && grep -qxF "[Install]" "$$u" && grep -q "^OnCalendar=" "$$u" ;; \
+				esac; \
+			done; \
+			echo "HOST_SYNTAX_PASS"'; \
+	else \
+		echo "SKIP (QA_SKIP_EXTRA_IMAGES=1): host syntax validation skipped locally"; \
+	fi
 
 qa-dr:
 	@echo "🗄️  [ops-11x | 11X] Running serialized non-root disposable PG17 DR backup restore drill..."
@@ -202,7 +249,15 @@ qa-lab-image:
 	@./scripts/run-image-lab.sh
 
 qa-live-compose:
-	@echo "🚀 [ops-11x | 11X] Running opt-in ephemeral non-root Compose boot smoke (PG17 UID 999:999 --read-only)..."
+	@echo "🚀 [ops-11x | 11X] Running opt-in ephemeral Compose prod-template config check + non-root PG17 disposable drill..."
+	@OPS11X_APP_IMAGE_REPO="ghcr.io/example/app" \
+	OPS11X_IMAGE_DIGEST="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \
+	OPS11X_PG_PASSWORD_FILE="/etc/ops-11x/secrets/pg_pass" \
+	OPS11X_KEYDB_ACL_FILE="/etc/ops-11x/secrets/users.acl" \
+	OPS11X_KEYDB_HEALTH_PASS_FILE="/etc/ops-11x/secrets/keydb_health_pass" \
+	POSTGRES_USER="ops11x" POSTGRES_DB="ops11x" \
+	docker compose -f blueprints/compose-prod/docker-compose.prod.template.yml config -q
+	@mkdir -p "$(PROJECT_DIR)/.agents/.cache"
 	@./scripts/run-dr-restore-drill.sh --output "$(PROJECT_DIR)/.agents/.cache/live_compose_pg17_smoke.json" --json >/dev/null
 
 qa-ci: qa-lint qa-unit qa-integration qa-helm qa-spec

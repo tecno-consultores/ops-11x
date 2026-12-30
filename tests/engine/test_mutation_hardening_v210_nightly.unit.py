@@ -31,27 +31,37 @@ def test_ai_governance_budget_and_vkey_exact_contracts() -> None:
     assert ai_gov.has_valid_top_budget({"governance": {"budgets": []}}) is False
     assert ai_gov.has_valid_top_budget({"governance": {"budgets": ["bad"]}}) is False
     assert (
-        ai_gov.has_valid_top_budget({"governance": {"budgets": [{"max_limit": 0}]}})
+        ai_gov.has_valid_top_budget(
+            {"governance": {"budgets": [{"id": "b-0", "max_limit": 0}]}}
+        )
         is False
     )
     assert (
         ai_gov.has_valid_top_budget({"governance": {"budgets": [{"max_limit": 0.5}]}})
+        is False
+    )
+    assert (
+        ai_gov.has_valid_top_budget(
+            {"governance": {"budgets": [{"id": "b-01", "max_limit": 0.5}]}}
+        )
         is True
     )
     assert ai_gov.has_valid_top_budget({"governance": "not-dict"}) is False
 
     cfg = {
         "governance": {
+            "budgets": [{"id": "b-01", "max_limit": 10.0}],
             "virtual_keys": [
                 "not-a-dict",
                 {"budget_id": "b-01"},
+                {"budget_id": "dangling-id"},
                 {"budget_id": "   ", "budget_usd_monthly": 0.5},
                 {"budget_id": "   ", "budget_usd_monthly": 0},
                 {"name": "unbounded"},
-            ]
+            ],
         },
         "virtual_keys": [
-            "ignored",
+            "non-dict-entry",
             {"name": "ok", "budget_usd_monthly": 0.5},
             {"name": "bad", "budget_usd_monthly": 0},
         ],
@@ -63,14 +73,35 @@ def test_ai_governance_budget_and_vkey_exact_contracts() -> None:
             "HIGH",
             "gw/bifrost.json",
             1,
-            "Bifrost governance.virtual_keys entry missing budget_id or positive budget.",
+            "Bifrost governance.virtual_keys entry missing valid budget_id or positive budget.",
         ),
         HardeningFinding(
             "OPS-AI-003",
             "HIGH",
             "gw/bifrost.json",
             1,
-            "Bifrost governance.virtual_keys entry missing budget_id or positive budget.",
+            "Bifrost governance.virtual_keys entry missing valid budget_id or positive budget.",
+        ),
+        HardeningFinding(
+            "OPS-AI-003",
+            "HIGH",
+            "gw/bifrost.json",
+            1,
+            "Bifrost governance.virtual_keys entry missing valid budget_id or positive budget.",
+        ),
+        HardeningFinding(
+            "OPS-AI-003",
+            "HIGH",
+            "gw/bifrost.json",
+            1,
+            "Bifrost governance.virtual_keys entry missing valid budget_id or positive budget.",
+        ),
+        HardeningFinding(
+            "OPS-AI-003",
+            "HIGH",
+            "gw/bifrost.json",
+            1,
+            "AI gateway virtual_keys entry missing finite positive budget_usd_monthly cap.",
         ),
         HardeningFinding(
             "OPS-AI-003",

@@ -29,6 +29,7 @@ from engine._cli_ux import (
     outcome_for,
 )
 from engine._external_scanners import load_external_findings, sanitize_sarif_uri
+from engine._fs_safe import write_regular_nofollow_text
 from engine._github_rules import audit_github_workflow, is_github_workflow_file
 from engine._gitlab_rules import audit_gitlab_ci, is_gitlab_ci_file
 from engine._k8s_rules import audit_k8s_manifest, is_k8s_yaml_candidate
@@ -429,13 +430,8 @@ def _resolve_contained_output(workspace: Path, raw_output: str) -> Path:
 def _write_sarif_output(
     out_path: Path, sarif: dict[str, Any], has_blocking: bool
 ) -> int:
-    out_path.parent.mkdir(parents=True, exist_ok=True)
     rendered = json.dumps(sarif, indent=2, sort_keys=True) + "\n"
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
-    fd = os.open(out_path, flags, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(rendered)
-    os.chmod(out_path, 0o600)
+    write_regular_nofollow_text(out_path, rendered, mode=0o600)
     return 1 if has_blocking else 0
 
 

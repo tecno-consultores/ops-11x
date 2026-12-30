@@ -146,8 +146,8 @@ def _is_scope_exit(indent: int, proxy_indent: int | None, stripped: str) -> bool
 def _update_named_block_scope(
     line: str, scope_indent: int | None, key: str
 ) -> int | None:
-    stripped = line.strip()
-    if not stripped or stripped.startswith("#"):
+    stripped = _strip_inline_comment(line).strip()
+    if not stripped:
         return scope_indent
     indent = len(line) - len(line.lstrip(" "))
     if stripped.startswith(key):
@@ -176,6 +176,27 @@ def _is_exempt_from_ref(ref: str, stages: set[str]) -> bool:
     return ref.lower() == "scratch" or ref.lower() in stages or ref.startswith("$")
 
 
+def _check_dockerfile_ref(uri: str, lineno: int, ref: str) -> HardeningFinding | None:
+    if _is_unpinned_image(ref):
+        return HardeningFinding(
+            "OPS-IMG-DOCKERFILE",
+            "HIGH",
+            uri,
+            lineno,
+            "Dockerfile FROM image must be pinned by immutable @sha256 digest.",
+        )
+    hex_val = _extract_sha256_hex(ref)
+    if hex_val and is_synthetic_sha256_hex(hex_val):
+        return HardeningFinding(
+            "OPS-IMG-SYNTHETIC-DIGEST",
+            "HIGH",
+            uri,
+            lineno,
+            "Synthetic or placeholder @sha256 image digest detected.",
+        )
+    return None
+
+
 def _check_dockerfile_from(
     uri: str, lineno: int, line: str, stages: set[str]
 ) -> HardeningFinding | None:
@@ -183,17 +204,10 @@ def _check_dockerfile_from(
     if not match:
         return None
     ref = match.group(1)
+    exempt = _is_exempt_from_ref(ref, stages)
     if match.group(2):
         stages.add(match.group(2).lower())
-    if _is_exempt_from_ref(ref, stages) or not _is_unpinned_image(ref):
-        return None
-    return HardeningFinding(
-        "OPS-IMG-DOCKERFILE",
-        "HIGH",
-        uri,
-        lineno,
-        "Dockerfile FROM image must be pinned by immutable @sha256 digest.",
-    )
+    return None if exempt else _check_dockerfile_ref(uri, lineno, ref)
 
 
 def scan_file_lines(uri: str, text: str) -> list[HardeningFinding]:
@@ -344,15 +358,15 @@ def _is_disallowed_docker_sock(line: str, in_socket_proxy: bool) -> bool:
 
 
 def _line_triggers_rule(pattern: re.Pattern[str], rule_id: str, line: str) -> bool:
-    if not pattern.search(line):
+    code = _strip_inline_comment(line)
+    if not pattern.search(code):
         return False
-    if rule_id == "OPS-EXP-001" and _LOOPBACK_PREFIX_RE.search(line):
-        return False
-    return True
+    return not (rule_id == "OPS-EXP-001" and _LOOPBACK_PREFIX_RE.search(code))
 
 
 def _bare_port_hit(ctx: _LineScanContext, line: str) -> HardeningFinding | None:
-    if not (ctx.in_ports_block and _BARE_DB_PORT_RE.search(line)):
+    code = _strip_inline_comment(line)
+    if not (ctx.in_ports_block and _BARE_DB_PORT_RE.search(code)):
         return None
     return HardeningFinding(
         "OPS-EXP-001",

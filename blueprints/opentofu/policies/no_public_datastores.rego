@@ -108,11 +108,19 @@ deny contains msg if {
   msg := sprintf("OPS-ZERO-EXPOSURE-01: Managed AWS database %s must set publicly_accessible = false", [rc.address])
 }
 
+azure_flexible_server_private_vnet_only(after) if {
+  subnet_id := object.get(after, "delegated_subnet_id", "")
+  is_string(subnet_id)
+  count(trim_space(subnet_id)) > 0
+  object.get(after, "public_network_access_enabled", null) != true
+}
+
 deny contains msg if {
   some rc in input.resource_changes
   not is_delete_only(rc)
   rc.type in {"azurerm_postgresql_flexible_server", "azurerm_mysql_flexible_server"}
-  object.get(rc.change.after, "public_network_access_enabled", false) == true
+  not azure_flexible_server_private_vnet_only(rc.change.after)
+  object.get(rc.change.after, "public_network_access_enabled", true) != false
   msg := sprintf("OPS-ZERO-EXPOSURE-01: Managed Azure database %s must disable public_network_access_enabled", [rc.address])
 }
 

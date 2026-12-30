@@ -13,7 +13,10 @@ import {
   MAX_PYPI_REGISTRY_BYTES,
   NPM_PACKAGE_LATEST_URL,
   PACKAGE_NAME,
+  PACKAGE_VERSION,
   PYPI_PACKAGE_JSON_URL,
+  PYPI_VERSION_NOT_INSTALLED,
+  PYPI_VERSION_UNKNOWN,
   assertAllowedNpmRegistryUrl,
   assertAllowedPypiUrl,
   isBlockedNonPublicIp,
@@ -28,8 +31,11 @@ import {
 import {
   assertSafePruneTarget,
   findStaleNpxCacheTargets,
+  resolveDetectedPypiVersion,
   resolveNpxRoot,
+  runUpgradeCli,
 } from "../src/upgrade";
+import { runDoctorCli } from "../src/doctor";
 
 const PUBLIC_DNS = async () => [{ address: "104.16.25.34" }];
 const PRIVATE_DNS = async () => [{ address: "127.0.0.1" }];
@@ -362,12 +368,18 @@ describe("REQ-092..REQ-093: safeRegistryFetch, probeNpmUpdateCheck, probePypiUpd
       const docJson = JSON.parse(docOut.join("")) as {
         status: string;
         npx_cache_entries: number;
-        update_check: { npm: { status: string }; pypi: { status: string } };
+        update_check: {
+          npm: { status: string; current_version: string };
+          pypi: { status: string; current_version: string };
+          version_drift_local: boolean;
+        };
       };
       assert.equal(docJson.status, "PASS");
       assert.equal(docJson.npx_cache_entries, 7);
       assert.equal(docJson.update_check.npm.status, "skipped_offline");
       assert.equal(docJson.update_check.pypi.status, "skipped_offline");
+      assert.equal(docJson.update_check.pypi.current_version, PYPI_VERSION_UNKNOWN);
+      assert.equal(docJson.update_check.version_drift_local, true);
 
       // Doctor --live with updates available + human text + degraded python runtime
       const liveText: string[] = [];
@@ -524,6 +536,174 @@ describe("REQ-092..REQ-093: safeRegistryFetch, probeNpmUpdateCheck, probePypiUpd
       assert.equal(symCode, 1);
       assert.match(symErr.join(""), /SEC-PATH-01/);
       assert.equal(fs.existsSync(outside), true);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("REQ-092..REQ-094 / A2-04 probes Python version in upgrade & never falsifies missing/unparseable PyPI version as PACKAGE_VERSION", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ops11x-a204-"));
+    try {
+      // (a) Stale Python 2.0.0 vs npm 2.1.0 via runUpgradeCli (no explicit pypiCurrentVersion)
+      let staleOut = "";
+      const staleRc = await runUpgradeCli({
+        argv: ["--dry-run", "--json"],
+        env: {},
+        homeDir: tmp,
+        npmCurrentVersion: PACKAGE_VERSION,
+        npmDnsLookupFn: PUBLIC_DNS,
+        npmFetchFn: async () =>
+          new Response(JSON.stringify({ version: PACKAGE_VERSION }), { status: 200 }),
+        pypiDnsLookupFn: PUBLIC_DNS,
+        pypiFetchFn: async () =>
+          new Response(JSON.stringify({ info: { version: PACKAGE_VERSION } }), { status: 200 }),
+        resolvePythonFn: () => ({ pythonBin: "/usr/bin/python3", useRepoPythonPath: false }),
+        probePythonVersionFn: async () => ({ ok: true, version: "2.0.0" }),
+        writeStdout: (s) => {
+          staleOut += s;
+        },
+        writeStderr: () => {},
+      });
+      assert.equal(staleRc, 0);
+      const staleReport = JSON.parse(staleOut) as {
+        update_check: {
+          npm: { status: string; current_version: string };
+          pypi: { status: string; current_version: string; update_available: boolean };
+          version_drift_local: boolean;
+          any_update_available: boolean;
+        };
+      };
+      assert.equal(staleReport.update_check.version_drift_local, true);
+      assert.equal(staleReport.update_check.pypi.current_version, "2.0.0");
+      assert.equal(staleReport.update_check.pypi.status, "update_available");
+      assert.equal(staleReport.update_check.pypi.update_available, true);
+      assert.equal(staleReport.update_check.npm.status, "up_to_date");
+      assert.equal(staleReport.update_check.any_update_available, true);
+
+      // (b) Missing Python engine in runUpgradeCli never reports PACKAGE_VERSION or up_to_date
+      let missingUpgOut = "";
+      const missingUpgRc = await runUpgradeCli({
+        argv: ["--dry-run", "--json"],
+        env: {},
+        homeDir: tmp,
+        npmDnsLookupFn: PUBLIC_DNS,
+        npmFetchFn: async () =>
+          new Response(JSON.stringify({ version: PACKAGE_VERSION }), { status: 200 }),
+        pypiDnsLookupFn: PUBLIC_DNS,
+        pypiFetchFn: async () =>
+          new Response(JSON.stringify({ info: { version: PACKAGE_VERSION } }), { status: 200 }),
+        resolvePythonFn: () => ({ pythonBin: "/usr/bin/python3", useRepoPythonPath: false }),
+        probePythonVersionFn: async () => ({ ok: false, error: "No module named engine" }),
+        writeStdout: (s) => {
+          missingUpgOut += s;
+        },
+        writeStderr: () => {},
+      });
+      assert.equal(missingUpgRc, 0);
+      const missingUpgReport = JSON.parse(missingUpgOut) as {
+        update_check: {
+          pypi: { status: string; current_version: string; latest_version?: string; update_available: boolean };
+          version_drift_local: boolean;
+        };
+      };
+      assert.equal(missingUpgReport.update_check.pypi.current_version, PYPI_VERSION_NOT_INSTALLED);
+      assert.notEqual(missingUpgReport.update_check.pypi.current_version, PACKAGE_VERSION);
+      assert.equal(missingUpgReport.update_check.pypi.status, "not_installed");
+      assert.notEqual(missingUpgReport.update_check.pypi.status, "up_to_date");
+      assert.equal(missingUpgReport.update_check.pypi.latest_version, PACKAGE_VERSION);
+      assert.equal(missingUpgReport.update_check.pypi.update_available, false);
+      assert.equal(missingUpgReport.update_check.version_drift_local, true);
+
+      // (b2) Missing Python engine in probeDualUpdateCheck (undefined & empty string)
+      const dualMissing = await probeDualUpdateCheck({
+        offline: false,
+        npmCurrentVersion: PACKAGE_VERSION,
+        npmDnsLookupFn: PUBLIC_DNS,
+        npmFetchFn: async () =>
+          new Response(JSON.stringify({ version: PACKAGE_VERSION }), { status: 200 }),
+        pypiDnsLookupFn: PUBLIC_DNS,
+        pypiFetchFn: async () =>
+          new Response(JSON.stringify({ info: { version: PACKAGE_VERSION } }), { status: 200 }),
+      });
+      assert.equal(dualMissing.pypi.current_version, PYPI_VERSION_NOT_INSTALLED);
+      assert.equal(dualMissing.pypi.status, "not_installed");
+      assert.equal(dualMissing.version_drift_local, true);
+
+      const dualBlank = await probeDualUpdateCheck({
+        offline: true,
+        pypiCurrentVersion: "   ",
+      });
+      assert.equal(dualBlank.pypi.current_version, PYPI_VERSION_NOT_INSTALLED);
+      assert.equal(dualBlank.pypi.status, "skipped_offline");
+      assert.equal(dualBlank.version_drift_local, true);
+
+      // (c) Unparseable Python version in doctor --live & upgrade reports "unknown", never "up_to_date"
+      let unparsedDocOut = "";
+      const unparsedDocRc = await runDoctorCli({
+        argv: ["--live", "--json"],
+        env: {},
+        homeDir: tmp,
+        npmDnsLookupFn: PUBLIC_DNS,
+        npmFetchFn: async () =>
+          new Response(JSON.stringify({ version: PACKAGE_VERSION }), { status: 200 }),
+        pypiDnsLookupFn: PUBLIC_DNS,
+        pypiFetchFn: async () =>
+          new Response(JSON.stringify({ info: { version: PACKAGE_VERSION } }), { status: 200 }),
+        resolvePythonFn: () => ({ pythonBin: "/usr/bin/python3", useRepoPythonPath: false }),
+        probePythonVersionFn: async () => ({ ok: true, version: "2.1.0-dev+local" }),
+        writeStdout: (s) => {
+          unparsedDocOut += s;
+        },
+        writeStderr: () => {},
+      });
+      assert.equal(unparsedDocRc, 0);
+      const unparsedDoc = JSON.parse(unparsedDocOut) as {
+        update_check: {
+          pypi: { status: string; current_version: string };
+          version_drift_local: boolean;
+        };
+      };
+      assert.equal(unparsedDoc.update_check.pypi.current_version, PYPI_VERSION_UNKNOWN);
+      assert.equal(unparsedDoc.update_check.pypi.status, "unknown");
+      assert.equal(unparsedDoc.update_check.version_drift_local, true);
+
+      // resolveDetectedPypiVersion direct branch proof
+      assert.equal(
+        resolveDetectedPypiVersion("2.0.0", { resolved: false }),
+        "2.0.0",
+      );
+      assert.equal(
+        resolveDetectedPypiVersion(undefined, { resolved: false }),
+        PYPI_VERSION_NOT_INSTALLED,
+      );
+      assert.equal(
+        resolveDetectedPypiVersion(undefined, { resolved: true, engine_version: "bad" }),
+        PYPI_VERSION_UNKNOWN,
+      );
+      assert.equal(
+        resolveDetectedPypiVersion(undefined, { resolved: true, engine_version: "2.1.0" }),
+        "2.1.0",
+      );
+
+      // Non-Error throw in resolvePythonFn handled cleanly
+      let nonErrUpgOut = "";
+      const nonErrUpgRc = await runUpgradeCli({
+        argv: ["--cache-only", "--json"],
+        homeDir: tmp,
+        resolvePythonFn: () => {
+          throw "python-string-err";
+        },
+        writeStdout: (s) => {
+          nonErrUpgOut += s;
+        },
+        writeStderr: () => {},
+      });
+      assert.equal(nonErrUpgRc, 0);
+      const nonErrReport = JSON.parse(nonErrUpgOut) as {
+        update_check: { pypi: { current_version: string }; version_drift_local: boolean };
+      };
+      assert.equal(nonErrReport.update_check.pypi.current_version, PYPI_VERSION_NOT_INSTALLED);
+      assert.equal(nonErrReport.update_check.version_drift_local, true);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

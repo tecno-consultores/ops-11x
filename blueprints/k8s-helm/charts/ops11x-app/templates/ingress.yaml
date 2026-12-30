@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# REQ-060 / REQ-116: TLS + OSHP Ingress routing through hardened Traefik Middleware CRD or Nginx IngressClass.
+# REQ-060 / REQ-116: TLS + OSHP Ingress routing through hardened Traefik ops11x-oshp-headers Middleware CRD or Nginx IngressClass.
 {{- if .Values.ingress.enabled }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -10,7 +10,9 @@ metadata:
     {{- include "ops11x-app.labels" . | nindent 4 }}
   annotations:
     traefik.ingress.kubernetes.io/router.tls: "true"
-    traefik.ingress.kubernetes.io/router.middlewares: "{{ include "ops11x-app.namespace" . }}-{{ include "ops11x-app.fullname" . }}-ops11x-oshp-headers@kubernetescrd"
+    {{- if .Values.ingress.createTraefikMiddleware }}
+    traefik.ingress.kubernetes.io/router.middlewares: "{{ include "ops11x-app.namespace" . }}-{{ include "ops11x-app.middlewareName" . }}@kubernetescrd"
+    {{- end }}
     nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
     nginx.ingress.kubernetes.io/hsts: "true"

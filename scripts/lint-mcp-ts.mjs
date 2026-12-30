@@ -5,7 +5,8 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 let ts;
@@ -15,7 +16,10 @@ try {
   ts = require("typescript");
 }
 
-const SRC_DIR = resolve(process.cwd(), "mcp-server/src");
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const SRC_DIR = process.argv[2]
+  ? resolve(process.cwd(), process.argv[2])
+  : resolve(SCRIPT_DIR, "../mcp-server/src");
 const FORBIDDEN_CALLS = new Set(["eval", "execSync", "spawnSync"]);
 const FORBIDDEN_IDENT_CALLS = new Set(["eval", "exec", "execSync", "spawnSync"]);
 

@@ -78,8 +78,8 @@ jobs:
       OPS11X_REQUIRE_HMAC: ${{ inputs.require_hmac }}
       OPS11X_COSIGN_CERT_IDENTITY: ${{ inputs.cosign_cert_identity }}
       OPS11X_COSIGN_CERT_OIDC_ISSUER: ${{ inputs.cosign_cert_oidc_issuer }}
-      OPS11X_ATTESTATION_HMAC_KEY: ${{ secrets.OPS11X_ATTESTATION_HMAC_KEY }}
-      OPS11X_FLEET_HMAC_KEY: ${{ secrets.OPS11X_FLEET_HMAC_KEY }}
+      QA11X_ATTESTATION_HMAC_KEY: ${{ secrets.OPS11X_ATTESTATION_HMAC_KEY }}
+      FLEET_SIGNING_KEY: ${{ secrets.OPS11X_FLEET_HMAC_KEY }}
       OPS11X_COSIGN_PUBLIC_KEY: ${{ secrets.OPS11X_COSIGN_PUBLIC_KEY }}
       OPS11X_IMAGE: "sinfallas/base-ops-11x:2.1.0@sha256:c093b7dc406272d95a5a1ce3ec904f253e8b311c2f52e31a859516980f799838"
     steps:
@@ -95,7 +95,7 @@ jobs:
             printf 'ops-11x standalone mode: require_qa11x_verdict=false\n'
             exit 0
           fi
-          docker run --rm --network none --cap-drop=ALL --read-only \
+          docker run --rm -i --network none --cap-drop=ALL --read-only \
             --security-opt=no-new-privileges:true \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
             -v "${GITHUB_WORKSPACE}:/work:ro" \
@@ -110,48 +110,93 @@ jobs:
             -e OPS11X_REQUIRE_HMAC \
             -e OPS11X_COSIGN_CERT_IDENTITY \
             -e OPS11X_COSIGN_CERT_OIDC_ISSUER \
-            -e OPS11X_ATTESTATION_HMAC_KEY \
-            -e OPS11X_FLEET_HMAC_KEY \
+            -e QA11X_ATTESTATION_HMAC_KEY \
+            -e FLEET_SIGNING_KEY \
             -e OPS11X_COSIGN_PUBLIC_KEY \
-            "${OPS11X_IMAGE}" -lc '
-              set -euo pipefail
-              if [ -n "${OPS11X_TOPOLOGY_PATH}" ] && [ -n "${OPS11X_APP_SLUG}" ] && [ -n "${OPS11X_IMAGE_DIGEST}" ]; then
-                cmd=(ops-11x gate
-                  --topology "${OPS11X_TOPOLOGY_PATH}"
-                  --target-app "${OPS11X_APP_SLUG}"
-                  --image-digest "${OPS11X_IMAGE_DIGEST}"
-                  --attestation "${QA11X_ATTESTATION_PATH}")
-                if [ -n "${OPS11X_DR_RECEIPT_PATH}" ]; then
-                  cmd+=(--dr-receipt "${OPS11X_DR_RECEIPT_PATH}")
-                fi
-                if [ -f "${QA11X_FLEET_LOCK_PATH}" ]; then
-                  cmd+=(--fleet-lock "${QA11X_FLEET_LOCK_PATH}")
-                fi
-                if [ -n "${OPS11X_ROLLBACK_DIGEST}" ]; then
-                  cmd+=(--rollback-digest "${OPS11X_ROLLBACK_DIGEST}")
-                fi
-                exec "${cmd[@]}"
-              fi
-              python3 -c "
-              import os, pathlib, sys
-              from engine._deploy_crypto import (
-                  is_hmac_required, read_strict_json_file,
-                  resolve_attestation_hmac_key, validate_attestation_fields,
-                  verify_attestation_sidecars,
-              )
-              p = pathlib.Path(os.environ[\"QA11X_ATTESTATION_PATH\"])
-              if p.is_symlink() or not p.is_file():
-                  sys.exit(\"BLOCKED: missing QA-11X attestation\")
-              raw, data = read_strict_json_file(p)
-              err = validate_attestation_fields(data)
-              if err:
-                  sys.exit(f\"BLOCKED: {err}\")
-              key = resolve_attestation_hmac_key()
-              if key is None and is_hmac_required():
-                  sys.exit(\"BLOCKED: OPS11X_REQUIRE_HMAC=1 requires attestation HMAC key\")
-              serr = verify_attestation_sidecars(p, raw, data, key)
-              if serr:
-                  sys.exit(f\"BLOCKED: {serr}\")
-              print(\"PASSED: QA-11X cryptographic attestation verified\")
-              "
-            '
+            "${OPS11X_IMAGE}" -s <<'OPS11X_GATE_SH'
+          set -euo pipefail
+          if [ -n "${OPS11X_TOPOLOGY_PATH}" ] && [ -n "${OPS11X_APP_SLUG}" ] && [ -n "${OPS11X_IMAGE_DIGEST}" ]; then
+            cmd=(ops-11x gate
+              --topology "${OPS11X_TOPOLOGY_PATH}"
+              --target-app "${OPS11X_APP_SLUG}"
+              --image-digest "${OPS11X_IMAGE_DIGEST}"
+              --attestation "${QA11X_ATTESTATION_PATH}")
+            if [ -n "${OPS11X_DR_RECEIPT_PATH}" ]; then
+              cmd+=(--dr-receipt "${OPS11X_DR_RECEIPT_PATH}" --backup-verified)
+            fi
+            if [ -f "${QA11X_FLEET_LOCK_PATH}" ]; then
+              cmd+=(--fleet-lock "${QA11X_FLEET_LOCK_PATH}")
+            fi
+            if [ -n "${OPS11X_ROLLBACK_DIGEST}" ]; then
+              cmd+=(--rollback-digest "${OPS11X_ROLLBACK_DIGEST}")
+            fi
+            exec "${cmd[@]}"
+          fi
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+          import sys
+
+          from engine._deploy_crypto import (
+              is_hmac_required,
+              read_strict_json_file,
+              resolve_attestation_hmac_key,
+              resolve_fleet_hmac_key,
+              validate_attestation_fields,
+              validate_fleet_lock_data,
+              verify_attestation_sidecars,
+              verify_fleet_lock_sidecars,
+          )
+
+          def fail(msg):
+              print(f"BLOCKED: {msg}", file=sys.stderr)
+              sys.exit(1)
+
+          att_path = pathlib.Path(os.environ.get("QA11X_ATTESTATION_PATH", ".agents/artifacts/pr_verdict_attestation.json"))
+          fleet_path = pathlib.Path(os.environ.get("QA11X_FLEET_LOCK_PATH", "dist/fleet.lock.json"))
+          target_digest = os.environ.get("OPS11X_IMAGE_DIGEST", "").strip()
+          if att_path.is_symlink() or not att_path.is_file():
+              fail(f"missing or symlink QA-11X attestation at {att_path}")
+          raw_bytes, data = read_strict_json_file(att_path)
+          err = validate_attestation_fields(data)
+          if err:
+              fail(err)
+          hmac_key = resolve_attestation_hmac_key()
+          if hmac_key is None and is_hmac_required():
+              fail("OPS11X_REQUIRE_HMAC=1 requires attestation HMAC key")
+          side_err = verify_attestation_sidecars(att_path, raw_bytes, data, hmac_key)
+          if side_err:
+              fail(side_err)
+          if fleet_path.exists() or fleet_path.is_symlink():
+              lock_bytes, lock_data = read_strict_json_file(fleet_path)
+              if target_digest:
+                  lock_err = validate_fleet_lock_data(lock_data, target_digest)
+                  if lock_err:
+                      fail(lock_err)
+              elif (
+                  not isinstance(lock_data, dict)
+                  or lock_data.get("schema_version") != "1.0"
+                  or not isinstance(lock_data.get("images"), list)
+                  or not lock_data.get("images")
+              ):
+                  fail("invalid fleet.lock.json schema")
+              else:
+                  for entry in lock_data["images"]:
+                      if (
+                          not isinstance(entry, dict)
+                          or not re.fullmatch(r"sha256:[a-f0-9]{64}", str(entry.get("digest", "")))
+                          or entry.get("certified") is not True
+                      ):
+                          fail("fleet.lock.json entries require certified=true and sha256:<64-hex> digest")
+              fleet_key, req_hmac = resolve_fleet_hmac_key()
+              if is_hmac_required():
+                  if fleet_key is None:
+                      fail("OPS11X_REQUIRE_HMAC=1 requires fleet HMAC key")
+                  req_hmac = True
+              fl_err = verify_fleet_lock_sidecars(fleet_path, lock_bytes, fleet_key, req_hmac)
+              if fl_err:
+                  fail(fl_err)
+          print("PASSED: QA-11X canonical cryptographic attestation verified via ops-11x SSOT")
+          PY
+          OPS11X_GATE_SH

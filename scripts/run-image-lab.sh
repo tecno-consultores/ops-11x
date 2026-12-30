@@ -24,7 +24,7 @@ TRIVY_OK="false"
 
 readonly REQUIRED_BINARIES_COUNT=13
 # shellcheck disable=SC2016
-readonly RUNTIME_PROBE_CMD='set -euo pipefail; test "$(id -u)" != "0" && test ! -e /var/run/docker.sock && sha256sum -c /opt/ops11x/bin.sha256sums >/dev/null && tofu version >/dev/null && tflint --version >/dev/null && sops --version >/dev/null && age --version >/dev/null && conftest --version >/dev/null && trivy --version >/dev/null && restic version >/dev/null && zstd --version >/dev/null && cosign version >/dev/null && squawk --version >/dev/null && gitleaks version >/dev/null && greenmask --version >/dev/null && ops-11x version --json >/dev/null && python3 -c "import json; d=json.load(open(\"/opt/ops11x/tool-versions.json\")); assert d[\"schema_version\"]==\"1.0.0\" and d[\"tools\"].get(\"ops-11x\")"'
+readonly RUNTIME_PROBE_CMD='set -euo pipefail; test "$(id -u)" != "0" && test ! -e /var/run/docker.sock && sha256sum -c /opt/ops11x/bin.sha256sums >/dev/null && command -v ssh >/dev/null && tofu version >/dev/null && tflint --version >/dev/null && sops --version >/dev/null && age --version >/dev/null && conftest --version >/dev/null && trivy --version >/dev/null && restic version >/dev/null && zstd --version >/dev/null && cosign version >/dev/null && squawk --version >/dev/null && gitleaks version >/dev/null && greenmask --version >/dev/null && ops-11x version --json >/dev/null && python3 -c "import json; d=json.load(open(\"/opt/ops11x/tool-versions.json\")); assert d[\"schema_version\"]==\"1.0.0\" and d[\"tools\"].get(\"ops-11x\")"'
 
 usage() {
   cat <<'EOF'

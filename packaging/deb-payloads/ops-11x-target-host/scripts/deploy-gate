@@ -13,18 +13,19 @@ FLEET_LOCK_PATH="${OPS11X_FLEET_LOCK_PATH:-}"
 DRY_RUN="${OPS11X_DRY_RUN:-0}"
 REMOVE_ORPHANS="${OPS11X_REMOVE_ORPHANS:-0}"
 COMPOSE_ROOTS="${OPS11X_COMPOSE_ROOTS:-/srv:/opt:/etc/ops-11x}"
-LOCK_DIR="${OPS11X_LOCK_DIR:-/run/ops-11x}"
+LOCK_DIR="${OPS11X_LOCK_DIR:-/run/ops-11x/deploy}"
 COMPOSE_BIN="${OPS11X_COMPOSE_BIN:-docker}"
 ZSTD_BIN="${OPS11X_ZSTD_BIN:-zstd}"
 DEPLOY_TIMEOUT="${OPS11X_DEPLOY_TIMEOUT:-300}"
 MAX_ARCHIVE_BYTES="${OPS11X_MAX_ARCHIVE_BYTES:-2147483648}"
-USE_SUDO_EXEC="${OPS11X_USE_SUDO_EXEC:-0}"
+USE_SUDO_EXEC="${OPS11X_USE_SUDO_EXEC:-auto}"
 EXEC_HELPER="${OPS11X_DEPLOY_EXEC_HELPER:-/usr/local/lib/ops-11x/deploy-gate-exec}"
 CMD_REGEX='^(deploy|rollback) ([a-z0-9][a-z0-9-]{0,62}) (sha256:[a-f0-9]{64})$'
 ZSTD_CMD_REGEX='^(deploy-zstd) ([a-z0-9][a-z0-9-]{0,62}) (sha256:[a-f0-9]{64}) (sha256:[a-f0-9]{64})$'
 SERVICE_REGEX='^[a-z0-9][a-z0-9_.-]*$'
 REPO_REGEX='^[a-z0-9][a-z0-9._/:@-]{1,254}$'
-readonly APPS_DIR LOG_FILE FLEET_LOCK_PATH DRY_RUN REMOVE_ORPHANS COMPOSE_ROOTS LOCK_DIR COMPOSE_BIN ZSTD_BIN DEPLOY_TIMEOUT MAX_ARCHIVE_BYTES USE_SUDO_EXEC EXEC_HELPER CMD_REGEX ZSTD_CMD_REGEX SERVICE_REGEX REPO_REGEX
+SECRETS_PATH_REGEX='^/[A-Za-z0-9._/+-]+$'
+readonly APPS_DIR LOG_FILE FLEET_LOCK_PATH DRY_RUN REMOVE_ORPHANS COMPOSE_ROOTS LOCK_DIR COMPOSE_BIN ZSTD_BIN DEPLOY_TIMEOUT MAX_ARCHIVE_BYTES USE_SUDO_EXEC EXEC_HELPER CMD_REGEX ZSTD_CMD_REGEX SERVICE_REGEX REPO_REGEX SECRETS_PATH_REGEX
 
 json_escape() {
   local s="$1"
@@ -108,6 +109,39 @@ check_no_symlink_ancestors() {
     fi
   done
   return 0
+}
+
+check_no_symlink_readable_ancestors() {
+  local target="$1"
+  local probe=""
+  local part=""
+  local -a parts=()
+  IFS='/' read -r -a parts <<<"${target}"
+  for part in "${parts[@]}"; do
+    [ -n "${part}" ] || continue
+    probe="${probe}/${part}"
+    if [ -L "${probe}" ]; then
+      return 1
+    fi
+    if [ -d "${probe}" ] && [ ! -x "${probe}" ]; then
+      return 0
+    fi
+  done
+  return 0
+}
+
+should_use_sudo_exec() {
+  if [ "${USE_SUDO_EXEC}" = "1" ]; then
+    return 0
+  fi
+  if [ "${USE_SUDO_EXEC}" = "auto" ] && [ "$(id -u)" -ne 0 ]; then
+    case "${COMPOSE_BIN}" in
+      docker | /usr/bin/docker)
+        return 0
+        ;;
+    esac
+  fi
+  return 1
 }
 
 is_compose_root_allowed() {
@@ -376,7 +410,7 @@ execute_compose_deploy() {
     app_image="${image_repo}@${digest}"
   fi
 
-  if [ "${USE_SUDO_EXEC}" = "1" ]; then
+  if should_use_sudo_exec; then
     OPS11X_IMAGE_DIGEST="${digest}" \
       OPS11X_APP_IMAGE_REPO="${image_repo}" \
       OPS11X_APP_IMAGE="${app_image}" \
@@ -443,6 +477,10 @@ main() {
   case "${REMOVE_ORPHANS}" in
     0 | 1) ;;
     *) reject_command "invalid_remove_orphans_value" ;;
+  esac
+  case "${USE_SUDO_EXEC}" in
+    0 | 1 | auto) ;;
+    *) reject_command "invalid_use_sudo_exec_value" ;;
   esac
 
   local raw_cmd="${SSH_ORIGINAL_COMMAND:-}"
@@ -535,7 +573,14 @@ main() {
   fi
 
   if [ -n "${secrets_file}" ]; then
-    if [[ "${secrets_file}" != /* ]] || [[ "${secrets_file}" == *".."* ]] || ! check_no_symlink_ancestors "${secrets_file}" || [ ! -f "${secrets_file}" ]; then
+    if [[ ! "${secrets_file}" =~ ${SECRETS_PATH_REGEX} ]] || [[ "${secrets_file}" == *".."* ]]; then
+      reject_command "invalid_secrets_file"
+    fi
+    if should_use_sudo_exec; then
+      if ! check_no_symlink_readable_ancestors "${secrets_file}"; then
+        reject_command "invalid_secrets_file"
+      fi
+    elif ! check_no_symlink_ancestors "${secrets_file}" || [ ! -f "${secrets_file}" ]; then
       reject_command "invalid_secrets_file"
     fi
   fi
@@ -558,7 +603,7 @@ main() {
   local zstd_tmp=""
   if [ "${action}" = "deploy-zstd" ]; then
     local stage_dir="${TMPDIR:-/tmp}"
-    if [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
+    if [ ! -L "${LOCK_DIR}" ] && [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
       stage_dir="${LOCK_DIR}"
     fi
     zstd_tmp="$(mktemp "${stage_dir}/ops11x-zstd-${app}.XXXXXX")"
@@ -568,8 +613,11 @@ main() {
   fi
 
   log_event "deploy_gate_executing" "${action}" "${app}" "${digest}"
-  if command -v flock >/dev/null 2>&1 && [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
+  if command -v flock >/dev/null 2>&1 && [ ! -L "${LOCK_DIR}" ] && [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
     local lock_file="${LOCK_DIR}/ops-11x-deploy-${app}.lock"
+    if [ -L "${lock_file}" ]; then
+      reject_command "symlink_lock_file"
+    fi
     (
       flock -n 9 || reject_command "deploy_already_in_progress"
       execute_compose_deploy "${action}" "${app}" "${digest}" "${compose_file}" "${service_name}" "${image_repo}" "${secrets_file}" "${zstd_tmp}"

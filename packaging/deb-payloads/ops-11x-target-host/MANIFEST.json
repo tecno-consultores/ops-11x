@@ -65,7 +65,7 @@
       "destination": "/etc/ops-11x/authorized_keys.template",
       "mode": "0640",
       "owner": "root",
-      "group": "ops-deploy",
+      "group": "root",
       "conffile": true
     },
     {
@@ -127,6 +127,14 @@
     {
       "source": "files/ops-11x-restic-backup.timer",
       "destination": "/usr/lib/systemd/system/ops-11x-restic-backup.timer",
+      "mode": "0644",
+      "owner": "root",
+      "group": "root",
+      "conffile": false
+    },
+    {
+      "source": "files/ops-11x.tmpfiles.conf",
+      "destination": "/usr/lib/tmpfiles.d/ops-11x.conf",
       "mode": "0644",
       "owner": "root",
       "group": "root",

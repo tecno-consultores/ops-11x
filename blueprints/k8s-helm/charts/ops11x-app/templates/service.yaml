@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: MIT
 # REQ-060 / REQ-116: Internal ClusterIP Service (zero NodePort/LoadBalancer direct exposure).
+{{- if ne (default "ClusterIP" .Values.service.type) "ClusterIP" }}
+{{- fail "OPS-ZERO-EXPOSURE-01: service.type must be ClusterIP (NodePort/LoadBalancer forbidden)" }}
+{{- end }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -8,7 +11,7 @@ metadata:
   labels:
     {{- include "ops11x-app.labels" . | nindent 4 }}
 spec:
-  type: ClusterIP
+  type: {{ default "ClusterIP" .Values.service.type }}
   selector:
     {{- include "ops11x-app.selectorLabels" . | nindent 4 }}
   ports:

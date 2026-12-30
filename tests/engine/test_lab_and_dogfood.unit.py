@@ -334,3 +334,56 @@ def test_c01_lab_adversarial_mutants_and_sidecar_tampering_fail_closed(
         )["verdict"]
         == "NO_GO"
     )
+
+
+def test_aud5_005_nominal_v20_github_fixture_and_zero_orphan_lab_dirs(
+    tmp_path: Path,
+) -> None:
+    """AUD5-005: Wire nominal-v20-github into lab tests & verify every tests/lab/* dir is exercised."""
+    from datetime import UTC, datetime
+
+    gh_dir = LAB_ROOT / "nominal-v20-github"
+    info = inspect_workspace_topology(gh_dir)
+    assert info["schema_version"] == "2.0"
+    assert info["client"] == "acme-v20-gh"
+    assert info["provider"] == "ssh_existing"
+    assert info["artifact_profile"] == "ghcr"
+    assert info["stateful"] is True
+    assert info["require_qa11x_verdict"] is False
+    assert audit_workspace(gh_dir)["runs"][0]["results"] == []
+
+    dr_receipt = tmp_path / "dr_receipt.json"
+    dr_receipt.write_text(
+        json.dumps(
+            {
+                "status": "PASSED",
+                "backup_sha256": "85751f9af446c134c026868b32e38a75e1819ed0c7e51f35d3bef46cac344569",
+                "verified_at_utc": datetime.now(UTC).isoformat(),
+            }
+        ),
+        encoding="utf-8",
+    )
+    verdict = evaluate_deploy_gate(
+        DeployGateRequest(
+            topology_path=gh_dir / "client-topology.yaml",
+            target_app="acme-v20-gh",
+            image_digest=DIGEST_NOMINAL,
+            rollback_digest=DIGEST_PREV,
+            backup_verified=True,
+            dr_receipt_path=dr_receipt,
+        )
+    )
+    assert verdict["verdict"] == "GO"
+
+    rb = generate_release_runbook(gh_dir / "client-topology.yaml", verdict)
+    assert rb["metadata"]["live_mutations_executed"] == 0
+    assert rb["metadata"]["trigger_mode"] == "ssh_forced_command"
+    assert "--observed-file" in rb["metadata"]["post_deploy_verify_cmd"]
+
+    lab_runner = (REPO_ROOT / "scripts" / "run_ops_lab_scenarios.py").read_text(
+        encoding="utf-8"
+    )
+    lab_subdirs = sorted(p.name for p in LAB_ROOT.iterdir() if p.is_dir())
+    for dirname in lab_subdirs:
+        assert dirname in lab_runner, f"Orphan lab fixture directory: {dirname}"
+    assert '"scenarios_passed": scenarios_passed' in lab_runner

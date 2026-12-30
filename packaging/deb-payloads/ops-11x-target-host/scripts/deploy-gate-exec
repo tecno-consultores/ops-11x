@@ -12,6 +12,7 @@ readonly ZSTD_BIN="${OPS11X_ZSTD_BIN:-zstd}"
 readonly SLUG_RE='^[a-z0-9][a-z0-9-]{0,62}$'
 readonly DIGEST_RE='^sha256:[a-f0-9]{64}$'
 readonly SERVICE_RE='^[a-z0-9][a-z0-9_.-]*$'
+readonly SECRETS_PATH_RE='^/[A-Za-z0-9._/+-]+$'
 
 fail() {
   printf '{"event":"deploy_gate_exec_rejected","reason":"%s"}\n' "$1" >&2
@@ -91,7 +92,7 @@ main() {
   [ -f "${compose_file}" ] || fail "missing_compose_file"
 
   if [ -n "${secrets_file}" ]; then
-    [[ "${secrets_file}" == /* ]] && [[ "${secrets_file}" != *".."* ]] || fail "invalid_secrets_file"
+    [[ "${secrets_file}" =~ ${SECRETS_PATH_RE} ]] && [[ "${secrets_file}" != *".."* ]] || fail "invalid_secrets_file"
     check_no_symlink_ancestors "${secrets_file}" && [ -f "${secrets_file}" ] || fail "invalid_secrets_file"
   fi
 

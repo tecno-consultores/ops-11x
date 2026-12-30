@@ -86,30 +86,6 @@ services:
       - .:/app
     working_dir: /app
 
-  qa-trivy:
-    image: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
-    hostname: ops11x_qa_trivy
-    pull_policy: if_not_present
-    mem_limit: 1g
-    restart: "no"
-    cpus: "${QA_CPU_LIMIT:-2.0}"
-    pids_limit: 128
-    network_mode: none
-    read_only: true
-    user: "${QA_UID:-1000}:${QA_GID:-1000}"
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev
-    environment:
-      HOME: /tmp
-      TRIVY_CACHE_DIR: /tmp/.trivycache
-    volumes:
-      - .:/app:ro
-    working_dir: /app
-
   qa-ops-tools:
     profiles:
       - ops-tools
@@ -214,4 +190,30 @@ services:
       HOME: /tmp
     volumes:
       - .:/app:ro
+    working_dir: /app
+
+  qa-kubeconform:
+    profiles:
+      - extra-qa
+    image: ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc9495e9fc5f92293d4ff3b7e1b30f5611823c
+    hostname: ops11x_qa_kubeconform
+    pull_policy: if_not_present
+    mem_limit: 512m
+    restart: "no"
+    cpus: "${QA_CPU_LIMIT:-2.0}"
+    pids_limit: 128
+    network_mode: none
+    read_only: true
+    user: "${QA_UID:-1000}:${QA_GID:-1000}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    environment:
+      HOME: /tmp
+    volumes:
+      - .:/app:ro
+      - "${QA_KUBECONFORM_SCHEMAS_DIR:-/tmp}:/schemas:ro"
     working_dir: /app

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Tecno Consultores
-// REQ-110: Offline ESLint flat config over compiled CommonJS dist/src/**/*.js (zero extra npm deps).
+// REQ-110: Offline ESLint flat config over compiled CommonJS **/dist/src/**/*.js (zero extra npm deps).
 
 export default [
   {
-    files: ["dist/src/**/*.js"],
+    files: ["**/dist/src/**/*.js"],
     languageOptions: {
       ecmaVersion: 2024,
       sourceType: "commonjs",

@@ -34,6 +34,7 @@ from engine._drift_ssrf import (
     check_literal_ip,
     validate_safe_ro_url,
 )
+from engine._fs_safe import read_regular_nofollow_bytes
 from engine._sarif_rules import (
     SEVERITY_TO_LEVEL,
     SEVERITY_TO_SCORE,
@@ -362,31 +363,35 @@ def _sanitize_drift_uri(raw_uri: str) -> str:
     return http_uri if http_uri else (clean.lstrip("/") or "drift")
 
 
-def _validate_snapshot_file(snapshot_path: Path | None) -> Path:
+def _read_snapshot_text(snapshot_path: Path) -> str:
+    try:
+        raw = read_regular_nofollow_bytes(snapshot_path, max_bytes=_MAX_SNAPSHOT_BYTES)
+        return raw.decode("utf-8")
+    except FileNotFoundError as exc:
+        raise DriftAuditError(
+            f"Observed state file missing or symlink rejected: {snapshot_path}"
+        ) from exc
+    except (ValueError, OSError, UnicodeDecodeError) as exc:
+        if "SEC-PATH-01" in str(exc):
+            raise DriftAuditError(
+                f"Observed state file missing or symlink rejected: {snapshot_path}"
+            ) from exc
+        raise DriftAuditError(f"Observed state snapshot unreadable: {exc}") from exc
+
+
+def _load_offline_snapshot(snapshot_path: Path | None) -> tuple[str, dict[str, Any]]:
     if snapshot_path is None:
         raise DriftAuditError(
             "observed_state_path is required in offline mode (allow_live_ro=false)"
         )
-    if snapshot_path.is_symlink() or not snapshot_path.is_file():
-        raise DriftAuditError(
-            f"Observed state file missing or symlink rejected: {snapshot_path}"
-        )
-    if snapshot_path.stat().st_size > _MAX_SNAPSHOT_BYTES:
-        raise DriftAuditError(
-            f"Observed state snapshot exceeds {_MAX_SNAPSHOT_BYTES} byte limit"
-        )
-    return snapshot_path
-
-
-def _load_offline_snapshot(snapshot_path: Path | None) -> tuple[str, dict[str, Any]]:
-    valid_path = _validate_snapshot_file(snapshot_path)
+    raw = _read_snapshot_text(snapshot_path)
     try:
-        parsed = strict_json_loads(valid_path.read_text(encoding="utf-8"))
+        parsed = strict_json_loads(raw)
     except ValueError as exc:
         raise DriftAuditError(f"Invalid observed state JSON: {exc}") from exc
     if not isinstance(parsed, dict):
         raise DriftAuditError("Observed state snapshot must be a JSON object")
-    raw_target = str(parsed.get("target") or valid_path.name)
+    raw_target = str(parsed.get("target") or snapshot_path.name)
     return _sanitize_drift_uri(raw_target), parsed
 
 

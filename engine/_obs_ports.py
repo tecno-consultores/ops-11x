@@ -113,9 +113,13 @@ def is_unsafe_ai_host(host: str) -> bool:
     return _is_public_routable_ip(target)
 
 
+def _is_ascii_digits(text: str) -> bool:
+    return text.isascii() and text.isdigit()
+
+
 def _port_range_hits(token: str, target_ports: frozenset[int]) -> bool:
     start_s, _, end_s = token.partition("-")
-    if not (start_s.isdigit() and end_s.isdigit()):
+    if not (_is_ascii_digits(start_s) and _is_ascii_digits(end_s)):
         return False
     lo, hi = int(start_s), int(end_s)
     return any(lo <= port <= hi for port in target_ports)
@@ -129,7 +133,7 @@ def token_hits_port(raw: Any, target_ports: frozenset[int]) -> bool:
     var_default = _extract_var_default(token)
     if var_default is not None:
         token = var_default.strip()
-    if token.isdigit():
+    if _is_ascii_digits(token):
         return int(token) in target_ports
     return "-" in token and _port_range_hits(token, target_ports)
 

@@ -47,6 +47,8 @@ jobs:
           docker pull aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
           docker pull helmunittest/helm-unittest:4.3.2-1.3.0@sha256:417b0cd795f7448a0489d4434997b032074a8c89268abc35f37a334621dd224e
           docker pull rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+          docker pull ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+          docker pull ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc9495e9fc5f92293d4ff3b7e1b30f5611823c
 
       - name: Pre-fetch pinned @sinfallas/mcp-qa-11x CLI into ephemeral offline cache
         run: |
@@ -58,12 +60,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "${HOME}/.cache/qa-11x-trivy"
-          docker run --rm --restart=no --cap-drop=ALL --security-opt=no-new-privileges:true \
+          docker run --rm --restart=no --read-only --cap-drop=ALL --security-opt=no-new-privileges:true \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
             -u "$(id -u):$(id -g)" -e HOME=/tmp -e TRIVY_CACHE_DIR=/cache \
             -v "${HOME}/.cache/qa-11x-trivy:/cache:rw" \
             aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
             image --download-db-only
-          docker run --rm --restart=no --cap-drop=ALL --security-opt=no-new-privileges:true \
+          docker run --rm --restart=no --read-only --cap-drop=ALL --security-opt=no-new-privileges:true \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
             -u "$(id -u):$(id -g)" -e HOME=/tmp -e TRIVY_CACHE_DIR=/cache \
             -v "${HOME}/.cache/qa-11x-trivy:/cache:rw" \
             aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
@@ -73,18 +77,19 @@ jobs:
         run: |
           set -euo pipefail
           make qa-lint
-          ./scripts/auditar-infra.sh --static-only
+          ./scripts/auditar-infra.sh
 
       - name: Run Rule Zero unit, SDK InMemoryTransport, and 9/9 BATS/kcov suites (Python 3.15)
         run: |
           set -euo pipefail
           make qa-unit
 
-      - name: Run real-world integration, Helm, OpenTofu/TFLint/Conftest, PG17 DR, offline lab, image lab, specs, and certify
+      - name: Run real-world integration, Helm, payloads syntax, OpenTofu/TFLint/Conftest, PG17 DR, offline lab, image lab, specs, and certify
         run: |
           set -euo pipefail
           make qa-integration
-          make qa-helm
+          QA_OFFLINE=0 make qa-helm
+          make qa-payloads
           make qa-tofu
           make qa-dr
           make qa-lab
@@ -114,11 +119,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Verify pure-stdlib compilation and full CLI chain on Python 3.12
+      - name: Verify pure-stdlib compilation, unit suite, and full CLI chain on Python 3.12
         run: |
           set -euo pipefail
           python3 -m compileall -q engine/ mutmut_gates.py
+          python3 -m venv /tmp/ops11x-p312-venv
+          /tmp/ops11x-p312-venv/bin/pip install --quiet --no-cache-dir pytest==8.3.5
+          /tmp/ops11x-p312-venv/bin/pytest -q --tb=short \
+            -o addopts="--import-mode=importlib --strict-markers" \
+            -m "not integration" tests/engine
           python3 -m engine.cli version --json
           python3 -m engine.cli inspect --workspace tests/lab/virgin --json
-          python3 -m engine.cli audit --workspace blueprints/ --json
+          python3 -m engine.cli audit --workspace blueprints/ --full --json
           python3 -m engine.cli bootstrap --target /tmp/ops11x-p312-boot --client acme-p312 --provider ssh_existing --profile ghcr --forge github_actions --json

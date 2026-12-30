@@ -16,6 +16,7 @@ from engine._deploy_cosign import (
     run_cosign_verify_blob,
     validate_cosign_doc,
 )
+from engine._fs_safe import read_regular_nofollow_bytes
 
 DIGEST_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -26,6 +27,7 @@ _FLEET_HMAC_ENV = "FLEET_SIGNING_KEY"
 _REQUIRE_HMAC_ENV = "OPS11X_REQUIRE_HMAC"
 _ALLOW_UNSIGNED_ENV = "OPS11X_ALLOW_UNSIGNED_ATTESTATION"
 _MAX_STRICT_JSON_BYTES = 10 * 1024 * 1024
+_MAX_SIDECAR_BYTES = 1 * 1024 * 1024
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -51,12 +53,8 @@ def strict_json_loads(raw_text: str) -> Any:
 
 
 def read_strict_json_file(path: Path) -> tuple[bytes, Any]:
-    """Read raw bytes and parse JSON fail-closed (no symlinks, size cap, no duplicate keys)."""
-    if path.is_symlink():
-        raise ValueError(f"SEC-PATH-01 symlink rejected: {path.name}")
-    if path.is_file() and path.stat().st_size > _MAX_STRICT_JSON_BYTES:
-        raise ValueError(f"JSON file exceeds {_MAX_STRICT_JSON_BYTES} byte limit")
-    raw_bytes = path.read_bytes()
+    """Read raw bytes and parse JSON fail-closed via O_NOFOLLOW + fstat(fd)."""
+    raw_bytes = read_regular_nofollow_bytes(path, max_bytes=_MAX_STRICT_JSON_BYTES)
     parsed = strict_json_loads(raw_bytes.decode("utf-8"))
     return raw_bytes, parsed
 
@@ -148,13 +146,14 @@ def _sidecar_path(artifact_path: Path, suffix: str) -> Path:
 
 
 def _read_sidecar_text(sidecar: Path) -> tuple[str | None, str | None]:
-    if sidecar.is_symlink():
-        return None, f"SEC-PATH-01 symlink sidecar rejected: {sidecar.name}"
-    if not sidecar.exists():
-        return None, None
     try:
-        return sidecar.read_text(encoding="utf-8"), None
-    except (OSError, UnicodeDecodeError) as exc:
+        raw = read_regular_nofollow_bytes(sidecar, max_bytes=_MAX_SIDECAR_BYTES)
+        return raw.decode("utf-8"), None
+    except FileNotFoundError:
+        return None, None
+    except (ValueError, OSError, UnicodeDecodeError) as exc:
+        if "SEC-PATH-01 symlink" in str(exc):
+            return None, f"SEC-PATH-01 symlink sidecar rejected: {sidecar.name}"
         return None, f"Unreadable sidecar {sidecar.name}: {exc}"
 
 

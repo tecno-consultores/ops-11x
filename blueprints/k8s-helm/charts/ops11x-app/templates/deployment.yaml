@@ -22,7 +22,7 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      serviceAccountName: {{ include "ops11x-app.fullname" . }}
+      serviceAccountName: {{ include "ops11x-app.serviceAccountName" . }}
       automountServiceAccountToken: false
       hostNetwork: false
       hostPID: false

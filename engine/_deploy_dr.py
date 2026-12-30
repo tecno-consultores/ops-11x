@@ -4,14 +4,15 @@
 
 from __future__ import annotations
 
-import stat
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from engine._deploy_crypto import HEX64_RE, read_strict_json_file
+from engine._fs_safe import assert_no_symlink_ancestors, read_regular_nofollow_bytes
 
 _DR_RECEIPT_MAX_AGE_S = 24 * 60 * 60
+_MAX_SECRET_KEY_BYTES = 16 * 1024
 
 
 def exists_file_or_symlink(path: Path) -> bool:
@@ -89,36 +90,27 @@ def _is_unsafe_key_raw_path(raw_path: str) -> bool:
     return "\x00" in raw_path or ".." in Path(raw_path).parts
 
 
-def _validate_secret_key_path(raw_path: str) -> Path:
-    if _is_unsafe_key_raw_path(raw_path):
-        raise ValueError(f"SEC-PATH-01 unsafe key file path: {raw_path}")
-    key_path = Path(raw_path)
-    if key_path.is_symlink() or not key_path.is_file():
-        raise ValueError(
-            f"SEC-PATH-01 key file must be a regular non-symlink file: {raw_path}"
-        )
-    if stat.S_IMODE(key_path.stat().st_mode) & 0o077:
-        raise ValueError(f"Key file permissions must be 0600 or stricter: {raw_path}")
-    return key_path
-
-
 def read_secret_key_file(raw_path: str | None) -> str | None:
-    """Read an HMAC secret key file enforcing regular non-symlink file and mode <= 0600."""
+    """Read an HMAC secret key file atomically via O_NOFOLLOW + fstat(fd) enforcing mode <= 0600."""
     if not raw_path:
         return None
-    key_path = _validate_secret_key_path(raw_path)
-    secret = key_path.read_text(encoding="utf-8").strip()
+    if _is_unsafe_key_raw_path(raw_path):
+        raise ValueError(f"SEC-PATH-01 unsafe key file path: {raw_path}")
+    try:
+        raw_bytes = read_regular_nofollow_bytes(
+            Path(raw_path),
+            max_bytes=_MAX_SECRET_KEY_BYTES,
+            require_mode_0600=True,
+            check_ancestors=True,
+        )
+    except FileNotFoundError as exc:
+        raise ValueError(
+            f"SEC-PATH-01 key file must be a regular non-symlink file: {raw_path}"
+        ) from exc
+    secret = raw_bytes.decode("utf-8").strip()
     if not secret:
         raise ValueError(f"Key file is empty: {raw_path}")
     return secret
-
-
-def _assert_no_symlink_ancestors(target: Path) -> None:
-    probe = Path(target.anchor) if target.is_absolute() else Path(".")
-    for part in target.parts[1:] if target.is_absolute() else target.parts:
-        probe = probe / part
-        if probe.is_symlink():
-            raise ValueError(f"SEC-PATH-01 symlink in path rejected: {part}")
 
 
 def validate_safe_output_path(raw_output: str) -> Path:
@@ -129,5 +121,5 @@ def validate_safe_output_path(raw_output: str) -> Path:
     out_path = Path(cleaned)
     if ".." in out_path.parts:
         raise ValueError(f"SEC-PATH-01 path traversal rejected: {raw_output}")
-    _assert_no_symlink_ancestors(out_path)
+    assert_no_symlink_ancestors(out_path)
     return out_path

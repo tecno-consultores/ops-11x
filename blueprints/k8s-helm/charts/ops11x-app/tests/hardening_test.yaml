@@ -7,6 +7,7 @@ templates:
   - templates/namespace.yaml
   - templates/serviceaccount.yaml
   - templates/deployment.yaml
+  - templates/service.yaml
   - templates/ingress.yaml
   - templates/middleware.yaml
   - templates/networkpolicy.yaml
@@ -165,3 +166,115 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+
+  - it: omits Traefik middleware annotation on Ingress when createTraefikMiddleware is false
+    template: templates/ingress.yaml
+    set:
+      ingress.createTraefikMiddleware: false
+    asserts:
+      - notExists:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
+
+  - it: omits Traefik Middleware CRD when createTraefikMiddleware is false
+    template: templates/middleware.yaml
+    set:
+      ingress.createTraefikMiddleware: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: omits datastore egress rule when networkPolicy.datastorePorts is empty (DNS only)
+    template: templates/networkpolicy.yaml
+    set:
+      networkPolicy.datastorePorts: []
+    asserts:
+      - lengthEqual:
+          path: spec.egress
+          count: 1
+      - equal:
+          path: spec.egress[0].to[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]
+          value: kube-system
+
+  - it: truncates Middleware name to DNS-1123 <= 63 chars for 55-char fullnameOverride
+    template: templates/middleware.yaml
+    release:
+      namespace: prod-billing
+    set:
+      fullnameOverride: "a12345678901234567890123456789012345678901-456789012345"
+    asserts:
+      - equal:
+          path: metadata.name
+          value: "a12345678901234567890123456789012345678901-ops11x-oshp-headers"
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+
+  - it: truncates NetworkPolicy name to DNS-1123 <= 63 chars for 55-char fullnameOverride
+    template: templates/networkpolicy.yaml
+    release:
+      namespace: prod-billing
+    set:
+      fullnameOverride: "a12345678901234567890123456789012345678901-456789012345"
+    asserts:
+      - equal:
+          path: metadata.name
+          value: "a12345678901234567890123456789012345678901-4567890-default-deny"
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+
+  - it: wires Ingress Traefik middleware annotation to truncated Middleware name for 55-char fullnameOverride
+    template: templates/ingress.yaml
+    release:
+      namespace: prod-billing
+    set:
+      fullnameOverride: "a12345678901234567890123456789012345678901-456789012345"
+    asserts:
+      - equal:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
+          value: "prod-billing-a12345678901234567890123456789012345678901-ops11x-oshp-headers@kubernetescrd"
+
+  - it: omits ServiceAccount when serviceAccount.create is false
+    template: templates/serviceaccount.yaml
+    set:
+      serviceAccount.create: false
+      serviceAccount.name: prebuilt-ops11x-sa
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: honors explicit serviceAccount.name on Deployment when serviceAccount.create is false
+    template: templates/deployment.yaml
+    set:
+      serviceAccount.create: false
+      serviceAccount.name: prebuilt-ops11x-sa
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: prebuilt-ops11x-sa
+
+  - it: renders ClusterIP Service by default
+    template: templates/service.yaml
+    release:
+      name: billing
+      namespace: prod-billing
+    asserts:
+      - isKind:
+          of: Service
+      - equal:
+          path: metadata.name
+          value: billing-ops11x-app
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - equal:
+          path: spec.ports[0].port
+          value: 8080
+
+  - it: rejects LoadBalancer or NodePort service.type fail-closed (OPS-ZERO-EXPOSURE-01)
+    template: templates/service.yaml
+    set:
+      service.type: LoadBalancer
+    asserts:
+      - failedTemplate:
+          errorMessage: "OPS-ZERO-EXPOSURE-01: service.type must be ClusterIP (NodePort/LoadBalancer forbidden)"

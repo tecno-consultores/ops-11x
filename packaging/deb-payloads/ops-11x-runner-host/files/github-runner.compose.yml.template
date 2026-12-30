@@ -15,12 +15,12 @@ services:
     mem_limit: 1g
     pids_limit: 256
     restart: unless-stopped
+    # LABELS (e.g. self-hosted,linux,x64,<client>-lan) is supplied via github-runner.env (env_file) so environment: does not override it.
     env_file:
       - "${OPS11X_RUNNER_ENV_FILE:-/etc/ops-11x/runner/github-runner.env}"
     environment:
       EPHEMERAL: "true"
       DISABLE_AUTO_UPDATE: "true"
-      LABELS: "${RUNNER_LABELS:-self-hosted,linux,x64,client-lan}"
       RUNNER_WORKDIR: "/run/runner-work"
       OPS11X_DEPLOY_KEY_FILE: "/run/secrets/ops11x_deploy_key"
       OPS11X_KNOWN_HOSTS_FILE: "/run/secrets/ops11x_known_hosts"

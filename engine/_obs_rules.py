@@ -93,6 +93,8 @@ def _is_forbidden_sock_path(raw: str) -> bool:
     if not path_part:
         return False
     norm = posixpath.normpath(path_part)
+    if norm.startswith("//"):
+        norm = "/" + norm.lstrip("/")
     return "docker.sock" in norm or norm in _FORBIDDEN_SOCK_DIRS
 
 

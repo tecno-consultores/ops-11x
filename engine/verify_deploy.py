@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import argparse
 import http.client
-import os
 import re
 import ssl
 import sys
@@ -33,6 +32,7 @@ from engine._drift_ssrf import (
     build_operator_allowlist,
     validate_safe_ro_url,
 )
+from engine._fs_safe import write_regular_nofollow_text
 from engine._topology_schema import TopologyValidationError
 from engine._verify_checks import (
     check_backup_evidence,
@@ -192,14 +192,9 @@ def _write_markdown_out(path: Path | None, markdown: str) -> str | None:
         return None
     try:
         safe = validate_safe_output_path(str(path))
+        write_regular_nofollow_text(safe, markdown, mode=0o600)
     except ValueError as exc:
         raise VerifyDeployError(str(exc)) from exc
-    safe.parent.mkdir(parents=True, exist_ok=True)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
-    fd = os.open(safe, flags, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(markdown)
-    os.chmod(safe, 0o600)
     return str(safe)
 
 

@@ -174,12 +174,16 @@ def check_http_observation(http_obs: dict[str, Any]) -> tuple[bool, list[str]]:
     return not errors, errors
 
 
+def _is_ascii_digits(text: str) -> bool:
+    return text.isascii() and text.isdigit()
+
+
 def _parse_port_string(raw: str) -> tuple[str, int] | None:
     text = raw.strip().split("/", 1)[0]
     if ":" not in text:
         return None
     host_part, port_part = text.rsplit(":", 1)
-    if not port_part.isdigit():
+    if not _is_ascii_digits(port_part):
         return None
     return host_part.strip(), int(port_part)
 
@@ -187,7 +191,7 @@ def _parse_port_string(raw: str) -> tuple[str, int] | None:
 def _parse_int_port(raw_port: Any) -> int | None:
     if type(raw_port) is int:
         return raw_port
-    if isinstance(raw_port, str) and raw_port.strip().isdigit():
+    if isinstance(raw_port, str) and _is_ascii_digits(raw_port.strip()):
         return int(raw_port.strip())
     return None
 

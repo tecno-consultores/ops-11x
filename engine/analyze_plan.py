@@ -20,6 +20,7 @@ from engine._cli_ux import (
     emit_dual_output,
     outcome_for,
 )
+from engine._fs_safe import read_regular_nofollow_bytes
 from engine._yaml_lite import YamlParseError, parse_structured_text
 
 _STATEFUL_TF_TYPES = frozenset(
@@ -327,13 +328,13 @@ def _compute_risk_level(acc: _BlastAccumulator) -> str:
 
 
 def _load_plan_payload(plan_path: Path) -> Any:
-    if plan_path.is_symlink():
-        raise PlanAnalysisError(f"SEC-PATH-01 symlink plan rejected: {plan_path.name}")
-    if not plan_path.is_file():
-        raise PlanAnalysisError(f"Plan file not found: {plan_path}")
-    if plan_path.stat().st_size > _MAX_PLAN_BYTES:
-        raise PlanAnalysisError(f"Plan file exceeds {_MAX_PLAN_BYTES} byte limit")
-    raw = plan_path.read_text(encoding="utf-8")
+    try:
+        raw_bytes = read_regular_nofollow_bytes(plan_path, max_bytes=_MAX_PLAN_BYTES)
+        raw = raw_bytes.decode("utf-8")
+    except FileNotFoundError as exc:
+        raise PlanAnalysisError(f"Plan file not found: {plan_path}") from exc
+    except (ValueError, OSError, UnicodeDecodeError) as exc:
+        raise PlanAnalysisError(str(exc)) from exc
     try:
         return parse_structured_text(raw)
     except YamlParseError as exc:

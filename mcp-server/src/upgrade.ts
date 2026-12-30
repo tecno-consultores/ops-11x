@@ -6,11 +6,20 @@ import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from "node:f
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
+  probeInstalledPythonEngineVersion,
+  resolvePythonRuntime,
+  type PythonRuntimeResolution,
+  type PythonVersionProbeResult,
+} from "./engineBridge";
+import {
   PACKAGE_NAME,
   PACKAGE_VERSION,
+  PYPI_VERSION_NOT_INSTALLED,
+  PYPI_VERSION_UNKNOWN,
   RECOMMENDED_NPM_UPGRADE_CMD,
   RECOMMENDED_PYPI_UPGRADE_CMD,
   isOfflineEnv,
+  parseStrictSemver,
   probeDualUpdateCheck,
   type DnsLookupAllFn,
   type DualUpdateCheckResult,
@@ -43,7 +52,22 @@ const ALLOWED_UPGRADE_FLAGS = new Set([
   "-h",
 ]);
 
-export interface UpgradeCliOptions {
+export interface PythonRuntimeInspection {
+  readonly resolved: boolean;
+  readonly python_bin?: string;
+  readonly use_repo_pythonpath?: boolean;
+  readonly engine_version?: string;
+  readonly error?: string;
+}
+
+export interface PythonRuntimeProbeHooks {
+  readonly resolvePythonFn?: () => PythonRuntimeResolution;
+  readonly probePythonVersionFn?: (
+    runtime: PythonRuntimeResolution,
+  ) => Promise<PythonVersionProbeResult>;
+}
+
+export interface UpgradeCliOptions extends PythonRuntimeProbeHooks {
   readonly argv: readonly string[];
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly homeDir?: string;
@@ -223,6 +247,84 @@ function formatUpgradeText(report: UpgradeReport): string {
   return `${lines.join("\n")}\n`;
 }
 
+export function resolveCustomCache(
+  env: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  return env.npm_config_cache?.trim() || env.NPM_CONFIG_CACHE?.trim() || undefined;
+}
+
+export async function inspectPythonRuntime(
+  hooks: PythonRuntimeProbeHooks,
+  env: Readonly<Record<string, string | undefined>>,
+): Promise<PythonRuntimeInspection> {
+  let resolved: PythonRuntimeResolution;
+  try {
+    resolved = hooks.resolvePythonFn
+      ? hooks.resolvePythonFn()
+      : resolvePythonRuntime(undefined, env as NodeJS.ProcessEnv);
+  } catch (err) {
+    return {
+      resolved: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+  if (!hooks.probePythonVersionFn && hooks.resolvePythonFn) {
+    return {
+      resolved: true,
+      python_bin: resolved.pythonBin,
+      use_repo_pythonpath: resolved.useRepoPythonPath,
+    };
+  }
+  const probe = hooks.probePythonVersionFn
+    ? await hooks.probePythonVersionFn(resolved)
+    : await probeInstalledPythonEngineVersion(
+        resolved,
+        undefined,
+        env as NodeJS.ProcessEnv,
+      );
+  if (!probe.ok) {
+    return {
+      resolved: false,
+      python_bin: resolved.pythonBin,
+      use_repo_pythonpath: resolved.useRepoPythonPath,
+      error: probe.error ?? "Python engine import failed",
+    };
+  }
+  return {
+    resolved: true,
+    python_bin: resolved.pythonBin,
+    use_repo_pythonpath: resolved.useRepoPythonPath,
+    engine_version: probe.version,
+  };
+}
+
+export function resolveDetectedPypiVersion(
+  explicitVersion: string | undefined,
+  runtime: PythonRuntimeInspection,
+): string {
+  if (explicitVersion !== undefined) {
+    return explicitVersion;
+  }
+  if (!runtime.resolved) {
+    return PYPI_VERSION_NOT_INSTALLED;
+  }
+  if (!runtime.engine_version || parseStrictSemver(runtime.engine_version) === null) {
+    return PYPI_VERSION_UNKNOWN;
+  }
+  return runtime.engine_version.trim();
+}
+
+async function resolveUpgradePypiVersion(
+  opts: UpgradeCliOptions,
+  env: Readonly<Record<string, string | undefined>>,
+): Promise<string> {
+  if (opts.pypiCurrentVersion !== undefined) {
+    return opts.pypiCurrentVersion;
+  }
+  const pythonRuntime = await inspectPythonRuntime(opts, env);
+  return resolveDetectedPypiVersion(undefined, pythonRuntime);
+}
+
 export async function runUpgradeCli(opts: UpgradeCliOptions): Promise<number> {
   const unknown = opts.argv.find((arg) => !ALLOWED_UPGRADE_FLAGS.has(arg));
   if (unknown !== undefined) {
@@ -249,8 +351,7 @@ export async function runUpgradeCli(opts: UpgradeCliOptions): Promise<number> {
   const offline = opts.argv.includes("--offline") || cacheOnly || isOfflineEnv(env);
   const asJson = opts.argv.includes("--json");
   const homeDir = opts.homeDir ?? homedir();
-  const customCache =
-    env.npm_config_cache?.trim() || env.NPM_CONFIG_CACHE?.trim() || undefined;
+  const customCache = resolveCustomCache(env);
   const npxRoot = resolveNpxRoot(homeDir, customCache);
   const targeted = findStaleNpxCacheTargets(
     homeDir,
@@ -274,10 +375,11 @@ export async function runUpgradeCli(opts: UpgradeCliOptions): Promise<number> {
     );
     return 1;
   }
+  const detectedPypiVersion = await resolveUpgradePypiVersion(opts, env);
   const updateCheck = await probeDualUpdateCheck({
     offline,
     npmCurrentVersion: opts.npmCurrentVersion,
-    pypiCurrentVersion: opts.pypiCurrentVersion,
+    pypiCurrentVersion: detectedPypiVersion,
     npmFetchFn: opts.npmFetchFn,
     npmDnsLookupFn: opts.npmDnsLookupFn,
     pypiFetchFn: opts.pypiFetchFn,

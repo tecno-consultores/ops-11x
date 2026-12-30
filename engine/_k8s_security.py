@@ -14,6 +14,7 @@ _ALLOWED_ADD_CAPS = frozenset({"NET_BIND_SERVICE"})
 _ALLOWED_SECCOMP = frozenset({"RuntimeDefault", "Localhost"})
 _SHA256_IMG_RE = re.compile(r"@sha256:([a-f0-9]{64})$")
 _HEX64_RE = re.compile(r"^[a-f0-9]{64}$")
+_SIGNED_ASCII_INT_RE = re.compile(r"-?[0-9]+")
 _K8S_QTY_RE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*([a-zA-Z]*)\s*$")
 _VALID_QTY_UNITS = frozenset(
     {"", "m", "k", "K", "Ki", "M", "Mi", "G", "Gi", "T", "Ti", "P", "Pi", "E", "Ei"}
@@ -66,7 +67,7 @@ def _is_non_positive_id(val: Any) -> bool:
         return True
     if isinstance(val, int):
         return val <= 0
-    if isinstance(val, str) and val.strip().lstrip("-").isdigit():
+    if isinstance(val, str) and _SIGNED_ASCII_INT_RE.fullmatch(val.strip()):
         return int(val.strip()) <= 0
     return val is not None
 

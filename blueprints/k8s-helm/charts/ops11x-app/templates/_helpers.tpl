@@ -25,6 +25,28 @@ REQ-116: Multi-release naming, namespace, and standard Kubernetes label helpers.
 {{- default .Release.Namespace .Values.namespace.name -}}
 {{- end -}}
 
+{{- define "ops11x-app.serviceAccountName" -}}
+{{- if .Values.serviceAccount.create -}}
+{{- default (include "ops11x-app.fullname" .) .Values.serviceAccount.name | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- default "default" .Values.serviceAccount.name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "ops11x-app.middlewareName" -}}
+{{- $suffix := "-ops11x-oshp-headers" -}}
+{{- $maxBase := sub 63 (len $suffix) | int -}}
+{{- $base := include "ops11x-app.fullname" . | trunc $maxBase | trimSuffix "-" -}}
+{{- printf "%s%s" $base $suffix -}}
+{{- end -}}
+
+{{- define "ops11x-app.networkPolicyName" -}}
+{{- $suffix := "-default-deny" -}}
+{{- $maxBase := sub 63 (len $suffix) | int -}}
+{{- $base := include "ops11x-app.fullname" . | trunc $maxBase | trimSuffix "-" -}}
+{{- printf "%s%s" $base $suffix -}}
+{{- end -}}
+
 {{- define "ops11x-app.chart" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" -}}
 {{- end -}}

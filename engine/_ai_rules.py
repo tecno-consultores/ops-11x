@@ -345,6 +345,57 @@ def _walk_ai_dict(
             _walk_ai_config(val, ctx, findings)
 
 
+def _provider_keys(prov: Any) -> list[Any]:
+    if not isinstance(prov, dict):
+        return []
+    keys = prov.get("keys")
+    return keys if isinstance(keys, list) else []
+
+
+def _collect_provider_key_entries(parsed: dict[str, Any]) -> list[Any]:
+    providers = parsed.get("providers")
+    if not isinstance(providers, dict):
+        return []
+    entries: list[Any] = []
+    for prov in providers.values():
+        entries.extend(_provider_keys(prov))
+    return entries
+
+
+def _collect_gov_vkey_entries(parsed: dict[str, Any]) -> list[Any]:
+    gov = parsed.get("governance")
+    if not isinstance(gov, dict):
+        return []
+    vkeys = gov.get("virtual_keys")
+    return vkeys if isinstance(vkeys, list) else []
+
+
+def _flag_unsafe_key_value(
+    val: Any,
+    ctx: tuple[str, list[str], set[int]],
+    findings: list[HardeningFinding],
+) -> None:
+    if isinstance(val, str) and _is_safe_secret_ref(val):
+        return
+    uri, lines, used = ctx
+    lineno = _find_key_line(lines, "value", used)
+    findings.append(_make_ai003_secret(uri, lineno))
+
+
+def _check_bifrost_key_values(
+    parsed: dict[str, Any],
+    ctx: tuple[str, list[str], set[int]],
+    findings: list[HardeningFinding],
+) -> None:
+    entries = [
+        *_collect_provider_key_entries(parsed),
+        *_collect_gov_vkey_entries(parsed),
+    ]
+    for entry in entries:
+        if isinstance(entry, dict) and "value" in entry:
+            _flag_unsafe_key_value(entry["value"], ctx, findings)
+
+
 def audit_ai_config(path: Path, uri: str, text: str) -> list[HardeningFinding]:
     """Audit Bifrost / AI gateway JSON or YAML config for keys, listen addr, and budget caps."""
     ok, parsed = _parse_ai_config(path, text)
@@ -359,7 +410,10 @@ def audit_ai_config(path: Path, uri: str, text: str) -> list[HardeningFinding]:
             )
         ]
     findings: list[HardeningFinding] = []
-    _walk_ai_config(parsed, (uri, text.splitlines(), set()), findings)
+    used_lines: set[int] = set()
+    ctx = (uri, text.splitlines(), used_lines)
+    _walk_ai_config(parsed, ctx, findings)
+    _check_bifrost_key_values(parsed, ctx, findings)
     if not _has_valid_top_budget(parsed):
         findings.append(
             HardeningFinding(

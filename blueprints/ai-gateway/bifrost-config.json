@@ -73,6 +73,14 @@
       {
         "name": "ops-11x-ro",
         "connection_type": "stdio",
+        "stdio_config": {
+          "command": "npx",
+          "args": [
+            "-y",
+            "@sinfallas/mcp-ops-11x",
+            "--stdio"
+          ]
+        },
         "tools_to_execute": [
           "inspect_infra_topology",
           "audit_infra_hardening",

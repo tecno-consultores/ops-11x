@@ -40,14 +40,20 @@ configure_target_host() {
     usermod -p '*' ops-deploy >/dev/null 2>&1 || true
   fi
 
-  install -d -m 0750 "${ROOT_PREFIX}/etc/ops-11x" "${ROOT_PREFIX}/etc/ops-11x/apps.d" "${ROOT_PREFIX}/var/lib/ops-11x/state" "${ROOT_PREFIX}/var/lib/ops-11x/backups" "${ROOT_PREFIX}/run/ops-11x"
-  install -d -m 0700 "${ROOT_PREFIX}/etc/ops-11x/secrets" "${ROOT_PREFIX}/var/cache/ops-11x-restic"
-  install -d -m 0750 "${ROOT_PREFIX}/var/log/ops-11x"
-  install -d -m 0755 "${ROOT_PREFIX}/etc/docker" "${ROOT_PREFIX}/etc/ops-11x/routes.d" "${ROOT_PREFIX}/usr/bin"
-  install -d -m 0700 "${ROOT_PREFIX}/home/ops-deploy/.ssh"
+  install -d -m 0750 "${ROOT_PREFIX}/etc/ops-11x" "${ROOT_PREFIX}/etc/ops-11x/apps.d" "${ROOT_PREFIX}/var/lib/ops-11x/backups" "${ROOT_PREFIX}/var/log/ops-11x"
+  install -d -m 0755 "${ROOT_PREFIX}/run/ops-11x" "${ROOT_PREFIX}/etc/docker" "${ROOT_PREFIX}/etc/ops-11x/routes.d" "${ROOT_PREFIX}/usr/bin"
+  install -d -m 0770 "${ROOT_PREFIX}/var/lib/ops-11x/state" "${ROOT_PREFIX}/run/ops-11x/deploy"
+  install -d -m 0700 "${ROOT_PREFIX}/etc/ops-11x/secrets" "${ROOT_PREFIX}/var/cache/ops-11x-restic" "${ROOT_PREFIX}/run/ops-11x/backup" "${ROOT_PREFIX}/home/ops-deploy/.ssh"
+  chmod 0755 "${ROOT_PREFIX}/run/ops-11x"
+  chmod 0770 "${ROOT_PREFIX}/var/lib/ops-11x/state" "${ROOT_PREFIX}/run/ops-11x/deploy"
+  chmod 0700 "${ROOT_PREFIX}/etc/ops-11x/secrets" "${ROOT_PREFIX}/var/cache/ops-11x-restic" "${ROOT_PREFIX}/run/ops-11x/backup"
 
   if [ "${SKIP_USERADD}" != "1" ]; then
-    chown root:ops-deploy "${ROOT_PREFIX}/etc/ops-11x" "${ROOT_PREFIX}/etc/ops-11x/apps.d" "${ROOT_PREFIX}/var/log/ops-11x" "${ROOT_PREFIX}/var/lib/ops-11x/state" "${ROOT_PREFIX}/var/lib/ops-11x/backups" "${ROOT_PREFIX}/run/ops-11x"
+    chown root:ops-deploy "${ROOT_PREFIX}/etc/ops-11x" "${ROOT_PREFIX}/etc/ops-11x/apps.d" "${ROOT_PREFIX}/var/log/ops-11x" "${ROOT_PREFIX}/var/lib/ops-11x/state" "${ROOT_PREFIX}/var/lib/ops-11x/backups" "${ROOT_PREFIX}/run/ops-11x/deploy"
+    if [ -f "${ROOT_PREFIX}/etc/ops-11x/authorized_keys.template" ]; then
+      chown root:ops-deploy "${ROOT_PREFIX}/etc/ops-11x/authorized_keys.template"
+      chmod 0640 "${ROOT_PREFIX}/etc/ops-11x/authorized_keys.template"
+    fi
     touch "${ROOT_PREFIX}/var/log/ops-11x/deploy-gate.jsonl"
     chown root:ops-deploy "${ROOT_PREFIX}/var/log/ops-11x/deploy-gate.jsonl"
     chmod 0660 "${ROOT_PREFIX}/var/log/ops-11x/deploy-gate.jsonl"

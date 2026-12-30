@@ -181,27 +181,32 @@ EOF
   grep -q "update --restart=no cid-1" "${TMP_DIR}/clean-docker.log"
 }
 
-@test "REQ-117 REQ-118: auditar-infra.sh enforces static guards, offline Trivy 0.77.0, and SHA-256 cache" {
+@test "REQ-117 REQ-118: auditar-infra.sh enforces static guards, offline Trivy 0.77.0, and SHA-256 cache incl. Helm/gitops/compose templates" {
   local ws="${TMP_DIR}/audit-ws"
-  mkdir -p "${ws}/.github/workflows" "${ws}/sub"
+  mkdir -p "${ws}/.github/workflows" "${ws}/sub" "${ws}/charts/demo/templates" "${ws}/gitops" "${ws}/pkg"
   printf 'name: ok\non: push\n' >"${ws}/.github/workflows/ci.yml"
   printf 'all:\n\techo $(CURDIR)\n' >"${ws}/sub/Makefile"
   printf 'services:\n  qa:\n    restart: "no"\n' >"${ws}/docker-compose.qa.yml"
+  printf 'apiVersion: v1\nkind: ConfigMap\n' >"${ws}/charts/demo/templates/deployment.yaml"
+  printf 'apiVersion: argoproj.io/v1alpha1\n' >"${ws}/gitops/app.yaml"
+  printf 'services:\n  runner: {}\n' >"${ws}/pkg/demo.compose.yml.template"
   printf 'severity: HIGH\n' >"${ws}/.trivy.yaml"
   printf '{}\n' >"${ws}/.openvex.json"
 
+  local trivy_log="${TMP_DIR}/trivy-calls.log"
   local stub_docker="${TMP_DIR}/docker-trivy"
-  cat >"${stub_docker}" <<'EOF'
+  cat >"${stub_docker}" <<EOF
 #!/usr/bin/env bash
-if [ "${FAIL_CFG:-0}" = "1" ] && [[ "$*" == *" config "* ]]; then
+printf 'TRIVY:%s\n' "\$*" >>"${trivy_log}"
+if [ "\${FAIL_CFG:-0}" = "1" ] && [[ "\$*" == *" config "* ]]; then
   echo "CFG_FAIL" >&2
   exit 1
 fi
-if [ "${FAIL_FS:-0}" = "1" ] && [[ "$*" == *" fs "* ]]; then
+if [ "\${FAIL_FS:-0}" = "1" ] && [[ "\$*" == *" fs "* ]]; then
   echo "FS_FAIL" >&2
   exit 1
 fi
-printf 'TRIVY:%s\n' "$*"
+printf 'TRIVY:%s\n' "\$*"
 exit 0
 EOF
   chmod 0755 "${stub_docker}"
@@ -214,12 +219,36 @@ EOF
   OPS11X_REPO_ROOT="${ws}" run bash "${REPO_ROOT}/scripts/auditar-infra.sh" --static-only
   [ "${status}" -eq 0 ]
 
-  # Full offline scan + cache hit + --force + online mode
+  # Full offline scan + cache hit
   OPS11X_REPO_ROOT="${ws}" OPS11X_DOCKER_BIN="${stub_docker}" QA_OFFLINE=1 run bash "${REPO_ROOT}/scripts/auditar-infra.sh"
   [ "${status}" -eq 0 ]
+  local calls_after_first=""
+  calls_after_first="$(wc -l <"${trivy_log}")"
+  [ "${calls_after_first}" -eq 2 ]
+
   OPS11X_REPO_ROOT="${ws}" OPS11X_DOCKER_BIN="${stub_docker}" QA_OFFLINE=1 run bash "${REPO_ROOT}/scripts/auditar-infra.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"caché SHA-256"* ]]
+  [ "$(wc -l <"${trivy_log}")" -eq "${calls_after_first}" ]
+
+  # AUD3-007: Modifying Helm template, GitOps manifest, or .compose.yml.template MUST invalidate SHA-256 cache
+  printf '# changed template\n' >>"${ws}/charts/demo/templates/deployment.yaml"
+  OPS11X_REPO_ROOT="${ws}" OPS11X_DOCKER_BIN="${stub_docker}" QA_OFFLINE=1 run bash "${REPO_ROOT}/scripts/auditar-infra.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"caché SHA-256"* ]]
+  [ "$(wc -l <"${trivy_log}")" -eq 4 ]
+
+  printf '# changed gitops\n' >>"${ws}/gitops/app.yaml"
+  OPS11X_REPO_ROOT="${ws}" OPS11X_DOCKER_BIN="${stub_docker}" QA_OFFLINE=1 run bash "${REPO_ROOT}/scripts/auditar-infra.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"caché SHA-256"* ]]
+  [ "$(wc -l <"${trivy_log}")" -eq 6 ]
+
+  printf '# changed compose template\n' >>"${ws}/pkg/demo.compose.yml.template"
+  OPS11X_REPO_ROOT="${ws}" OPS11X_DOCKER_BIN="${stub_docker}" QA_OFFLINE=1 run bash "${REPO_ROOT}/scripts/auditar-infra.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"caché SHA-256"* ]]
+  [ "$(wc -l <"${trivy_log}")" -eq 8 ]
 
   OPS11X_REPO_ROOT="${ws}" OPS11X_DOCKER_BIN="${stub_docker}" QA_OFFLINE=0 run bash "${REPO_ROOT}/scripts/auditar-infra.sh" --force
   [ "${status}" -eq 0 ]
@@ -241,14 +270,16 @@ EOF
   [ "${status}" -eq 1 ]
 }
 
-@test "REQ-117 REQ-118: generar-sbom-cyclonedx.sh guards paths and writes canonical offline SBOM sidecars" {
+@test "REQ-117 REQ-118: generar-sbom-cyclonedx.sh guards paths and enforces hardened SIDECAR_PY Docker flags" {
   local ws="${TMP_DIR}/sbom-ws"
   mkdir -p "${ws}/out"
   printf 'severity: HIGH\n' >"${ws}/.trivy.yaml"
 
+  local sbom_log="${TMP_DIR}/sbom-docker.log"
   local stub_docker="${TMP_DIR}/docker-sbom"
   cat >"${stub_docker}" <<EOF
 #!/usr/bin/env bash
+printf 'DOCKER:%s\n' "\$*" >>"${sbom_log}"
 if [[ "\$*" == *"--format cyclonedx"* ]]; then
   printf '{"bomFormat":"CycloneDX"}\n' >"${ws}/sbom.cyclonedx.json"
   printf '{"bomFormat":"CycloneDX"}\n' >"${ws}/out/custom.json"
@@ -272,13 +303,31 @@ EOF
   OPS11X_REPO_ROOT="${ws}" run bash "${REPO_ROOT}/scripts/generar-sbom-cyclonedx.sh" "escape-link/sbom.json"
   [ "${status}" -eq 1 ]
 
-  OPS11X_REPO_ROOT="${ws}" OPS11X_DOCKER_BIN="${stub_docker}" QA_OFFLINE=1 QA11X_ATTESTATION_KEY="test-key" \
+  : >"${sbom_log}"
+  OPS11X_REPO_ROOT="${ws}" OPS11X_DOCKER_BIN="${stub_docker}" QA_OFFLINE=1 QA11X_ATTESTATION_KEY="fake-bats-attest-key" \
     run bash "${REPO_ROOT}/scripts/generar-sbom-cyclonedx.sh"
   [ "${status}" -eq 0 ]
+  local sidecar_line=""
+  sidecar_line="$(grep 'python3 -c' "${sbom_log}")"
+  [ -n "${sidecar_line}" ]
+  [[ "${sidecar_line}" == *"--network none"* ]]
+  [[ "${sidecar_line}" == *"--read-only"* ]]
+  [[ "${sidecar_line}" == *"--cap-drop=ALL"* ]]
+  [[ "${sidecar_line}" == *"--security-opt=no-new-privileges:true"* ]]
+  [[ "${sidecar_line}" == *"-e SBOM_OUTPUT_FILE=sbom.cyclonedx.json"* ]]
+  [[ "${sidecar_line}" == *"-e QA11X_ATTESTATION_KEY"* ]]
+  [[ "${sidecar_line}" == *"hashlib.sha256"* ]]
+  [[ "${sidecar_line}" == *"hmac.new"* ]]
+  [[ "${sidecar_line}" == *"0o600"* ]]
 
+  : >"${sbom_log}"
   OPS11X_REPO_ROOT="${ws}" OPS11X_DOCKER_BIN="${stub_docker}" QA_OFFLINE=0 \
     run bash "${REPO_ROOT}/scripts/generar-sbom-cyclonedx.sh" "out/custom.json"
   [ "${status}" -eq 0 ]
+  sidecar_line="$(grep 'python3 -c' "${sbom_log}")"
+  [ -n "${sidecar_line}" ]
+  [[ "${sidecar_line}" == *"-e SBOM_OUTPUT_FILE=custom.json"* ]]
+  [[ "${sidecar_line}" != *"-e QA11X_ATTESTATION_KEY"* ]]
 }
 
 @test "REQ-117 REQ-118: actualizar-grafos-graphify.sh respects QA_OFFLINE=1, guards stack paths, and runs incremental updates" {
@@ -478,10 +527,11 @@ EOF
   # 2. target-host postinst.sh with stubbed useradd/usermod/chown/id (SKIP_USERADD=0)
   local pf_root="${TMP_DIR}/pf-root"
   local pf_bin="${TMP_DIR}/pf-bin"
-  mkdir -p "${pf_bin}" "${pf_root}/etc/sudoers.d" "${pf_root}/usr/local/lib/ops-11x" "${pf_root}/etc/docker"
+  mkdir -p "${pf_bin}" "${pf_root}/etc/sudoers.d" "${pf_root}/usr/local/lib/ops-11x" "${pf_root}/etc/docker" "${pf_root}/etc/ops-11x"
   printf 'x\n' >"${pf_root}/etc/sudoers.d/90-ops-11x-deploy-gate"
   printf 'x\n' >"${pf_root}/usr/local/lib/ops-11x/deploy-gate"
   printf '{}\n' >"${pf_root}/etc/docker/daemon.json.ops11x"
+  printf 'template\n' >"${pf_root}/etc/ops-11x/authorized_keys.template"
   for tool in useradd usermod chown systemctl sshd sysctl; do
     printf '#!/usr/bin/env bash\nexit 0\n' >"${pf_bin}/${tool}"
     chmod 0755 "${pf_bin}/${tool}"

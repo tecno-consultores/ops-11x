@@ -632,10 +632,56 @@ def test_req_109_drift_bootstrap_dr_scanners_cosign_and_misc(
     )
     gl_rids = {h.rule_id for h in audit_gitlab_ci(".gitlab-ci.yml", gl_bypass)}
     assert "OPS-GL-003" in gl_rids
-    gl_ext = (
+    gl_ext_ok = (
+        "include:\n"
+        '  - project: "ops-11x-templates/gitlab-cd-components"\n'
+        '    ref: "v2.1.0"\n'
+        '    file: "deploy-ssh-forced-command.yml"\n'
+        "deploy_prod:\n"
+        "  stage: deploy\n"
+        "  extends: .ops11x_deploy_ssh_forced_command\n"
+    )
+    assert audit_gitlab_ci(".gitlab-ci.yml", gl_ext_ok) == []
+
+    gl_ext_no_inc = (
         "deploy_prod:\n  stage: deploy\n  extends: .ops11x_deploy_ssh_forced_command\n"
     )
-    assert audit_gitlab_ci(".gitlab-ci.yml", gl_ext) == []
+    assert any(
+        h.rule_id == "OPS-GL-004"
+        for h in audit_gitlab_ci(".gitlab-ci.yml", gl_ext_no_inc)
+    )
+
+    gl_ext_override = (
+        "include:\n"
+        '  - project: "ops-11x-templates/gitlab-cd-components"\n'
+        '    ref: "v2.1.0"\n'
+        '    file: "deploy-ssh-forced-command.yml"\n'
+        ".ops11x_deploy_ssh_forced_command:\n"
+        "  script:\n"
+        "    - echo hijacked\n"
+        "deploy_prod:\n"
+        "  stage: deploy\n"
+        "  extends: .ops11x_deploy_ssh_forced_command\n"
+    )
+    assert any(
+        h.rule_id == "OPS-GL-004"
+        for h in audit_gitlab_ci(".gitlab-ci.yml", gl_ext_override)
+    )
+
+    gl_ext_always = (
+        "include:\n"
+        '  - project: "ops-11x-templates/gitlab-cd-components"\n'
+        '    ref: "v2.1.0"\n'
+        '    file: "deploy-ssh-forced-command.yml"\n'
+        "deploy_prod:\n"
+        "  stage: deploy\n"
+        "  extends: .ops11x_deploy_ssh_forced_command\n"
+        "  when: always\n"
+    )
+    assert any(
+        h.rule_id == "OPS-GL-004"
+        for h in audit_gitlab_ci(".gitlab-ci.yml", gl_ext_always)
+    )
 
     # Token econ ancestor symlink fallback
     sym_ws = tmp_path / "sym_ws"

@@ -49,6 +49,7 @@ services:
     environment:
       APP_PORT: "8085"
       APP_DIR: "/app/data"
+      OLLAMA_LOCAL_KEY: "${OLLAMA_LOCAL_KEY:-ollama-local}"
       BIFROST_PROVIDER_API_KEY: "${BIFROST_PROVIDER_API_KEY:?required}"
       BIFROST_TEAM_KEY_ENG: "${BIFROST_TEAM_KEY_ENG:?required}"
     tmpfs:

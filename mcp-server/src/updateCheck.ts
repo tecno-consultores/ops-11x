@@ -3,11 +3,17 @@
 // REQ-092, REQ-093, REQ-110 / OPS-DEPLOY-GATE-01: SSRF-guarded offline-aware dual update check with IP pinning.
 
 import { promises as dnsPromises } from "node:dns";
-import { request as httpsRequest } from "node:https";
+import type { IncomingMessage } from "node:http";
+import {
+  request as httpsRequest,
+  type RequestOptions as HttpsRequestOptions,
+} from "node:https";
 import { isIP, isIPv4, isIPv6 } from "node:net";
 
 export const PACKAGE_NAME = "@sinfallas/mcp-ops-11x";
 export const PACKAGE_VERSION = "2.1.0";
+export const PYPI_VERSION_NOT_INSTALLED = "not_installed";
+export const PYPI_VERSION_UNKNOWN = "unknown";
 
 export const NPM_REGISTRY_ORIGIN = "https://registry.npmjs.org";
 export const NPM_PACKAGE_LATEST_PATH = "/@sinfallas/mcp-ops-11x/latest";
@@ -19,21 +25,34 @@ export const PYPI_PACKAGE_JSON_URL = `${PYPI_ORIGIN}${PYPI_PACKAGE_JSON_PATH}`;
 
 export const MAX_NPM_REGISTRY_BYTES = 64 * 1024;
 export const MAX_PYPI_REGISTRY_BYTES = 512 * 1024;
+export const MIN_REGISTRY_TIMEOUT_MS = 10;
 export const DEFAULT_REGISTRY_TIMEOUT_MS = 5_000;
+export const MAX_REGISTRY_TIMEOUT_MS = 30_000;
 
 export const RECOMMENDED_NPM_UPGRADE_CMD =
   "npx -y @sinfallas/mcp-ops-11x@latest upgrade";
 export const RECOMMENDED_PYPI_UPGRADE_CMD =
   "uv tool upgrade ops-11x || pip install -U ops-11x";
 
+export interface PinnedDnsRecord {
+  readonly address: string;
+  readonly family: 4 | 6;
+}
+
 export type DnsLookupAllFn = (
   hostname: string,
-) => Promise<readonly { readonly address: string }[]>;
+) => Promise<readonly { readonly address: string; readonly family?: number }[]>;
 
 export type PinnedHttpsRequestFn = typeof httpsRequest;
 
 export interface UpdateCheckResult {
-  readonly status: "up_to_date" | "update_available" | "error" | "skipped_offline";
+  readonly status:
+    | "up_to_date"
+    | "update_available"
+    | "not_installed"
+    | "unknown"
+    | "error"
+    | "skipped_offline";
   readonly current_version: string;
   readonly latest_version?: string;
   readonly update_available: boolean;
@@ -362,20 +381,34 @@ function redactErrorText(err: unknown): string {
 /* node:coverage disable */
 async function defaultDnsLookup(
   hostname: string,
-): Promise<readonly { readonly address: string }[]> {
+): Promise<readonly { readonly address: string; readonly family?: number }[]> {
   return dnsPromises.lookup(hostname, { all: true });
 }
 /* node:coverage enable */
 
-async function resolvePublicPinnedIp(
+function clampTimeoutMs(timeoutMs: number): number {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return DEFAULT_REGISTRY_TIMEOUT_MS;
+  }
+  return Math.min(
+    MAX_REGISTRY_TIMEOUT_MS,
+    Math.max(MIN_REGISTRY_TIMEOUT_MS, Math.floor(timeoutMs)),
+  );
+}
+
+async function resolvePublicPinnedRecords(
   hostname: string,
   lookupFn: DnsLookupAllFn,
-): Promise<string> {
+): Promise<readonly PinnedDnsRecord[]> {
   const records = await lookupFn(hostname);
   if (records.length === 0 || records.some((r) => isBlockedNonPublicIp(r.address))) {
     throw new Error(`SSRF_BLOCKED: DNS for '${hostname}' resolved to a blocked IP.`);
   }
-  return records[0].address;
+  return records.map((r) => {
+    const trimmed = r.address.trim();
+    const family: 4 | 6 = isIPv6(trimmed) ? 6 : 4;
+    return { address: trimmed, family };
+  });
 }
 
 async function readBoundedBody(response: Response, maxBytes: number): Promise<string> {
@@ -404,10 +437,53 @@ async function readBoundedBody(response: Response, maxBytes: number): Promise<st
   }
 }
 
-interface HttpStepResult {
+export interface HttpStepResult {
   readonly status: number;
   readonly location: string | null;
   readonly body: string;
+}
+
+export interface PinnedHttpsStepOptions {
+  readonly url: URL;
+  readonly pinnedRecords: readonly PinnedDnsRecord[];
+  readonly timeoutMs: number;
+  readonly maxBytes: number;
+  readonly requestFn: PinnedHttpsRequestFn;
+}
+
+type PinnedLookupCallback = (
+  err: NodeJS.ErrnoException | null,
+  address: string | readonly PinnedDnsRecord[],
+  family?: number,
+) => void;
+
+type PinnedLookupOptions = { readonly all?: boolean } | number | null | undefined;
+
+function createPinnedLookup(
+  records: readonly PinnedDnsRecord[],
+): NonNullable<HttpsRequestOptions["lookup"]> {
+  const primary = records[0];
+  const lookup = (
+    _hostname: string,
+    lookupOpts: PinnedLookupOptions,
+    cb: PinnedLookupCallback,
+  ): void => {
+    const wantsAll =
+      typeof lookupOpts === "object" &&
+      lookupOpts !== null &&
+      Boolean(lookupOpts.all);
+    process.nextTick(() => {
+      if (wantsAll) {
+        cb(
+          null,
+          records.map((r) => ({ address: r.address, family: r.family })),
+        );
+        return;
+      }
+      cb(null, primary.address, primary.family);
+    });
+  };
+  return lookup as unknown as NonNullable<HttpsRequestOptions["lookup"]>;
 }
 
 function resolveRedirectUrl(location: string, currentUrl: URL): string {
@@ -418,90 +494,102 @@ function resolveRedirectUrl(location: string, currentUrl: URL): string {
   }
 }
 
-function pinnedHttpsStep(
-  url: URL,
-  pinnedIp: string,
-  timeoutMs: number,
+function handlePinnedResponse(
+  res: IncomingMessage,
   maxBytes: number,
-  requestFn: PinnedHttpsRequestFn,
+  settleOk: (result: HttpStepResult) => void,
+  settleErr: (err: Error) => void,
+): void {
+  const status = res.statusCode ?? 0;
+  const rawLoc = res.headers.location;
+  const location = typeof rawLoc === "string" ? rawLoc : null;
+  if (REDIRECT_STATUSES.has(status)) {
+    res.resume();
+    settleOk({ status, location, body: "" });
+    return;
+  }
+  const contentLen = Number(res.headers["content-length"] ?? "0");
+  if (Number.isFinite(contentLen) && contentLen > maxBytes) {
+    settleErr(
+      new Error(`RESPONSE_TOO_LARGE: External response exceeded ${maxBytes} bytes.`),
+    );
+    res.destroy();
+    return;
+  }
+  const chunks: Buffer[] = [];
+  let total = 0;
+  res.on("data", (chunk: Buffer | string) => {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.byteLength;
+    if (total > maxBytes) {
+      settleErr(
+        new Error(`RESPONSE_TOO_LARGE: External response exceeded ${maxBytes} bytes.`),
+      );
+      res.destroy();
+      return;
+    }
+    chunks.push(buf);
+  });
+  res.on("end", () => {
+    settleOk({
+      status,
+      location,
+      body: Buffer.concat(chunks).toString("utf8"),
+    });
+  });
+  res.on("close", () => {
+    settleErr(new Error("External registry response closed prematurely before end."));
+  });
+  res.on("error", (err: Error) => settleErr(err));
+}
+
+export function pinnedHttpsStep(
+  opts: PinnedHttpsStepOptions,
 ): Promise<HttpStepResult> {
-  const family = isIPv6(pinnedIp) ? 6 : 4;
+  if (opts.pinnedRecords.length === 0) {
+    return Promise.reject(
+      new Error(`SSRF_BLOCKED: No pinned DNS records for '${opts.url.hostname}'.`),
+    );
+  }
+  const boundedTimeoutMs = clampTimeoutMs(opts.timeoutMs);
+  const port = opts.url.port ? Number(opts.url.port) : 443;
   return new Promise((resolvePromise, rejectPromise) => {
     let settled = false;
-    const finishErr = (err: Error): void => {
+    const settleOk = (result: HttpStepResult): void => {
+      if (!settled) {
+        settled = true;
+        resolvePromise(result);
+      }
+    };
+    const settleErr = (err: Error): void => {
       if (!settled) {
         settled = true;
         rejectPromise(err);
       }
     };
-    const req = requestFn(
+    const req = opts.requestFn(
       {
-        hostname: url.hostname,
-        port: 443,
-        path: `${url.pathname}${url.search}`,
+        hostname: opts.url.hostname,
+        port,
+        path: `${opts.url.pathname}${opts.url.search}`,
         method: "GET",
-        servername: url.hostname,
+        servername: opts.url.hostname,
         rejectUnauthorized: true,
-        timeout: timeoutMs,
+        agent: false,
+        timeout: boundedTimeoutMs,
+        signal: AbortSignal.timeout(boundedTimeoutMs),
         headers: {
           "user-agent": `mcp-ops-11x/${PACKAGE_VERSION}`,
           accept: "application/json",
         },
-        lookup: (_h, _o, cb) => {
-          cb(null, pinnedIp, family);
-        },
+        lookup: createPinnedLookup(opts.pinnedRecords),
       },
-      (res) => {
-        const status = res.statusCode ?? 0;
-        const rawLoc = res.headers.location;
-        const location = typeof rawLoc === "string" ? rawLoc : null;
-        if (REDIRECT_STATUSES.has(status)) {
-          res.resume();
-          if (!settled) {
-            settled = true;
-            resolvePromise({ status, location, body: "" });
-          }
-          return;
-        }
-        const contentLen = Number(res.headers["content-length"] ?? "0");
-        if (Number.isFinite(contentLen) && contentLen > maxBytes) {
-          res.destroy();
-          finishErr(
-            new Error(`RESPONSE_TOO_LARGE: External response exceeded ${maxBytes} bytes.`),
-          );
-          return;
-        }
-        const chunks: Buffer[] = [];
-        let total = 0;
-        res.on("data", (chunk: Buffer) => {
-          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-          total += buf.byteLength;
-          if (total > maxBytes) {
-            res.destroy();
-            finishErr(
-              new Error(`RESPONSE_TOO_LARGE: External response exceeded ${maxBytes} bytes.`),
-            );
-            return;
-          }
-          chunks.push(buf);
-        });
-        res.on("end", () => {
-          if (!settled) {
-            settled = true;
-            resolvePromise({
-              status,
-              location,
-              body: Buffer.concat(chunks).toString("utf8"),
-            });
-          }
-        });
-        res.on("error", (err) => finishErr(err));
-      },
+      (res) => handlePinnedResponse(res, opts.maxBytes, settleOk, settleErr),
     );
     req.on("timeout", () => {
       req.destroy(new Error("External registry request timed out."));
     });
-    req.on("error", (err) => finishErr(err));
+    req.on("error", (err: Error) => settleErr(err));
     req.end();
   });
 }
@@ -530,28 +618,48 @@ async function fetchStepWithMock(
   return { status: response.status, location, body };
 }
 
+async function executeFetchStep(
+  url: URL,
+  pinnedRecords: readonly PinnedDnsRecord[],
+  timeoutMs: number,
+  options: RegistryFetchOptions,
+): Promise<HttpStepResult> {
+  const maxBytes = options.maxBytes ?? MAX_NPM_REGISTRY_BYTES;
+  if (options.fetchFn) {
+    return fetchStepWithMock(url, timeoutMs, maxBytes, options.fetchFn);
+  }
+  return pinnedHttpsStep({
+    url,
+    pinnedRecords,
+    timeoutMs,
+    maxBytes,
+    requestFn: options.httpsRequestFn ?? httpsRequest,
+  });
+}
+
 export async function safeRegistryFetch(
   initialUrl: URL,
   options: RegistryFetchOptions = {},
 ): Promise<{ readonly status: number; readonly body: string }> {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_REGISTRY_TIMEOUT_MS;
-  const maxBytes = options.maxBytes ?? MAX_NPM_REGISTRY_BYTES;
+  const timeoutMs = clampTimeoutMs(
+    options.timeoutMs ?? DEFAULT_REGISTRY_TIMEOUT_MS,
+  );
   const maxRedirects = options.maxRedirects ?? 1;
   const lookupFn = options.dnsLookupFn ?? defaultDnsLookup;
 
   let currentUrl = initialUrl;
   let redirectsLeft = maxRedirects;
   for (;;) {
-    const pinnedIp = await resolvePublicPinnedIp(currentUrl.hostname, lookupFn);
-    const step = options.fetchFn
-      ? await fetchStepWithMock(currentUrl, timeoutMs, maxBytes, options.fetchFn)
-      : await pinnedHttpsStep(
-          currentUrl,
-          pinnedIp,
-          timeoutMs,
-          maxBytes,
-          options.httpsRequestFn ?? httpsRequest,
-        );
+    const pinnedRecords = await resolvePublicPinnedRecords(
+      currentUrl.hostname,
+      lookupFn,
+    );
+    const step = await executeFetchStep(
+      currentUrl,
+      pinnedRecords,
+      timeoutMs,
+      options,
+    );
     if (REDIRECT_STATUSES.has(step.status)) {
       if (redirectsLeft <= 0 || !step.location || !options.allowedRedirectValidator) {
         throw new Error("SSRF_BLOCKED: Disallowed or excessive external redirect.");
@@ -566,11 +674,43 @@ export async function safeRegistryFetch(
   }
 }
 
+function normalizePypiCurrentVersion(raw: string | undefined): string {
+  if (raw === undefined) {
+    return PYPI_VERSION_NOT_INSTALLED;
+  }
+  const trimmed = raw.trim();
+  if (trimmed === "" || trimmed === PYPI_VERSION_NOT_INSTALLED) {
+    return PYPI_VERSION_NOT_INSTALLED;
+  }
+  if (parseStrictSemver(trimmed) === null) {
+    return PYPI_VERSION_UNKNOWN;
+  }
+  return trimmed;
+}
+
 function buildComparison(
   currentVersion: string,
   latestVersion: string,
   upgradeCommand: string,
 ): UpdateCheckResult {
+  if (currentVersion === PYPI_VERSION_NOT_INSTALLED) {
+    return {
+      status: "not_installed",
+      current_version: currentVersion,
+      latest_version: latestVersion,
+      update_available: false,
+      upgrade_command: upgradeCommand,
+    };
+  }
+  if (parseStrictSemver(currentVersion) === null) {
+    return {
+      status: "unknown",
+      current_version: currentVersion,
+      latest_version: latestVersion,
+      update_available: false,
+      upgrade_command: upgradeCommand,
+    };
+  }
   if (isNewerSemver(latestVersion, currentVersion)) {
     return {
       status: "update_available",
@@ -644,7 +784,7 @@ export async function probeNpmUpdateCheck(
 export async function probePypiUpdateCheck(
   opts: ProbeRegistryOptions,
 ): Promise<UpdateCheckResult> {
-  const currentVersion = opts.currentVersion ?? PACKAGE_VERSION;
+  const currentVersion = normalizePypiCurrentVersion(opts.currentVersion);
   if (opts.offline) {
     return {
       status: "skipped_offline",
@@ -682,7 +822,7 @@ export async function probeDualUpdateCheck(
   opts: ProbeDualUpdateOptions,
 ): Promise<DualUpdateCheckResult> {
   const npmCurrent = opts.npmCurrentVersion ?? PACKAGE_VERSION;
-  const pypiCurrent = opts.pypiCurrentVersion ?? PACKAGE_VERSION;
+  const pypiCurrent = normalizePypiCurrentVersion(opts.pypiCurrentVersion);
   const [npm, pypi] = await Promise.all([
     probeNpmUpdateCheck({
       offline: opts.offline,
@@ -701,6 +841,7 @@ export async function probeDualUpdateCheck(
     npm,
     pypi,
     any_update_available: npm.update_available || pypi.update_available,
-    version_drift_local: npmCurrent !== pypiCurrent,
+    version_drift_local:
+      parseStrictSemver(pypiCurrent) === null || npmCurrent !== pypiCurrent,
   };
 }

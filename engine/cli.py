@@ -24,6 +24,7 @@ from engine._cli_ux import (
     render_human_envelope,
 )
 from engine._deploy_sidecars import read_strict_json_file
+from engine._fs_safe import write_regular_nofollow_text
 from engine._token_econ import (
     DEFAULT_FINDINGS_LIMIT,
     SummaryPage,
@@ -35,7 +36,7 @@ from engine._token_econ import (
 from engine._topology_schema import TopologyValidationError
 from engine.analyze_plan import PlanAnalysisError, analyze_plan
 from engine.audit_drift import DriftAuditError, DriftOptions, audit_drift
-from engine.audit_hardening import audit_workspace
+from engine.audit_hardening import _resolve_contained_output, audit_workspace
 from engine.bootstrap_ops import BootstrapError, BootstrapOptions, bootstrap_workspace
 from engine.deploy_gate import (
     DeployGateRequest,
@@ -112,6 +113,11 @@ def _register_core_subcommands(sub: Any) -> None:
     )
     p_aud.add_argument("--workspace", required=True)
     p_aud.add_argument("--external-sarif", action="append", default=[])
+    p_aud.add_argument(
+        "--output",
+        default=None,
+        help="Optional workspace-confined output SARIF file path.",
+    )
     _add_summary_pagination_flags(p_aud)
     _add_global_json_flag(p_aud)
 
@@ -216,7 +222,7 @@ def _build_parser() -> DualUxArgumentParser:
 
 
 def _run_inspect(args: argparse.Namespace) -> dict[str, Any]:
-    topo = Path(args.topology).resolve() if args.topology else None
+    topo = Path(args.topology) if args.topology else None
     data = inspect_workspace_topology(Path(args.workspace).resolve(), topo)
     return build_envelope(
         "ops-11x inspect", CliOutcome("PASS", EXIT_PASS, "OPS-TOPO-000"), data
@@ -245,8 +251,34 @@ def _sarif_result_payload(
     return summarize_sarif(sarif, page)
 
 
+def _audit_result_payload(
+    sarif: dict[str, Any],
+    args: argparse.Namespace,
+    workspace: Path,
+    out_path: Path | None,
+) -> dict[str, Any]:
+    if out_path is not None:
+        rendered = json.dumps(sarif, indent=2, sort_keys=True) + "\n"
+        write_regular_nofollow_text(out_path, rendered, mode=0o600)
+    if getattr(args, "full", False):
+        return sarif
+    report_path = (
+        str(out_path)
+        if out_path is not None
+        else write_sarif_cache(workspace, "ops-11x-hardening.sarif", sarif)
+    )
+    page = SummaryPage(
+        limit=int(getattr(args, "limit", DEFAULT_FINDINGS_LIMIT)),
+        offset=int(getattr(args, "offset", 0)),
+        report_path=report_path,
+    )
+    return summarize_sarif(sarif, page)
+
+
 def _run_audit(args: argparse.Namespace) -> dict[str, Any]:
     workspace = Path(args.workspace).resolve()
+    raw_out = getattr(args, "output", None)
+    out_path = _resolve_contained_output(workspace, raw_out) if raw_out else None
     exts = [Path(p) for p in args.external_sarif]
     sarif = audit_workspace(workspace, exts, confine_external=True)
     fail_rule = _first_blocking_rule(sarif)
@@ -259,24 +291,24 @@ def _run_audit(args: argparse.Namespace) -> dict[str, Any]:
             "Remediate findings in report_path and re-run `ops-11x audit`.",
         ),
     )
-    payload = _sarif_result_payload(sarif, args, (workspace, "ops-11x-hardening.sarif"))
+    payload = _audit_result_payload(sarif, args, workspace, out_path)
     return build_envelope("ops-11x audit", outcome, payload)
 
 
-def _opt_resolved(raw: str | None) -> Path | None:
-    return Path(raw).resolve() if raw else None
+def _opt_path(raw: str | None) -> Path | None:
+    return Path(raw) if raw else None
 
 
 def _run_gate(args: argparse.Namespace) -> dict[str, Any]:
     req = DeployGateRequest(
-        topology_path=Path(args.topology).resolve(),
+        topology_path=Path(args.topology),
         target_app=args.target_app,
         image_digest=args.image_digest,
         rollback_digest=args.rollback_digest,
-        attestation_path=_opt_resolved(args.attestation),
-        fleet_lock_path=_opt_resolved(args.fleet_lock),
+        attestation_path=_opt_path(args.attestation),
+        fleet_lock_path=_opt_path(args.fleet_lock),
         backup_verified=bool(args.backup_verified),
-        dr_receipt_path=_opt_resolved(args.dr_receipt),
+        dr_receipt_path=_opt_path(args.dr_receipt),
         hmac_key=read_secret_key_file(args.hmac_key_file),
         fleet_hmac_key=read_secret_key_file(args.fleet_hmac_key_file),
     )
@@ -291,7 +323,7 @@ def _run_gate(args: argparse.Namespace) -> dict[str, Any]:
 
 def _run_runbook(args: argparse.Namespace) -> dict[str, Any]:
     _, verdict = read_strict_json_file(Path(args.verdict))
-    bundle = generate_release_runbook(Path(args.topology).resolve(), verdict)
+    bundle = generate_release_runbook(Path(args.topology), verdict)
     return build_envelope(
         "ops-11x runbook", CliOutcome("PASS", EXIT_PASS, "OPS-RUNBOOK-000"), bundle
     )
@@ -400,7 +432,7 @@ def _run_dr_verify(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _run_drift(args: argparse.Namespace) -> dict[str, Any]:
-    topo_path = Path(args.topology).resolve()
+    topo_path = Path(args.topology)
     opts = DriftOptions(
         observed_state_path=Path(args.observed_state) if args.observed_state else None,
         target_url=args.target_url,
@@ -418,7 +450,7 @@ def _run_drift(args: argparse.Namespace) -> dict[str, Any]:
         ),
     )
     payload = _sarif_result_payload(
-        sarif, args, (topo_path.parent, "ops-11x-drift.sarif")
+        sarif, args, (topo_path.resolve().parent, "ops-11x-drift.sarif")
     )
     return build_envelope("ops-11x drift", outcome, payload)
 

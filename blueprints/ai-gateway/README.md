@@ -20,5 +20,5 @@
    export OLLAMA_BASE_URL="http://127.0.0.1:11434"
    export BIFROST_BASE_URL="https://ai.<client-domain>/v1"
    ```
-2. **`VictoriaMetrics` (`/metrics`):** Scrape `bifrost:8085/metrics` over the internal Docker network (`prometheus-scrape.yml`).
-3. **Secrets (`OPS-ZERO-CLEARTEXT-SECRETS-01`):** Inject `BIFROST_PROVIDER_API_KEY` and `BIFROST_TEAM_KEY_*` strictly from `SOPS + age` / `0600` `/etc/ops-11x/secrets/` env files at runtime (`env.VAR` syntax); cleartext keys or missing spending caps fail `OPS-AI-003`.
+2. **`Traefik` & `VictoriaMetrics` Network Reachability (`/metrics`):** `docker-compose.ai.yml` ships self-contained `ai_internal` (`internal: true`) and `ai_egress` networks plus loopback `127.0.0.1:8085:8085` so `docker compose config` validates cleanly standalone. When routing through `Traefik` (`traefik-ai-route.yml` -> `http://bifrost:8085`) or scraping `bifrost:8085/metrics` from `VictoriaMetrics` (`prometheus-scrape.yml.template`), attach the shared `external: true` proxy/observability network to `bifrost` via a host Compose override file.
+3. **Secrets (`OPS-ZERO-CLEARTEXT-SECRETS-01`):** Inject `BIFROST_PROVIDER_API_KEY` and `BIFROST_TEAM_KEY_*` strictly from `SOPS + age` / `0600` `/etc/ops-11x/secrets/` env files at runtime (`env.VAR` syntax); `OLLAMA_LOCAL_KEY` defaults to `ollama-local` for air-gapped Ollama compatibility and may be overridden via the same secrets file. Cleartext keys or missing spending caps fail `OPS-AI-003`.

@@ -85,7 +85,7 @@ def _capture_cli(argv: list[str]) -> tuple[int, str]:
     return rc, buf.getvalue()
 
 
-def _scenario_virgin_and_nominal() -> None:
+def _scenario_virgin_and_nominal() -> int:
     virgin_dir = LAB / "virgin"
     v_info = inspect_workspace_topology(virgin_dir)
     _require(
@@ -133,6 +133,7 @@ def _scenario_virgin_and_nominal() -> None:
     _require(n_gate["verdict"] == "GO", "Nominal gate expected GO")
     n_rb = generate_release_runbook(nom_dir / "client-topology.yaml", n_gate)
     _require(DIGEST_PREV in n_rb["markdown"], "Rollback digest missing in runbook")
+    return 2
 
 
 def _check_degraded_sarif(deg: Path) -> None:
@@ -223,7 +224,7 @@ def _check_c01_mutants(deg: Path, nom_dir: Path, tmp_dir: Path) -> None:
     )
 
 
-def _scenario_degraded() -> None:
+def _scenario_degraded() -> int:
     nom_dir = LAB / "nominal"
     with tempfile.TemporaryDirectory(prefix="ops11x-degraded-") as tmp:
         tmp_dir = Path(tmp)
@@ -255,9 +256,10 @@ def _scenario_degraded() -> None:
             blocked = True
         _require(blocked, "Expected RunbookBlockedError on NO_GO")
         _check_c01_mutants(deg, nom_dir, tmp_dir)
+    return 1
 
 
-def _scenario_dogfood_hub() -> None:
+def _scenario_dogfood_hub() -> int:
     hub_dir = LAB / "dogfood-qa-11x-hub"
     h_info = inspect_workspace_topology(hub_dir)
     _require(h_info["provider"] == "ssh_existing", "Hub provider mismatch")
@@ -290,9 +292,10 @@ def _scenario_dogfood_hub() -> None:
         DIGEST_PREV in h_rb["metadata"]["rollback_command"],
         "Hub rollback command missing digest",
     )
+    return 1
 
 
-def _scenario_proxmox_and_milestones() -> None:
+def _scenario_proxmox_and_milestones() -> int:
     pz_dir = LAB / "nominal-proxmox-zot"
     pz_info = inspect_workspace_topology(pz_dir)
     _require(pz_info["provider"] == "proxmox", "Proxmox provider mismatch")
@@ -328,9 +331,55 @@ def _scenario_proxmox_and_milestones() -> None:
         audit_workspace(LAB / "nominal-k8s-ai-gateway")["runs"][0]["results"] == [],
         "K8s+AI Gateway must audit clean",
     )
+    return 3
 
 
-def _scenario_token_economy() -> None:
+def _scenario_nominal_v20_github() -> int:
+    gh_dir = LAB / "nominal-v20-github"
+    gh_info = inspect_workspace_topology(gh_dir)
+    _require(
+        gh_info["schema_version"] == "2.0"
+        and gh_info["artifact_profile"] == "ghcr"
+        and gh_info["stateful"] is True,
+        "nominal-v20-github topology mismatch",
+    )
+    _require(
+        audit_workspace(gh_dir)["runs"][0]["results"] == [],
+        "nominal-v20-github must audit clean",
+    )
+    with tempfile.TemporaryDirectory(prefix="ops11x-gh20-") as gh_tmp:
+        receipt = Path(gh_tmp) / "dr_restore_report.json"
+        receipt.write_text(
+            json.dumps(
+                {
+                    "status": "PASSED",
+                    "backup_sha256": hashlib.sha256(b"acme-v20-gh-backup").hexdigest(),
+                    "verified_at_utc": datetime.now(tz=UTC).isoformat(),
+                }
+            ),
+            encoding="utf-8",
+        )
+        gh_gate = evaluate_deploy_gate(
+            DeployGateRequest(
+                topology_path=gh_dir / "client-topology.yaml",
+                target_app="acme-v20-gh",
+                image_digest=DIGEST_NOMINAL,
+                rollback_digest=DIGEST_PREV,
+                backup_verified=True,
+                dr_receipt_path=receipt,
+            )
+        )
+    _require(gh_gate["verdict"] == "GO", "nominal-v20-github gate expected GO")
+    gh_rb = generate_release_runbook(gh_dir / "client-topology.yaml", gh_gate)
+    _require(
+        gh_rb["metadata"]["trigger_mode"] == "ssh_forced_command"
+        and "--observed-file" in gh_rb["metadata"]["post_deploy_verify_cmd"],
+        "nominal-v20-github runbook mismatch",
+    )
+    return 1
+
+
+def _scenario_token_economy() -> int:
     """OPS-AI-TOKEN-ECON-01 (<= 2048 PASS, <= 8192 FAIL truncated)."""
     rc_pass, pass_out = _capture_cli(
         ["audit", "--workspace", str(LAB / "nominal"), "--json"]
@@ -360,9 +409,10 @@ def _scenario_token_economy() -> None:
 
     _require(Path("/app/llms.txt").stat().st_size <= 4096, "llms.txt > 4096")
     _require(Path("/app/AGENTS.md").stat().st_size <= 8192, "AGENTS.md > 8192")
+    return 1
 
 
-def _scenario_wave3_verify() -> None:
+def _scenario_wave3_verify() -> int:
     """Wave 3 verify-deploy offline lab scenario."""
     with tempfile.TemporaryDirectory(prefix="ops11x-wave3-") as w3_tmp:
         w3_dir = Path(w3_tmp) / "acme-lan"
@@ -428,16 +478,21 @@ def _scenario_wave3_verify() -> None:
             rc_vd == 0 and len(vd_out.encode("utf-8")) <= 2048, "verify-deploy FAIL"
         )
         _require(json.loads(vd_out)["result"]["verdict"] == "PASS", "verdict != PASS")
+    return 1
 
 
 def main() -> int:
-    """Execute all 9 offline trimodal lab scenarios and emit Dual-UX output."""
-    _scenario_virgin_and_nominal()
-    _scenario_degraded()
-    _scenario_dogfood_hub()
-    _scenario_proxmox_and_milestones()
-    _scenario_token_economy()
-    _scenario_wave3_verify()
+    """Execute all offline trimodal lab scenarios dynamically and emit Dual-UX output."""
+    runners = (
+        _scenario_virgin_and_nominal,
+        _scenario_degraded,
+        _scenario_dogfood_hub,
+        _scenario_proxmox_and_milestones,
+        _scenario_nominal_v20_github,
+        _scenario_token_economy,
+        _scenario_wave3_verify,
+    )
+    scenarios_passed = sum(runner() for runner in runners)
     if os.environ.get("OPS11X_LAB_JSON") == "1":
         print(
             json.dumps(
@@ -447,7 +502,7 @@ def main() -> int:
                     "status": "PASS",
                     "exit_code": 0,
                     "diagnostic_code": "OPS-LAB-000",
-                    "scenarios_passed": 9,
+                    "scenarios_passed": scenarios_passed,
                     "live_mutations": 0,
                 },
                 separators=(",", ":"),
@@ -456,7 +511,7 @@ def main() -> int:
         )
     else:
         print(
-            "✅ Trimodal offline lab (9 scenarios incl. Wave 3 verify-deploy & OPS-AI-TOKEN-ECON-01) + qa-11x-hub dogfooding PASSED (0 live mutations)"
+            f"✅ Trimodal offline lab ({scenarios_passed} scenarios incl. nominal-v20-github, Wave 3 verify-deploy & OPS-AI-TOKEN-ECON-01) + qa-11x-hub dogfooding PASSED (0 live mutations)"
         )
     return 0
 

@@ -131,15 +131,26 @@ def _render_markdown(metadata: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _unwrap_gate_envelope(verdict: Any) -> Any:
+    if (
+        isinstance(verdict, dict)
+        and verdict.get("command") == "ops-11x gate"
+        and isinstance(verdict.get("result"), dict)
+    ):
+        return verdict["result"]
+    return verdict
+
+
 def _extract_blockers(verdict: Any) -> list[Any]:
     raw = verdict.get("blockers") if isinstance(verdict, dict) else None
     return raw if isinstance(raw, list) and raw else ["Verdict is not GO"]
 
 
 def _assert_verdict_go(verdict: Any) -> dict[str, Any]:
-    if isinstance(verdict, dict) and verdict.get("verdict") == "GO":
-        return verdict
-    reasons = _extract_blockers(verdict)
+    unwrapped = _unwrap_gate_envelope(verdict)
+    if isinstance(unwrapped, dict) and unwrapped.get("verdict") == "GO":
+        return unwrapped
+    reasons = _extract_blockers(unwrapped)
     raise RunbookBlockedError(
         f"Release runbook blocked (NO_GO): {'; '.join(str(r) for r in reasons)}"
     )
@@ -153,13 +164,49 @@ def _validate_rollback_digest(rb_raw: Any) -> str | None:
     return rb_raw
 
 
-def _validate_verdict_inputs(verdict: Any) -> tuple[str, str, str | None]:
+def _validate_verdict_inputs(
+    verdict: Any,
+) -> tuple[dict[str, Any], str, str, str | None]:
     go_verdict = _assert_verdict_go(verdict)
     app = str(go_verdict.get("target_app") or "")
     digest = str(go_verdict.get("image_digest") or "")
     if not _APP_SLUG_RE.fullmatch(app) or not DIGEST_RE.fullmatch(digest):
         raise RunbookBlockedError("Verdict target_app or image_digest is invalid")
-    return app, digest, _validate_rollback_digest(go_verdict.get("rollback_digest"))
+    return (
+        go_verdict,
+        app,
+        digest,
+        _validate_rollback_digest(go_verdict.get("rollback_digest")),
+    )
+
+
+def _check_verdict_scope(go_verdict: dict[str, Any], topology: dict[str, Any]) -> None:
+    if (
+        "environment" in go_verdict
+        and go_verdict["environment"] != topology["environment"]
+    ):
+        raise RunbookBlockedError(
+            f"Verdict environment {go_verdict['environment']!r} mismatches topology {topology['environment']!r}"
+        )
+    if "provider" in go_verdict and go_verdict["provider"] != topology["provider"]:
+        raise RunbookBlockedError(
+            f"Verdict provider {go_verdict['provider']!r} mismatches topology {topology['provider']!r}"
+        )
+
+
+def _check_verdict_stateful(
+    go_verdict: dict[str, Any], topology: dict[str, Any], rollback: str | None
+) -> None:
+    if not is_topology_stateful(topology):
+        return
+    if go_verdict.get("stateful") is False:
+        raise RunbookBlockedError(
+            "Stateless verdict cannot be replayed against stateful topology"
+        )
+    if rollback is None:
+        raise RunbookBlockedError(
+            "Stateful topology requires retained N-1 rollback_digest in verdict"
+        )
 
 
 def _build_post_verify_cmd(
@@ -173,6 +220,7 @@ def _build_post_verify_cmd(
     return (
         f"ops-11x verify-deploy --topology {shlex.quote(str(topology_path))} "
         f"--app {shlex.quote(app)} --expected-digest {shlex.quote(digest)} "
+        f"--observed-file /var/lib/ops-11x/observed-state.json "
         f"--allow-live-ro --health-url https://{app}.{topology['client']}.internal/health"
         f"{backup_flag} --json"
     )
@@ -182,8 +230,10 @@ def generate_release_runbook(
     topology_path: Path, verdict: dict[str, Any]
 ) -> dict[str, Any]:
     """Generate deterministic operator deploy + rollback runbook if verdict is GO."""
-    app, digest, rollback = _validate_verdict_inputs(verdict)
+    go_verdict, app, digest, rollback = _validate_verdict_inputs(verdict)
     topology = load_topology(topology_path)
+    _check_verdict_scope(go_verdict, topology)
+    _check_verdict_stateful(go_verdict, topology, rollback)
     endpoint = _find_target_endpoint(topology)
     host = endpoint[0]
     if host.startswith("-") or not _SAFE_HOST_RE.fullmatch(host):
@@ -235,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         _, verdict = read_strict_json_file(Path(args.verdict))
-        bundle = generate_release_runbook(Path(args.topology).resolve(), verdict)
+        bundle = generate_release_runbook(Path(args.topology), verdict)
     except (
         TopologyValidationError,
         RunbookBlockedError,
