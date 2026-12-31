@@ -267,7 +267,7 @@ if [ "${QA_OFFLINE}" = "1" ]; then
   TRIVY_FS_EXTRA=(--skip-db-update --skip-java-db-update --offline-scan)
 fi
 
-TRIVY_DOCKER_FLAGS=(run --rm --restart=no ${DOCKER_NET_FLAGS[@]+"${DOCKER_NET_FLAGS[@]}"} --read-only --tmpfs "/tmp:rw,noexec,nosuid,nodev,size=256m" --cap-drop=ALL --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e TRIVY_CACHE_DIR=/tmp/trivy-cache -v "${REPO_ROOT}:/app:ro" -v "${TRIVY_CACHE_HOST_DIR}:/tmp/trivy-cache" -w /app "${TRIVY_IMAGE}")
+TRIVY_DOCKER_FLAGS=(run --rm --restart=no ${DOCKER_NET_FLAGS[@]+"${DOCKER_NET_FLAGS[@]}"} --read-only --tmpfs "/tmp:rw,noexec,nosuid,nodev,size=1g" --cap-drop=ALL --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e TRIVY_CACHE_DIR=/tmp/trivy-cache -v "${REPO_ROOT}:/app:ro" -v "${TRIVY_CACHE_HOST_DIR}:/tmp/trivy-cache" -w /app "${TRIVY_IMAGE}")
 
 if ! IAC_OUT=$("${DOCKER_BIN}" "${TRIVY_DOCKER_FLAGS[@]}" config . --quiet "${TRIVY_CONFIG_ARGS[@]}" ${TRIVY_CONFIG_EXTRA[@]+"${TRIVY_CONFIG_EXTRA[@]}"} --severity HIGH,CRITICAL --exit-code 1 2>&1); then
   echo "❌ [Trivy IaC] Misconfiguraciones HIGH/CRITICAL detectadas:" >&2

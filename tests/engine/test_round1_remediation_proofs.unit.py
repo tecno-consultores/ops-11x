@@ -970,10 +970,17 @@ def test_fa4_006_007_008_and_aud5_003_ci_profile_c_rego_and_qa_compose() -> None
     pr_yml = (REPO_ROOT / ".github/workflows/qa-11x-pr.yml").read_text(encoding="utf-8")
     assert "./scripts/auditar-infra.sh\n" in pr_yml
     assert "--static-only" not in pr_yml
+    assert "--tmpfs /tmp:rw,noexec,nosuid,nodev,size=2g" in pr_yml
+    assert "size=128m" not in pr_yml
     assert "pytest==8.3.5" in pr_yml
     assert "qa-payloads" in pr_yml
     assert "kubeconform:v0.7.0@sha256:" in pr_yml
     assert "blueprints/ --full --json" in pr_yml
+
+    nightly_yml = (
+        REPO_ROOT / ".github/workflows/qa-11x-mutation-nightly.yml"
+    ).read_text(encoding="utf-8")
+    assert "timeout-minutes: 90" in nightly_yml
 
     prof_c = (
         REPO_ROOT / "blueprints/gitlab-cd-components/profile-c-zero-registry-zstd.yml"

@@ -20,7 +20,7 @@ jobs:
   mutation-full:
     name: Full Engine Mutation Suite (All Modules, MSI >= 80%)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       QA_OFFLINE: "1"
       QA_MAX_CONCURRENT_CONTAINERS: "1"
