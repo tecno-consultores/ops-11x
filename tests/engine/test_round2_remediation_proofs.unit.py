@@ -1132,3 +1132,22 @@ def test_req107_dockerfile_all_22_binary_sha256_pins_are_valid_64hex() -> None:
             assert not is_synthetic_sha256_hex(m.group(1)), (
                 f"Synthetic SHA-256 detected for {binary}_{arch}"
             )
+
+
+def test_base_ops_11x_multiarch_builder_and_dockerfile_cross_arch_smoke() -> None:
+    """Multi-arch builder uses BuildKit docker-container (zero privileged binfmt) and verifies target arch."""
+    df = (REPO_ROOT / "docker/base-ops-11x/Dockerfile").read_text(encoding="utf-8")
+    assert "\nARG TARGETARCH\n" in df
+    assert "ARG TARGETARCH=" not in df
+    assert 'test "$(id -u)" = "10001"' in df
+    assert r"d[\"target_arch\"]==m" in df
+    assert "sha256sum -c /opt/ops11x/bin.sha256sums" in df
+
+    builder = REPO_ROOT / "scripts/build-base-ops-11x.sh"
+    assert builder.is_file()
+    assert bool(builder.stat().st_mode & 0o111)
+    src = builder.read_text(encoding="utf-8")
+    assert "--driver docker-container --bootstrap" in src
+    assert "linux/amd64,linux/arm64" in src
+    assert "--privileged" not in src
+    assert "tonistiigi/binfmt" not in src

@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **Multi-Arch `sinfallas/base-ops-11x` BuildKit Builder & Cross-Arch Verification:** Added `scripts/build-base-ops-11x.sh` (`make build-base-image`, Dual-UX `--json`/`--dry-run`, opt-in `--push` off by default) using an ephemeral BuildKit `docker-container` builder (`linux/amd64,linux/arm64`, embedded `buildkit-qemu-aarch64`, zero privileged host `binfmt` containers), per-architecture Trivy OCI scanning, and `run-image-lab.sh` host runtime validation; fixed `ARG TARGETARCH=amd64` default override in `docker/base-ops-11x/Dockerfile` (which previously pinned BuildKit `arm64` builds to `amd64` binaries), added build-time non-root cross-arch smoke verification (`UID 10001`, `13/13` binaries + `ssh` + `bin.sha256sums` + `target_arch` parity), and added BATS regression suite `tests/bats/build_base_ops_11x.bats`.
+
 ## [2.1.1] - 2026-12-30
 
 ### Release & Distribution (`v2.1.1`)

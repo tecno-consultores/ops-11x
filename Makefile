@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
 
-.PHONY: qa-lint qa-unit qa-integration qa-helm qa-mutation qa-ci qa-payloads qa-dr qa-tofu qa-lab qa-lab-image qa-live-compose qa-spec validate-calm certify qa-all clean-cache clean qa-clean
+.PHONY: qa-lint qa-unit qa-integration qa-helm qa-mutation qa-ci qa-payloads qa-dr qa-tofu qa-lab qa-lab-image build-base-image qa-live-compose qa-spec validate-calm certify qa-all clean-cache clean qa-clean
 
 COMPOSE_FILE ?= docker-compose.qa.yml
 PROJECT_DIR ?= $(CURDIR)
@@ -251,6 +251,10 @@ qa-lab:
 qa-lab-image:
 	@echo "🐳 [ops-11x | 11X] Running offline Docker image lab for sinfallas/base-ops-11x (--network none, non-root, 13 binaries, Trivy 0)..."
 	@./scripts/run-image-lab.sh
+
+build-base-image:
+	@echo "🏗️  [ops-11x | 11X] Building and validating multi-arch sinfallas/base-ops-11x (linux/amd64,linux/arm64; no push)..."
+	@./scripts/build-base-ops-11x.sh
 
 qa-live-compose:
 	@echo "🚀 [ops-11x | 11X] Running opt-in ephemeral Compose prod-template config check + non-root PG17 disposable drill..."

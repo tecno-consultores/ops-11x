@@ -10,7 +10,7 @@ FROM ${BASE_IMAGE} AS builder
 USER root
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
-ARG TARGETARCH=amd64
+ARG TARGETARCH
 ARG OPENTOFU_VERSION=1.13.11
 ARG OPENTOFU_SHA256_AMD64=3bbd03884e96daa05e11c94ae3d785ba4506d945993c636868eb9b847e3298ba
 ARG OPENTOFU_SHA256_ARM64=9ac9aba534832edfa9d667a818841374ec04c3355dd22d746fc3ca66a50f4c6a
@@ -63,7 +63,8 @@ RUN UV_OFFLINE=0 UV_PROJECT_ENVIRONMENT="${VENV_DIR}" uv sync --project /opt/ops
 
 # Assemble pinned static Go/Rust release binaries and verify hardcoded SHA-256 digests (zero TOFU, zero curl|sh).
 RUN set -euo pipefail && \
-    arch="${TARGETARCH}" && \
+    arch="${TARGETARCH:-$(dpkg --print-architecture)}" && \
+    test "${arch}" = "amd64" -o "${arch}" = "arm64" && \
     trivy_arch="$([ "${arch}" = "arm64" ] && echo "ARM64" || echo "64bit")" && \
     gitleaks_arch="$([ "${arch}" = "arm64" ] && echo "arm64" || echo "x64")" && \
     squawk_arch="$([ "${arch}" = "arm64" ] && echo "arm64" || echo "x64")" && \
@@ -119,11 +120,12 @@ RUN set -euo pipefail && \
     rm -rf /tmp/ops-dl
 
 # Record pinned tool manifest for SBOM / fleet-sync parity.
-RUN cat <<EOF > /opt/ops11x/tool-versions.json
+RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}" && \
+    cat <<EOF > /opt/ops11x/tool-versions.json
 {
   "schema_version": "1.0.0",
   "image": "sinfallas/base-ops-11x",
-  "target_arch": "${TARGETARCH}",
+  "target_arch": "${arch}",
   "tools": {
     "opentofu": "${OPENTOFU_VERSION}",
     "tflint": "${TFLINT_VERSION}",
@@ -169,6 +171,29 @@ ENV HOME=/tmp \
 
 WORKDIR /app
 USER 10001:10001
+
+# Build-time cross-arch smoke verification (runs natively on amd64 and under BuildKit QEMU on arm64; zero layer files written).
+RUN set -euo pipefail && \
+    smoke_home="$(mktemp -d)" && \
+    trap 'rm -rf "${smoke_home}"' EXIT && \
+    HOME="${smoke_home}" TRIVY_SKIP_VERSION_CHECK=true bash -euo pipefail -c '\
+      test "$(id -u)" = "10001" && \
+      sha256sum -c /opt/ops11x/bin.sha256sums >/dev/null && \
+      command -v ssh >/dev/null && \
+      tofu version >/dev/null && \
+      tflint --version >/dev/null && \
+      sops --version >/dev/null && \
+      age --version >/dev/null && \
+      conftest --version >/dev/null && \
+      trivy --version >/dev/null && \
+      restic version >/dev/null && \
+      zstd --version >/dev/null && \
+      cosign version >/dev/null && \
+      squawk --version >/dev/null && \
+      gitleaks version >/dev/null && \
+      greenmask --version >/dev/null && \
+      ops-11x version --json >/dev/null && \
+      python3 -c "import json, platform; d=json.load(open(\"/opt/ops11x/tool-versions.json\")); m={\"x86_64\":\"amd64\",\"aarch64\":\"arm64\"}[platform.machine()]; assert d[\"schema_version\"]==\"1.0.0\" and d[\"target_arch\"]==m and d[\"tools\"].get(\"ops-11x\")"'
 
 HEALTHCHECK --interval=60s --timeout=5s --retries=1 CMD ["python3", "-c", "import json; json.load(open('/opt/ops11x/tool-versions.json'))"]
 

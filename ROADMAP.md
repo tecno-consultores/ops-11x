@@ -11,6 +11,6 @@
 
 | Milestone | Name | Specification / Blueprint | Status | Progress |
 | :--- | :--- | :--- | :---: | :---: |
-| `v2.1.2` | Multi-Arch `linux/arm64` Base Image Promotion (`sinfallas/base-ops-11x` native `linux/arm64` manifest alongside published `linux/amd64` on an ARM64 or `qemu-aarch64` `binfmt_misc` builder host) | Post-publish multi-arch digest rotation via `qa-11x-fleet-sync` following `SPEC-V210-AUDIT-REMEDIATION-AND-REAL-QA` | Planned | `0%` |
+| `v2.1.2` | Multi-Arch `linux/arm64` Base Image Promotion (`sinfallas/base-ops-11x` multi-arch `linux/amd64,linux/arm64` manifest via ephemeral BuildKit `docker-container` builder `scripts/build-base-ops-11x.sh`) | Post-publish multi-arch digest rotation via `qa-11x-fleet-sync` following `SPEC-V210-AUDIT-REMEDIATION-AND-REAL-QA` | Planned | `50%` |
 
 > *All `v0.1.0`–`v2.1.1` roadmap milestones have graduated into [`CHANGELOG.md`](CHANGELOG.md), and frozen contracts are tracked in [`CONTRACTS.md`](CONTRACTS.md).*

@@ -29,3 +29,13 @@ make qa-lab-image
 # O con salida JSON determinista para agentes IA:
 ./scripts/run-image-lab.sh --image sinfallas/base-ops-11x:2.1.1 --json
 ```
+
+## Compilación y Validación Multi-Arch (`linux/amd64`, `linux/arm64`)
+
+Compila y valida localmente los layouts OCI de `linux/amd64` y `linux/arm64` mediante un builder efímero BuildKit `docker-container` (`buildkit-qemu-aarch64` integrado, cero contenedores privilegiados `binfmt_misc` en el host), escaneos Trivy por arquitectura (`0` CVEs HIGH/CRITICAL corregibles en OS/Python) y sondas locales de runtime sin publicar:
+
+```bash
+make build-base-image
+# O añade --push explícitamente tras validar para publicar el manifiesto multi-arch:
+./scripts/build-base-ops-11x.sh --push
+```
