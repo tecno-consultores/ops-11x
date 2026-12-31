@@ -783,8 +783,8 @@ def test_req067_req068_req069_req070_fleet_freeze_guides_calm_and_lab() -> None:
     assert "ansible-playbook" not in probes_blob
     assert "ansible-lint" not in probes_blob
 
-    # REQ-068 / REQ-091 / REQ-103: Historical v1.0.0 freeze preserved + live v2.1.1 engine
-    assert engine.__version__ == "2.1.1"
+    # REQ-068 / REQ-091 / REQ-103: Historical v1.0.0 freeze preserved + live v2.1.2 engine
+    assert engine.__version__ == "2.1.2"
     trunc_hits = scan_file_lines("c.yml", 'image: "nginx@sha256:short"\n')
     assert any(h.rule_id == "OPS-IMG-001" for h in trunc_hits)
     bad_roles_topo = _base_m4_topology()

@@ -11,7 +11,7 @@ import {
 import { isIP, isIPv4, isIPv6 } from "node:net";
 
 export const PACKAGE_NAME = "@sinfallas/mcp-ops-11x";
-export const PACKAGE_VERSION = "2.1.1";
+export const PACKAGE_VERSION = "2.1.2";
 export const PYPI_VERSION_NOT_INSTALLED = "not_installed";
 export const PYPI_VERSION_UNKNOWN = "unknown";
 

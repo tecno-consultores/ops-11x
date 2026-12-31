@@ -11,6 +11,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) y el p
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-31
+
+### Publicación y Distribución (`v2.1.2`)
+- **Paridad Multicanal y Sincronización Multi-Arch en Launchpad:** Publicados `ops-11x==2.1.2` (PyPI), `@sinfallas/mcp-ops-11x@2.1.2` (npmjs + Official MCP Registry) y sincronizados los payloads Debian de Launchpad PPA `ops-11x-{target,runner}-host` `2.1.2-1` (propagando el digest multi-arch publicado `sinfallas/base-ops-11x:2.1.1@sha256:8b5751ca...` hacia `bzr/ops-11x-runner-host`).
+
 ### Corregido
 - **Holgura de tmpfs `/tmp` en Pre-Descarga Trivy DB y Timeout de Mutación Nocturna (`.github/workflows/qa-11x-{pr,mutation-nightly}.yml`, `scripts/auditar-infra.sh`):** Aumentado el límite `--tmpfs /tmp` de pre-descarga de bases Trivy vuln/Java de `size=128m` a `size=2g` con respaldo multi-mirror `--db-repository`/`--java-db-repository` (resolviendo `no space left on device` con el artefacto OCI `trivy-db:2` de `>=150 MiB`), ampliado el tmpfs `/tmp` de Trivy en `scripts/auditar-infra.sh` a `size=1g`, incrementado `timeout-minutes` en `.github/workflows/qa-11x-mutation-nightly.yml` de `45` a `90` (evitando la cancelación a los 45 min en `15,822/15,835` mutantes) y añadidas aserciones de regresión en `tests/engine/test_round1_remediation_proofs.unit.py`.
 

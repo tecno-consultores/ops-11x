@@ -4,7 +4,7 @@
     {
       "qa-11x": {
         "standard": "QA-11X v3.27",
-        "version": "2.1.1",
+        "version": "2.1.2",
         "project": "ops-11x",
         "tier": "enterprise",
         "owner": "Tecno Consultores"
@@ -13,7 +13,7 @@
   ],
   "unique-id": "ops-11x-architecture",
   "name": "ops-11x Sovereign Infrastructure & Secure Delivery Architecture (FINOS CALM)",
-  "description": "Declarative trust-boundary architecture for tecno-consultores/ops-11x v2.1.1 separating untrusted app repositories (GitLab CI & GitHub Actions) from 1-LXC LAN Runner Hubs, manual SSH forced-command deploy gates (deploy|rollback|deploy-zstd), cloud-only OpenTofu (AWS/Azure), Proxmox REST MCP, Launchpad .deb 2.1.1-1 target hosts, and read-only verify-deploy.",
+  "description": "Declarative trust-boundary architecture for tecno-consultores/ops-11x v2.1.2 separating untrusted app repositories (GitLab CI & GitHub Actions) from 1-LXC LAN Runner Hubs, manual SSH forced-command deploy gates (deploy|rollback|deploy-zstd), cloud-only OpenTofu (AWS/Azure), Proxmox REST MCP, Launchpad .deb 2.1.2-1 target hosts, and read-only verify-deploy.",
   "nodes": [
     {
       "unique-id": "gitlab-app-repo",

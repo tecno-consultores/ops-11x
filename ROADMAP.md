@@ -11,6 +11,6 @@
 
 | Milestone | Name | Specification / Blueprint | Status | Progress |
 | :--- | :--- | :--- | :---: | :---: |
-| `v2.1.2` | Sibling Fleet Multi-Arch Lock Rotation (promote published `sinfallas/base-ops-11x:2.1.1@sha256:8b5751ca...` `linux/amd64,linux/arm64` index into sibling `qa-11x-fleet-sync` & `qa-11x-lab`) | Cross-ecosystem `fleet-manifest.json` + `verify-docker-images.mjs` rotation coordinated with `qa-11x` | Planned | `0%` |
+| `v2.1.3` | Sibling Fleet Multi-Arch Lock Rotation (promote published `sinfallas/base-ops-11x:2.1.1@sha256:8b5751ca...` `linux/amd64,linux/arm64` index into sibling `qa-11x-fleet-sync` & `qa-11x-lab`) | Cross-ecosystem `fleet-manifest.json` + `verify-docker-images.mjs` rotation coordinated with `qa-11x` | Planned | `0%` |
 
-> *All `v0.1.0`–`v2.1.1` roadmap milestones have graduated into [`CHANGELOG.md`](CHANGELOG.md), and frozen contracts are tracked in [`CONTRACTS.md`](CONTRACTS.md).*
+> *All `v0.1.0`–`v2.1.2` roadmap milestones have graduated into [`CHANGELOG.md`](CHANGELOG.md), and frozen contracts are tracked in [`CONTRACTS.md`](CONTRACTS.md).*

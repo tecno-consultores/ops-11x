@@ -11,6 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-31
+
+### Release & Distribution (`v2.1.2`)
+- **Multi-Channel Parity & Launchpad Multi-Arch Digest Sync:** Released `ops-11x==2.1.2` (PyPI), `@sinfallas/mcp-ops-11x@2.1.2` (npmjs + Official MCP Registry), and synchronized Launchpad PPA Debian payloads `ops-11x-{target,runner}-host` `2.1.2-1` (propagating the published multi-arch `sinfallas/base-ops-11x:2.1.1@sha256:8b5751ca...` index digest into `bzr/ops-11x-runner-host`).
+
 ### Fixed
 - **CI Trivy DB Pre-Fetch `/tmp` tmpfs Headroom & Nightly Mutation Timeout (`.github/workflows/qa-11x-{pr,mutation-nightly}.yml`, `scripts/auditar-infra.sh`):** Increased the Trivy vulnerability/Java DB pre-fetch `--tmpfs /tmp` limit from `size=128m` to `size=2g` with multi-mirror `--db-repository`/`--java-db-repository` fallback (resolving `no space left on device` on the `>=150 MiB` `trivy-db:2` OCI archive), raised `scripts/auditar-infra.sh` Trivy `/tmp` tmpfs to `size=1g`, raised `.github/workflows/qa-11x-mutation-nightly.yml` `timeout-minutes` from `45` to `90` (preventing 45-minute runner cancellation at `15,822/15,835` mutants), and added regression assertions in `tests/engine/test_round1_remediation_proofs.unit.py`.
 

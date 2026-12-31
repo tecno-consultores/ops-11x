@@ -13,13 +13,13 @@ teardown() {
   rm -rf "${TMP_DIR}"
 }
 
-@test "REQ-008 REQ-041 REQ-097 REQ-098 REQ-111: target-host and runner-host MANIFEST.json declare valid 2.1.1-1 paths, static root owner/group, tmpfiles.d, DEP17 systemd, sudoers, and Conflicts" {
+@test "REQ-008 REQ-041 REQ-097 REQ-098 REQ-111: target-host and runner-host MANIFEST.json declare valid 2.1.2-1 paths, static root owner/group, tmpfiles.d, DEP17 systemd, sudoers, and Conflicts" {
   [ ! -e "${REPO_ROOT}/packaging/deb/build-deb-offline.sh" ]
   [ ! -e "${REPO_ROOT}/packaging/deb/publish-apt-repo.sh" ]
   [ -f "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json" ]
   [ -f "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json" ]
-  grep -q '"2.1.1-1"' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
-  grep -q '"2.1.1-1"' "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json"
+  grep -q '"2.1.2-1"' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
+  grep -q '"2.1.2-1"' "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json"
   grep -q '"python3"' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
   grep -q '"gitlab-runner"' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
   grep -q '"ops-11x-target-host"' "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json"
