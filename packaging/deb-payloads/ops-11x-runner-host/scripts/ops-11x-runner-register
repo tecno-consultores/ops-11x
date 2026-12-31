@@ -150,7 +150,7 @@ register_gitlab() {
     register --non-interactive
     --executor docker
     --description "ops-11x-${CLIENT_SLUG}-lan"
-    --docker-image "sinfallas/base-ops-11x:2.1.1@sha256:98ee9e98f5b11ba595d87a852d029dbd547f6477bbfcf384f17bd89a4369adbf"
+    --docker-image "sinfallas/base-ops-11x:2.1.1@sha256:8b5751ca67ca731d7453166fa0b7cbff49d5494f235ea322b2f652d86962d849"
     --url "${FORGE_URL}"
   )
   if [ -f "${tpl_cfg}" ] && [ ! -L "${tpl_cfg}" ]; then

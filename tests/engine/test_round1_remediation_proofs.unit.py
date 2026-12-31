@@ -60,7 +60,7 @@ REAL_DIG_A = f"sha256:{REAL_HEX_A}"
 REAL_DIG_B = f"sha256:{REAL_HEX_B}"
 BASE_OPS_IMG = (
     "sinfallas/base-ops-11x:2.1.1"
-    "@sha256:98ee9e98f5b11ba595d87a852d029dbd547f6477bbfcf384f17bd89a4369adbf"
+    "@sha256:8b5751ca67ca731d7453166fa0b7cbff49d5494f235ea322b2f652d86962d849"
 )
 HMAC_KEY = "round1-proof-hmac-key-0123456789abcdef"  # qa-secret-fixture-ok
 

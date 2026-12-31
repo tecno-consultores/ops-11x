@@ -4,7 +4,7 @@
 .ops11x_qa_verdict_gate:
   stage: verify
   image:
-    name: "sinfallas/base-ops-11x:2.1.1@sha256:98ee9e98f5b11ba595d87a852d029dbd547f6477bbfcf384f17bd89a4369adbf"
+    name: "sinfallas/base-ops-11x:2.1.1@sha256:8b5751ca67ca731d7453166fa0b7cbff49d5494f235ea322b2f652d86962d849"
     entrypoint: [""]
   script:
     - |
