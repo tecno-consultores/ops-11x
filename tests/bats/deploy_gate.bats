@@ -28,7 +28,7 @@ teardown() {
 @test "REQ-006: deploy-gate script is executable (0755) and authorized_keys template enforces all 5 SSH restrictions" {
   [ -x "${GATE_SCRIPT}" ]
   local tpl="${REPO_ROOT}/packaging/deb-payloads/ops-11x-target-host/files/authorized_keys.template"
-  grep -q 'command="/usr/local/lib/ops-11x/deploy-gate",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding' "${tpl}"
+  grep -q 'command="/usr/lib/ops-11x/deploy-gate",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding' "${tpl}"
 }
 
 @test "REQ-006: accepts valid deploy command for allowlisted app in dry-run mode" {
@@ -254,6 +254,43 @@ EOF
 
   OPS11X_APPS_DIR="${OPS11X_APPS_DIR}" OPS11X_IMAGE_DIGEST="bad" run bash "${exec_helper}" deploy env-app
   [ "${status}" -eq 126 ]
+
+  # Invalid IMAGE_REPO rejected fail-closed by deploy-gate-exec
+  cat >"${OPS11X_APPS_DIR}/bad-repo.env" <<EOF
+COMPOSE_FILE=${fake_compose}
+SERVICE_NAME=web
+IMAGE_REPO=INVALID REPO!
+EOF
+  OPS11X_APPS_DIR="${OPS11X_APPS_DIR}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}" OPS11X_COMPOSE_BIN="${stub_docker}" \
+    OPS11X_IMAGE_DIGEST="${VALID_DIGEST}" run bash "${exec_helper}" deploy bad-repo
+  [ "${status}" -eq 126 ]
+  [[ "${output}" == *'"reason":"invalid_image_repo"'* ]]
+
+  # Disk-backed OPS11X_STAGING_DIR accepted for deploy-zstd in both deploy-gate and deploy-gate-exec
+  local disk_stage="${TMP_DIR}/disk-staging"
+  mkdir -p "${disk_stage}"
+  local payload_bytes="fake-zstd-tar-bytes"
+  local archive_sha=""
+  archive_sha="sha256:$(printf '%s' "${payload_bytes}" | sha256sum | awk '{print $1}')"
+  local stub_zstd="${TMP_DIR}/stub-zstd.sh"
+  cat >"${stub_zstd}" <<'EOF'
+#!/usr/bin/env bash
+printf 'ZSTD_DECOMPRESS\n'
+EOF
+  chmod 0755 "${stub_zstd}"
+  OPS11X_DRY_RUN=0 OPS11X_USE_SUDO_EXEC=0 OPS11X_STAGING_DIR="${disk_stage}" \
+    OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_ZSTD_BIN="${stub_zstd}" \
+    SSH_ORIGINAL_COMMAND="deploy-zstd env-app ${VALID_DIGEST} ${archive_sha}" \
+    run bash -c 'printf "%s" "$1" | bash "$2"' _ "${payload_bytes}" "${GATE_SCRIPT}"
+  [ "${status}" -eq 0 ]
+
+  local staged_file="${disk_stage}/ops11x-zstd-env-app.test"
+  printf '%s' "${payload_bytes}" >"${staged_file}"
+  OPS11X_APPS_DIR="${OPS11X_APPS_DIR}" OPS11X_COMPOSE_ROOTS="${TMP_DIR}" OPS11X_LOCK_DIR="${OPS11X_LOCK_DIR}" \
+    OPS11X_STAGING_DIR="${disk_stage}" OPS11X_ZSTD_ARCHIVE="${staged_file}" \
+    OPS11X_COMPOSE_BIN="${stub_docker}" OPS11X_ZSTD_BIN="${stub_zstd}" \
+    OPS11X_IMAGE_DIGEST="${VALID_DIGEST}" run bash "${exec_helper}" deploy-zstd env-app
+  [ "${status}" -eq 0 ]
 }
 
 @test "M-03: validates service_name strictly against ^[a-z0-9][a-z0-9_.-]*$ and rejects option injection with exit 126" {

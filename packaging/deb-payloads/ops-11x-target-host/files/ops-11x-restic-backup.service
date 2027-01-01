@@ -9,7 +9,7 @@ ConditionPathExists=/etc/ops-11x/restic.env
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/lib/ops-11x/ops-11x-restic-backup --json
+ExecStart=/usr/lib/ops-11x/ops-11x-restic-backup --json
 CacheDirectory=ops-11x-restic
 CacheDirectoryMode=0700
 RuntimeDirectory=ops-11x/backup
@@ -20,5 +20,11 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
 ReadWritePaths=/var/log/ops-11x /var/lib/ops-11x /var/cache/ops-11x-restic
 UMask=0077

@@ -116,7 +116,7 @@ validate_inputs() {
   if [ "${FORGE}" != "gitlab" ] && [ "${FORGE}" != "github" ]; then
     fail_err 2 "OPS-RUNNER-001" "--forge must be gitlab or github"
   fi
-  if [[ ! "${FORGE_URL}" =~ ${HTTPS_RE} ]]; then
+  if [[ ! "${FORGE_URL}" =~ ${HTTPS_RE} ]] || [[ "${FORGE_URL}" == *".."* ]]; then
     fail_err 2 "OPS-RUNNER-002" "--url must be a valid https:// URL"
   fi
   if [[ ! "${CLIENT_SLUG}" =~ ${SLUG_RE} ]]; then
@@ -125,6 +125,14 @@ validate_inputs() {
   if [ -z "${TOKEN_FILE}" ] || [ -L "${TOKEN_FILE}" ] || [ ! -f "${TOKEN_FILE}" ] || [ ! -r "${TOKEN_FILE}" ]; then
     fail_err 1 "OPS-RUNNER-TOKEN" "Missing, unreadable, or symlinked --token-file"
   fi
+}
+
+detect_runner_arch() {
+  local raw="${OPS11X_RUNNER_ARCH:-$(uname -m)}"
+  case "${raw}" in
+    aarch64 | arm64) printf 'arm64' ;;
+    *) printf 'x64' ;;
+  esac
 }
 
 read_token() {
@@ -172,8 +180,10 @@ register_github() {
   if [[ "${url_no_scheme}" == */* ]]; then
     url_path="${url_no_scheme#*/}"
   fi
+  local runner_arch=""
+  runner_arch="$(detect_runner_arch)"
   local scope_lines=""
-  if [[ "${url_path}" =~ ^([A-Za-z0-9._-]+)$ ]]; then
+  if [[ "${url_path}" =~ ^([A-Za-z0-9._-]+)$ ]] && [ "${BASH_REMATCH[1]}" != "." ]; then
     local org_name="${BASH_REMATCH[1]}"
     scope_lines="$(printf 'RUNNER_SCOPE=org\nORG_NAME=%s' "${org_name}")"
   elif [[ "${url_path}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
@@ -182,7 +192,7 @@ register_github() {
     fail_err 2 "OPS-RUNNER-002" "GitHub --url must be https://<host>/<org> or https://<host>/<org>/<repo>"
   fi
   if [ "${DRY_RUN}" = "1" ]; then
-    emit_out "PASS" 0 "OPS-RUNNER-DRY" "Would configure GitHub Actions LAN Runner Hub (self-hosted,linux,x64,${CLIENT_SLUG}-lan)"
+    emit_out "PASS" 0 "OPS-RUNNER-DRY" "Would configure GitHub Actions LAN Runner Hub (self-hosted,linux,${runner_arch},${CLIENT_SLUG}-lan)"
     return 0
   fi
   if [ -L "${runner_dir}" ]; then
@@ -201,7 +211,7 @@ register_github() {
 ${scope_lines}
 ACCESS_TOKEN=${tok}
 OPS11X_CLIENT_SLUG=${CLIENT_SLUG}
-LABELS=self-hosted,linux,x64,${CLIENT_SLUG}-lan
+LABELS=self-hosted,linux,${runner_arch},${CLIENT_SLUG}-lan
 EPHEMERAL=true
 DISABLE_AUTO_UPDATE=true
 EOF
@@ -210,8 +220,15 @@ EOF
   _OPS11X_CLEANUP_PATH=""
   trap - EXIT INT TERM
   if [ -f "${compose_tpl}" ]; then
-    cp "${compose_tpl}" "${compose_out}"
-    chmod 0640 "${compose_out}"
+    local tmp_cmp=""
+    tmp_cmp="$(mktemp "${runner_dir}/.github-runner.compose.XXXXXX")"
+    _OPS11X_CLEANUP_PATH="${tmp_cmp}"
+    trap '[ -z "${_OPS11X_CLEANUP_PATH:-}" ] || rm -f -- "${_OPS11X_CLEANUP_PATH}"' EXIT INT TERM
+    cat "${compose_tpl}" >"${tmp_cmp}"
+    chmod 0640 "${tmp_cmp}"
+    mv -f "${tmp_cmp}" "${compose_out}"
+    _OPS11X_CLEANUP_PATH=""
+    trap - EXIT INT TERM
   fi
   emit_out "PASS" 0 "OPS-RUNNER-000" "Configured GitHub Actions LAN Runner Hub for ${CLIENT_SLUG}-lan"
 }

@@ -113,6 +113,9 @@ main() {
 
   [ -n "${compose_file}" ] && [ -n "${service_name}" ] || fail "invalid_app_config"
   [[ "${service_name}" =~ ${SERVICE_RE} ]] || fail "invalid_service_name"
+  if [ -n "${image_repo}" ] && [[ ! "${image_repo}" =~ ^[a-z0-9][a-z0-9._/:@-]{1,254}$ ]]; then
+    fail "invalid_image_repo"
+  fi
   [[ "${compose_file}" == /* ]] && [[ "${compose_file}" != *".."* ]] || fail "invalid_compose_path"
   check_no_symlink_ancestors "${compose_file}" || fail "symlink_compose_path"
   is_compose_root_allowed "${compose_file}" || fail "compose_path_outside_allowed_roots"
@@ -124,18 +127,24 @@ main() {
   fi
 
   if [ "${action}" = "deploy-zstd" ]; then
-    local stage_dir="${LOCK_DIR%/}"
+    local lock_stage="${LOCK_DIR%/}"
+    local disk_stage="${OPS11X_STAGING_DIR:-/var/lib/ops-11x/staging}"
+    disk_stage="${disk_stage%/}"
     local archive="${OPS11X_ZSTD_ARCHIVE:-}"
-    if [ -z "${stage_dir}" ] || [[ ! "${stage_dir}" =~ ${ARCHIVE_PATH_RE} ]] || [[ "${stage_dir}" == *".."* ]]; then
+    if [ -z "${lock_stage}" ] || [[ ! "${lock_stage}" =~ ${ARCHIVE_PATH_RE} ]] || [[ "${lock_stage}" == *".."* ]]; then
       fail "invalid_lock_dir"
     fi
-    if [ -L "${stage_dir}" ] || [ ! -d "${stage_dir}" ] || ! check_no_symlink_ancestors "${stage_dir}"; then
+    if [ -L "${lock_stage}" ] || [ ! -d "${lock_stage}" ] || ! check_no_symlink_ancestors "${lock_stage}"; then
       fail "symlink_lock_dir"
     fi
     if [[ ! "${archive}" =~ ${ARCHIVE_PATH_RE} ]] || [[ "${archive}" == *".."* ]]; then
       fail "invalid_zstd_archive"
     fi
-    if [[ "${archive}" != "${stage_dir}/"* ]]; then
+    local in_disk_stage=0
+    if [ -n "${disk_stage}" ] && [ -d "${disk_stage}" ] && [ ! -L "${disk_stage}" ] && check_no_symlink_ancestors "${disk_stage}" && [[ "${archive}" == "${disk_stage}/"* ]]; then
+      in_disk_stage=1
+    fi
+    if [ "${in_disk_stage}" = "0" ] && [[ "${archive}" != "${lock_stage}/"* ]]; then
       fail "zstd_archive_outside_staging"
     fi
     if [ -L "${archive}" ] || ! check_no_symlink_ancestors "${archive}"; then

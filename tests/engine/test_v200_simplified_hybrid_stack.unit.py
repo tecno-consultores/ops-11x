@@ -239,13 +239,13 @@ def test_req_095_req_096_cloud_only_opentofu_and_no_ansible_semaphore() -> None:
 
 
 def test_req_097_req_098_req_104_hardened_deb_payloads_manifests() -> None:
-    """REQ-097, REQ-098, REQ-104, REQ-111, REQ-113: Symmetric 2.1.2-1 .deb payloads keep strictly 2 packages & Conflicts."""
+    """REQ-097, REQ-098, REQ-104, REQ-111, REQ-113: Symmetric 2.1.2-2 .deb payloads keep strictly 2 packages & Conflicts."""
     t_dir = REPO_ROOT / "packaging/deb-payloads/ops-11x-target-host"
     r_dir = REPO_ROOT / "packaging/deb-payloads/ops-11x-runner-host"
     t_man = json.loads((t_dir / "MANIFEST.json").read_text(encoding="utf-8"))
     r_man = json.loads((r_dir / "MANIFEST.json").read_text(encoding="utf-8"))
 
-    assert t_man["version"] == "2.1.2-1"
+    assert t_man["version"] == "2.1.2-2"
     assert "gitlab-runner" in t_man["conflicts"]
     assert "gitlab-runner" in t_man["breaks"]
     for item in t_man["files"]:
@@ -268,7 +268,7 @@ def test_req_097_req_098_req_104_hardened_deb_payloads_manifests() -> None:
     assert "/var/run/docker.sock" not in fb_compose
     assert "myoung34/github-runner" in fb_compose
 
-    assert r_man["version"] == "2.1.2-1"
+    assert r_man["version"] == "2.1.2-2"
     assert "ops-11x-target-host" in r_man["conflicts"]
     for item in r_man["files"]:
         assert (r_dir / item["source"]).is_file(), (

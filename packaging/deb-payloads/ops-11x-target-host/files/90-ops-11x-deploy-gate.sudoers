@@ -2,5 +2,5 @@
 # Copyright (C) 2026 Tecno Consultores
 # REQ-111: Least-privilege sudoers policy for ops-deploy (zero docker group membership).
 # Note: requiretty is off by default since sudo 1.8.14 and rejected by Ubuntu 26.04 sudo-rs.
-Defaults:ops-deploy env_keep="OPS11X_IMAGE_DIGEST OPS11X_APP_IMAGE_REPO OPS11X_APP_IMAGE OPS11X_ZSTD_ARCHIVE OPS11X_REMOVE_ORPHANS"
-ops-deploy ALL=(root) NOPASSWD: /usr/local/lib/ops-11x/deploy-gate-exec
+Defaults:ops-deploy env_keep="OPS11X_IMAGE_DIGEST OPS11X_APP_IMAGE_REPO OPS11X_APP_IMAGE OPS11X_ZSTD_ARCHIVE OPS11X_REMOVE_ORPHANS OPS11X_DEPLOY_TIMEOUT"
+ops-deploy ALL=(root) NOPASSWD: /usr/lib/ops-11x/deploy-gate-exec

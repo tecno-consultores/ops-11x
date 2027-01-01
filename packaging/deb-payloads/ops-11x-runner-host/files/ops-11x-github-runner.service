@@ -9,6 +9,8 @@ Wants=network-online.target
 Requires=docker.service
 ConditionPathExists=/etc/ops-11x/runner/github-runner.env
 ConditionPathExists=/etc/ops-11x/runner/github-runner.compose.yml
+ConditionPathExists=/etc/ops-11x/runner/deploy_key
+ConditionPathExists=/etc/ops-11x/runner/known_hosts
 
 [Service]
 Type=oneshot
@@ -21,6 +23,11 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictRealtime=true
 ReadWritePaths=/etc/ops-11x/runner
 UMask=0077
 

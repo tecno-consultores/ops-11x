@@ -13,13 +13,13 @@ teardown() {
   rm -rf "${TMP_DIR}"
 }
 
-@test "REQ-008 REQ-041 REQ-097 REQ-098 REQ-111: target-host and runner-host MANIFEST.json declare valid 2.1.2-1 paths, static root owner/group, tmpfiles.d, DEP17 systemd, sudoers, and Conflicts" {
+@test "REQ-008 REQ-041 REQ-097 REQ-098 REQ-111: target-host and runner-host MANIFEST.json declare valid 2.1.2-2 paths, static root owner/group, tmpfiles.d, DEP17 systemd, sudoers, and Conflicts" {
   [ ! -e "${REPO_ROOT}/packaging/deb/build-deb-offline.sh" ]
   [ ! -e "${REPO_ROOT}/packaging/deb/publish-apt-repo.sh" ]
   [ -f "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json" ]
   [ -f "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json" ]
-  grep -q '"2.1.2-1"' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
-  grep -q '"2.1.2-1"' "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json"
+  grep -q '"2.1.2-2"' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
+  grep -q '"2.1.2-2"' "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json"
   grep -q '"python3"' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
   grep -q '"gitlab-runner"' "${PAYLOADS_DIR}/ops-11x-target-host/MANIFEST.json"
   grep -q '"ops-11x-target-host"' "${PAYLOADS_DIR}/ops-11x-runner-host/MANIFEST.json"
@@ -59,14 +59,15 @@ PY
 
 @test "REQ-041 REQ-042 REQ-097: ops-11x-target-host postinst.sh enforces modes (0770/0700/0640), deploy-gate symlink, daemon.json, and ops11x_data_internal" {
   local root="${TMP_DIR}/target-root"
-  mkdir -p "${root}/usr/local/lib/ops-11x" "${root}/usr/bin" "${root}/etc/docker" "${root}/etc/sudoers.d" "${root}/etc/ops-11x"
-  cp "${PAYLOADS_DIR}/ops-11x-target-host/scripts/deploy-gate" "${root}/usr/local/lib/ops-11x/deploy-gate"
-  cp "${PAYLOADS_DIR}/ops-11x-target-host/scripts/deploy-gate-exec" "${root}/usr/local/lib/ops-11x/deploy-gate-exec"
-  cp "${PAYLOADS_DIR}/ops-11x-target-host/scripts/ops-11x-restic-backup" "${root}/usr/local/lib/ops-11x/ops-11x-restic-backup"
+  mkdir -p "${root}/usr/lib/ops-11x" "${root}/usr/bin" "${root}/etc/docker" "${root}/etc/sudoers.d" "${root}/etc/ops-11x" "${root}/home/ops-deploy/.ssh"
+  cp "${PAYLOADS_DIR}/ops-11x-target-host/scripts/deploy-gate" "${root}/usr/lib/ops-11x/deploy-gate"
+  cp "${PAYLOADS_DIR}/ops-11x-target-host/scripts/deploy-gate-exec" "${root}/usr/lib/ops-11x/deploy-gate-exec"
+  cp "${PAYLOADS_DIR}/ops-11x-target-host/scripts/ops-11x-restic-backup" "${root}/usr/lib/ops-11x/ops-11x-restic-backup"
   cp "${PAYLOADS_DIR}/ops-11x-target-host/scripts/ops-11x-host-init" "${root}/usr/bin/ops-11x-host-init"
   cp "${PAYLOADS_DIR}/ops-11x-target-host/files/daemon.json.ops11x" "${root}/etc/docker/daemon.json.ops11x"
   cp "${PAYLOADS_DIR}/ops-11x-target-host/files/90-ops-11x-deploy-gate.sudoers" "${root}/etc/sudoers.d/90-ops-11x-deploy-gate"
   cp "${PAYLOADS_DIR}/ops-11x-target-host/files/authorized_keys.template" "${root}/etc/ops-11x/authorized_keys.template"
+  printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKeyForMigrationTest0123456789abcdef migrated\n' >"${root}/home/ops-deploy/.ssh/authorized_keys"
 
   local docker_log="${TMP_DIR}/postinst-docker.log"
   local stub_docker="${TMP_DIR}/fake-docker"
@@ -83,6 +84,7 @@ EOF
   OPS11X_ROOT_PREFIX="${root}" OPS11X_SKIP_USERADD=1 OPS11X_DOCKER_BIN="${stub_docker}" run bash "${PAYLOADS_DIR}/ops-11x-target-host/scripts/postinst.sh" configure
   [ "${status}" -eq 0 ]
   [ "$(stat -c '%a' "${root}/var/lib/ops-11x/state")" = "770" ]
+  [ "$(stat -c '%a' "${root}/var/lib/ops-11x/staging")" = "770" ]
   [ "$(stat -c '%a' "${root}/run/ops-11x")" = "755" ]
   [ "$(stat -c '%a' "${root}/run/ops-11x/deploy")" = "770" ]
   [ "$(stat -c '%a' "${root}/run/ops-11x/backup")" = "700" ]
@@ -90,10 +92,12 @@ EOF
   [ "$(stat -c '%a' "${root}/etc/ops-11x/apps.d")" = "750" ]
   [ "$(stat -c '%a' "${root}/var/cache/ops-11x-restic")" = "700" ]
   [ "$(stat -c '%a' "${root}/etc/sudoers.d/90-ops-11x-deploy-gate")" = "440" ]
+  [ -f "${root}/etc/ops-11x/ops-deploy.authorized_keys" ]
   [ -L "${root}/usr/bin/ops-11x-deploy-gate" ]
-  [ "$(readlink "${root}/usr/bin/ops-11x-deploy-gate")" = "/usr/local/lib/ops-11x/deploy-gate" ]
-  [ -x "${root}/usr/local/lib/ops-11x/deploy-gate" ]
-  [ -x "${root}/usr/local/lib/ops-11x/deploy-gate-exec" ]
+  [ "$(readlink "${root}/usr/bin/ops-11x-deploy-gate")" = "/usr/lib/ops-11x/deploy-gate" ]
+  [ "$(readlink "${root}/usr/local/lib/ops-11x/deploy-gate")" = "/usr/lib/ops-11x/deploy-gate" ]
+  [ -x "${root}/usr/lib/ops-11x/deploy-gate" ]
+  [ -x "${root}/usr/lib/ops-11x/deploy-gate-exec" ]
   [ -x "${root}/usr/bin/ops-11x-host-init" ]
   [ -f "${root}/etc/docker/daemon.json" ]
   grep -qF "DOCKER:network inspect ops11x_data_internal" "${docker_log}"
@@ -175,7 +179,7 @@ EOF
   [ "$(stat -c '%a' "${root}/etc/ops-11x/apps.d/acme-web.env")" = "640" ]
   [ "$(stat -c '%a' "${root}/var/lib/ops-11x/state")" = "770" ]
   [ "$(stat -c '%a' "${root}/etc/ops-11x/secrets/acme-web.env")" = "600" ]
-  grep -q 'command="/usr/local/lib/ops-11x/deploy-gate"' "${root}/home/ops-deploy/.ssh/authorized_keys"
+  grep -q 'command="/usr/lib/ops-11x/deploy-gate"' "${root}/etc/ops-11x/ops-deploy.authorized_keys"
   grep -q 'PermitRootLogin no' "${root}/etc/ssh/sshd_config.d/20-ops-11x-lock-root.conf"
   [ -f "${root}/etc/ops-11x/runner-fallback/acme-web.compose.yml" ]
   grep -qF "UFW:default deny incoming" "${ufw_log}"
@@ -188,7 +192,7 @@ EOF
   # Idempotent second run + stdin secrets + human output
   OPS11X_ROOT_PREFIX="${root}" run bash -c "printf 'K=V\n' | bash '${script}' init-app --app acme-web --compose-file /opt/acme/compose.yml --service web --deploy-key-file '${pubkey}' --secrets-stdin"
   [ "${status}" -eq 0 ]
-  [ "$(wc -l <"${root}/home/ops-deploy/.ssh/authorized_keys")" -eq 1 ]
+  [ "$(wc -l <"${root}/etc/ops-11x/ops-deploy.authorized_keys")" -eq 1 ]
 
   # Newline injection in --compose-file rejected fail-closed before touching apps.d
   OPS11X_ROOT_PREFIX="${root}" run bash "${script}" init-app \
@@ -437,6 +441,19 @@ EOF
   ln -sf /tmp/x "${root}/var/lib/ops-11x/sym-receipt.json"
   OPS11X_ROOT_PREFIX="${root}" OPS11X_BACKUP_RECEIPT="${root}/var/lib/ops-11x/sym-receipt.json" run bash "${script}" --dry-run
   [ "${status}" -eq 1 ]
+
+  # Embedded password in OPS11X_PG_DUMP_URI and symlinked OPS11X_MYSQL_DEFAULTS_FILE rejected fail-closed
+  printf 'RESTIC_REPOSITORY=sftp://b\nRESTIC_PASSWORD_FILE=%s/pw\nOPS11X_BACKUP_PATHS=%s/srv/data\nOPS11X_PG_DUMP_URI=postgresql://ro:fake-embedded-pass@127.0.0.1/app\n' "${TMP_DIR}" "${root}" >"${root}/etc/ops-11x/restic-uri-pass.env"
+  OPS11X_ROOT_PREFIX="${root}" OPS11X_RESTIC_ENV="${root}/etc/ops-11x/restic-uri-pass.env" OPS11X_RESTIC_BIN="${stub_restic}" OPS11X_PG_DUMP_BIN="${stub_pg}" run bash "${script}" --dry-run
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"Refusing embedded password in OPS11X_PG_DUMP_URI"* ]]
+
+  printf '[client]\nuser=ro\n' >"${TMP_DIR}/my.cnf"
+  ln -sf "${TMP_DIR}/my.cnf" "${TMP_DIR}/my-link.cnf"
+  printf 'RESTIC_REPOSITORY=sftp://b\nRESTIC_PASSWORD_FILE=%s/pw\nOPS11X_BACKUP_PATHS=%s/srv/data\nOPS11X_MYSQL_DB=appdb\nOPS11X_MYSQL_DEFAULTS_FILE=%s/my-link.cnf\n' "${TMP_DIR}" "${root}" "${TMP_DIR}" >"${root}/etc/ops-11x/restic-sym-mycnf.env"
+  OPS11X_ROOT_PREFIX="${root}" OPS11X_RESTIC_ENV="${root}/etc/ops-11x/restic-sym-mycnf.env" OPS11X_RESTIC_BIN="${stub_restic}" OPS11X_MYSQLDUMP_BIN="${stub_mysql}" run bash "${script}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"Refusing symlinked OPS11X_MYSQL_DEFAULTS_FILE"* ]]
 }
 
 @test "REQ-041 REQ-042 REQ-098: ops-11x-runner-host postinst.sh and ops-11x-runner-register pass CI_SERVER_TOKEN via env (not argv) and emit non-clobbered LABELS" {
@@ -518,12 +535,16 @@ EOF
   [ -f "${root}/etc/ops-11x/runner/github-runner.compose.yml" ]
   ! grep -qE '^[[:space:]]*LABELS:' "${root}/etc/ops-11x/runner/github-runner.compose.yml"
 
-  # R2B-M11: GitHub org URL auto-detection (RUNNER_SCOPE=org + ORG_NAME) and malformed URL rejection
-  OPS11X_ROOT_PREFIX="${root}" run bash "${reg}" --forge github --url https://github.com/acme --token-file "${gh_tok}" --client acme --apply --json
+  # R2B-M11: GitHub org URL auto-detection (RUNNER_SCOPE=org + ORG_NAME), arm64 arch label, and malformed URL rejection
+  OPS11X_ROOT_PREFIX="${root}" OPS11X_RUNNER_ARCH=aarch64 run bash "${reg}" --forge github --url https://github.com/acme --token-file "${gh_tok}" --client acme --apply --json
   [ "${status}" -eq 0 ]
   grep -q '^RUNNER_SCOPE=org$' "${root}/etc/ops-11x/runner/github-runner.env"
   grep -q '^ORG_NAME=acme$' "${root}/etc/ops-11x/runner/github-runner.env"
+  grep -q '^LABELS=self-hosted,linux,arm64,acme-lan$' "${root}/etc/ops-11x/runner/github-runner.env"
   ! grep -q '^REPO_URL=' "${root}/etc/ops-11x/runner/github-runner.env"
+
+  OPS11X_ROOT_PREFIX="${root}" run bash "${reg}" --forge github --url https://github.com/acme/.. --token-file "${gh_tok}" --client acme
+  [ "${status}" -eq 2 ]
 
   OPS11X_ROOT_PREFIX="${root}" run bash "${reg}" --forge github --url https://github.com --token-file "${gh_tok}" --client acme
   [ "${status}" -eq 2 ]

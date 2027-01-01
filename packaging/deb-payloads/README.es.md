@@ -5,7 +5,7 @@
 
 > 🌐 **Idioma:** [🇬🇧 Read in English (Canonical)](README.md) · **Español (Espejo 1:1)**
 
-`ops-11x` entrega scripts verificados, archivos de configuración endurecidos, tablas de permisos y declaraciones de dependencias (`MANIFEST.json`, simétricos `2.1.2-1` con rutas DEP17 `/usr/lib/systemd/system/`) bajo `packaging/deb-payloads/` sin distribuir compiladores automáticos de `.deb` ni repositorios APT propios. Los paquetes `.deb` firmados se publican en Launchpad.net (`ppa:sinfallas/stuff`) para **Ubuntu 24.04 LTS (`noble`)** y **Ubuntu 26.04 LTS (`resolute`)**, y los operadores también pueden ensamblarlos manualmente para **Debian Stable (`12`)** usando el `MANIFEST.json` de cada directorio.
+`ops-11x` entrega scripts verificados, archivos de configuración endurecidos, tablas de permisos y declaraciones de dependencias (`MANIFEST.json`, simétricos `2.1.2-2` con rutas DEP17 `/usr/lib/systemd/system/`) bajo `packaging/deb-payloads/` sin distribuir compiladores automáticos de `.deb` ni repositorios APT propios. Los paquetes `.deb` firmados se publican en Launchpad.net (`ppa:sinfallas/stuff`) para **Ubuntu 24.04 LTS (`noble`)** y **Ubuntu 26.04 LTS (`resolute`)**, y los operadores también pueden ensamblarlos manualmente para **Debian Stable (`12`)** usando el `MANIFEST.json` de cada directorio.
 
 ## PPA Oficial en Launchpad (`ppa:sinfallas/stuff`, DEB822 Nativo — Cero `software-properties-common`)
 
@@ -36,7 +36,7 @@ sudo myapt install --update midocker ops-11x-runner-host
 
 ## Roles Incluidos
 
-| Directorio de Payload | Rol | Conflictos | Contenidos Clave (`2.1.2-1`) |
+| Directorio de Payload | Rol | Conflictos | Contenidos Clave (`2.1.2-2`) |
 | :--- | :--- | :--- | :--- |
 | `ops-11x-target-host/` | Host productivo destino endurecido + compuerta SSH forced-command (`deploy\|rollback\|deploy-zstd`, Cosign fail-closed) + `sudoers` mínimo privilegio + línea base CIS | `gitlab-runner` | `scripts/deploy-gate`, `scripts/deploy-gate-exec`, `scripts/ops-11x-host-init` (`/etc/ops-11x/apps.d/<slug>.env`), `scripts/ops-11x-restic-backup`, `files/90-ops-11x-deploy-gate.sudoers`, `files/10-ops-11x-cis.conf`, `files/90-ops-11x-deploy-gate.conf`, `files/99-ops-11x-cis.conf`, `files/daemon.json.ops11x`, `files/single-host-runner.compose.yml.template`, `files/ops-11x-restic-backup.{service,timer}`, `files/ops-11x.tmpfiles.conf`, `scripts/postinst.sh`, `MANIFEST.json` |
 | `ops-11x-runner-host/` | Hub Runner LAN 1-LXC dual-forge (solo HTTPS `443` saliente, cero `docker.sock`) | `ops-11x-target-host` | `files/config.toml.template` (`CI_SERVER_TOKEN`, `disable_entrypoint_overwrite`), `files/github-runner.compose.yml.template` (`myoung34/github-runner` pineado), `files/ops-11x-github-runner.service`, `scripts/ops-11x-runner-register`, `scripts/postinst.sh`, `MANIFEST.json` |

@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "package": "ops-11x-target-host",
-  "version": "2.1.2-1",
+  "version": "2.1.2-2",
   "section": "admin",
   "priority": "optional",
   "architecture": "all",
@@ -30,7 +30,7 @@
   "files": [
     {
       "source": "scripts/deploy-gate",
-      "destination": "/usr/local/lib/ops-11x/deploy-gate",
+      "destination": "/usr/lib/ops-11x/deploy-gate",
       "mode": "0755",
       "owner": "root",
       "group": "root",
@@ -38,7 +38,7 @@
     },
     {
       "source": "scripts/deploy-gate-exec",
-      "destination": "/usr/local/lib/ops-11x/deploy-gate-exec",
+      "destination": "/usr/lib/ops-11x/deploy-gate-exec",
       "mode": "0755",
       "owner": "root",
       "group": "root",
@@ -54,7 +54,7 @@
     },
     {
       "source": "scripts/ops-11x-restic-backup",
-      "destination": "/usr/local/lib/ops-11x/ops-11x-restic-backup",
+      "destination": "/usr/lib/ops-11x/ops-11x-restic-backup",
       "mode": "0755",
       "owner": "root",
       "group": "root",

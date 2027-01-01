@@ -624,9 +624,9 @@ EOF
   # 2. target-host postinst.sh with stubbed useradd/usermod/chown/id (SKIP_USERADD=0)
   local pf_root="${TMP_DIR}/pf-root"
   local pf_bin="${TMP_DIR}/pf-bin"
-  mkdir -p "${pf_bin}" "${pf_root}/etc/sudoers.d" "${pf_root}/usr/local/lib/ops-11x" "${pf_root}/etc/docker" "${pf_root}/etc/ops-11x"
+  mkdir -p "${pf_bin}" "${pf_root}/etc/sudoers.d" "${pf_root}/usr/lib/ops-11x" "${pf_root}/etc/docker" "${pf_root}/etc/ops-11x"
   printf 'x\n' >"${pf_root}/etc/sudoers.d/90-ops-11x-deploy-gate"
-  printf 'x\n' >"${pf_root}/usr/local/lib/ops-11x/deploy-gate"
+  printf 'x\n' >"${pf_root}/usr/lib/ops-11x/deploy-gate"
   printf '{}\n' >"${pf_root}/etc/docker/daemon.json.ops11x"
   printf 'template\n' >"${pf_root}/etc/ops-11x/authorized_keys.template"
   for tool in useradd usermod chown systemctl sshd sysctl; do

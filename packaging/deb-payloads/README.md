@@ -5,7 +5,7 @@
 
 > 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](README.es.md)
 
-`ops-11x` delivers verified scripts, hardened configuration files, permission tables, and package dependency declarations (`MANIFEST.json`, symmetric `2.1.2-1` with DEP17 `/usr/lib/systemd/system/`) under `packaging/deb-payloads/` without shipping automated `.deb` builders or custom APT publishers. Pre-built signed `.deb` packages are published on Launchpad.net (`ppa:sinfallas/stuff`) for **Ubuntu 24.04 LTS (`noble`)** and **Ubuntu 26.04 LTS (`resolute`)**, and operators can also assemble `.deb` packages manually for **Debian Stable (`12`)** from each directory's `MANIFEST.json`.
+`ops-11x` delivers verified scripts, hardened configuration files, permission tables, and package dependency declarations (`MANIFEST.json`, symmetric `2.1.2-2` with DEP17 `/usr/lib/systemd/system/`) under `packaging/deb-payloads/` without shipping automated `.deb` builders or custom APT publishers. Pre-built signed `.deb` packages are published on Launchpad.net (`ppa:sinfallas/stuff`) for **Ubuntu 24.04 LTS (`noble`)** and **Ubuntu 26.04 LTS (`resolute`)**, and operators can also assemble `.deb` packages manually for **Debian Stable (`12`)** from each directory's `MANIFEST.json`.
 
 ## Official Launchpad PPA (`ppa:sinfallas/stuff`, Native DEB822 — Zero `software-properties-common`)
 
@@ -36,7 +36,7 @@ sudo myapt install --update midocker ops-11x-runner-host
 
 ## Roles Included
 
-| Payload Directory | Role | Conflicts | Key Contents (`2.1.2-1`) |
+| Payload Directory | Role | Conflicts | Key Contents (`2.1.2-2`) |
 | :--- | :--- | :--- | :--- |
 | `ops-11x-target-host/` | Hardened production target host + SSH forced-command gate (`deploy\|rollback\|deploy-zstd`, fail-closed Cosign) + least-privilege `sudoers` + CIS baseline | `gitlab-runner` | `scripts/deploy-gate`, `scripts/deploy-gate-exec`, `scripts/ops-11x-host-init` (`/etc/ops-11x/apps.d/<slug>.env`), `scripts/ops-11x-restic-backup`, `files/90-ops-11x-deploy-gate.sudoers`, `files/10-ops-11x-cis.conf`, `files/90-ops-11x-deploy-gate.conf`, `files/99-ops-11x-cis.conf`, `files/daemon.json.ops11x`, `files/single-host-runner.compose.yml.template`, `files/ops-11x-restic-backup.{service,timer}`, `files/ops-11x.tmpfiles.conf`, `scripts/postinst.sh`, `MANIFEST.json` |
 | `ops-11x-runner-host/` | Dual-forge 1-LXC LAN Runner Hub (outbound HTTPS `443` only, zero `docker.sock`) | `ops-11x-target-host` | `files/config.toml.template` (`CI_SERVER_TOKEN`, `disable_entrypoint_overwrite`), `files/github-runner.compose.yml.template` (digest-pinned `myoung34/github-runner`), `files/ops-11x-github-runner.service`, `scripts/ops-11x-runner-register`, `scripts/postinst.sh`, `MANIFEST.json` |

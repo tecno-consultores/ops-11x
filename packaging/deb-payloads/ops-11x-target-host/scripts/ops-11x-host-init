@@ -12,7 +12,7 @@ readonly SERVICE_RE='^[a-z0-9][a-z0-9_.-]*$'
 readonly COMPOSE_FILE_RE='^/(srv|opt|etc/ops-11x)/[A-Za-z0-9._/-]+$'
 readonly REPO_RE='^[a-z0-9][a-z0-9._/:@-]{1,254}$'
 readonly PUBKEY_RE='^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa)[[:space:]]+[A-Za-z0-9+/=]{32,}([[:space:]]+[^[:cntrl:]]+)?$'
-readonly FORCED_OPTS='command="/usr/local/lib/ops-11x/deploy-gate",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-user-rc'
+readonly FORCED_OPTS='command="/usr/lib/ops-11x/deploy-gate",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-user-rc'
 
 APP_SLUG=""
 COMPOSE_FILE=""
@@ -210,7 +210,7 @@ prevalidate_resources() {
       fail_err 1 "OPS-INIT-KEY" "Invalid single-line OpenSSH public key"
     fi
     VALIDATED_DEPLOY_KEY="${raw_key}"
-    assert_no_symlink "${ROOT_PREFIX}/home/ops-deploy/.ssh/authorized_keys"
+    assert_no_symlink "${ROOT_PREFIX}/etc/ops-11x/ops-deploy.authorized_keys"
   fi
   if [ -n "${SECRETS_FILE}" ]; then
     assert_no_symlink "${SECRETS_FILE}"
@@ -264,17 +264,27 @@ register_app_env() {
 
 install_deploy_key() {
   [ -n "${DEPLOY_KEY_FILE}" ] || return 0
-  local ssh_dir="${ROOT_PREFIX}/home/ops-deploy/.ssh"
-  local auth_file="${ssh_dir}/authorized_keys"
-  install -d -m 0700 "${ssh_dir}"
+  local conf_dir="${ROOT_PREFIX}/etc/ops-11x"
+  local auth_file="${conf_dir}/ops-deploy.authorized_keys"
+  install -d -m 0750 "${conf_dir}"
   assert_no_symlink "${auth_file}"
   local entry="${FORCED_OPTS} ${VALIDATED_DEPLOY_KEY}"
   if [ ! -f "${auth_file}" ] || ! grep -qxF "${entry}" "${auth_file}"; then
-    printf '%s\n' "${entry}" >>"${auth_file}"
+    umask 0077
+    local tmp_auth=""
+    tmp_auth="$(mktemp "${conf_dir}/.ops-deploy.authorized_keys.XXXXXX")"
+    _OPS11X_CLEANUP_PATH="${tmp_auth}"
+    trap '[ -z "${_OPS11X_CLEANUP_PATH:-}" ] || rm -f -- "${_OPS11X_CLEANUP_PATH}"' EXIT INT TERM
+    if [ -f "${auth_file}" ]; then
+      cat "${auth_file}" >"${tmp_auth}"
+    fi
+    printf '%s\n' "${entry}" >>"${tmp_auth}"
+    chmod 0640 "${tmp_auth}"
+    maybe_chown_ops_deploy "root:ops-deploy" "${tmp_auth}"
+    mv -f "${tmp_auth}" "${auth_file}"
+    _OPS11X_CLEANUP_PATH=""
+    trap - EXIT INT TERM
   fi
-  chmod 0600 "${auth_file}"
-  maybe_chown_ops_deploy "ops-deploy:ops-deploy" "${ssh_dir}"
-  maybe_chown_ops_deploy "ops-deploy:ops-deploy" "${auth_file}"
 }
 
 install_secrets() {

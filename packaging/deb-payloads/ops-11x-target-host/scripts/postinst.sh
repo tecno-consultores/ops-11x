@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Tecno Consultores
-# Post-install payload helper for ops-11x-target-host (manual Launchpad.net .deb v2.1.1).
+# Post-install payload helper for ops-11x-target-host (manual Launchpad.net .deb v2.1.2-2).
 set -euo pipefail
 
 readonly ROOT_PREFIX="${OPS11X_ROOT_PREFIX:-}"
@@ -34,49 +34,63 @@ reload_live_host_services() {
 configure_target_host() {
   if [ "${SKIP_USERADD}" != "1" ]; then
     if ! id -u ops-deploy >/dev/null 2>&1; then
-      useradd --system --create-home --home-dir /home/ops-deploy --shell /bin/bash ops-deploy
+      useradd --system --home-dir /var/lib/ops-11x --shell /bin/bash ops-deploy
     fi
     # Use '*' (not passwd -l '!') so OpenSSH publickey authentication remains permitted without password login.
     usermod -p '*' ops-deploy >/dev/null 2>&1 || true
   fi
 
-  install -d -m 0750 "${ROOT_PREFIX}/etc/ops-11x" "${ROOT_PREFIX}/etc/ops-11x/apps.d" "${ROOT_PREFIX}/var/lib/ops-11x/backups" "${ROOT_PREFIX}/var/log/ops-11x"
-  install -d -m 0755 "${ROOT_PREFIX}/run/ops-11x" "${ROOT_PREFIX}/etc/docker" "${ROOT_PREFIX}/etc/ops-11x/routes.d" "${ROOT_PREFIX}/usr/bin"
-  install -d -m 0770 "${ROOT_PREFIX}/var/lib/ops-11x/state" "${ROOT_PREFIX}/run/ops-11x/deploy"
-  install -d -m 0700 "${ROOT_PREFIX}/etc/ops-11x/secrets" "${ROOT_PREFIX}/var/cache/ops-11x-restic" "${ROOT_PREFIX}/run/ops-11x/backup" "${ROOT_PREFIX}/home/ops-deploy/.ssh"
+  install -d -m 0750 "${ROOT_PREFIX}/etc/ops-11x" "${ROOT_PREFIX}/etc/ops-11x/apps.d" "${ROOT_PREFIX}/var/lib/ops-11x" "${ROOT_PREFIX}/var/lib/ops-11x/backups" "${ROOT_PREFIX}/var/log/ops-11x"
+  install -d -m 0755 "${ROOT_PREFIX}/run/ops-11x" "${ROOT_PREFIX}/etc/docker" "${ROOT_PREFIX}/etc/ops-11x/routes.d" "${ROOT_PREFIX}/usr/bin" "${ROOT_PREFIX}/usr/local/lib/ops-11x"
+  install -d -m 0770 "${ROOT_PREFIX}/var/lib/ops-11x/state" "${ROOT_PREFIX}/var/lib/ops-11x/staging" "${ROOT_PREFIX}/run/ops-11x/deploy"
+  install -d -m 0700 "${ROOT_PREFIX}/etc/ops-11x/secrets" "${ROOT_PREFIX}/var/cache/ops-11x-restic" "${ROOT_PREFIX}/run/ops-11x/backup"
   chmod 0755 "${ROOT_PREFIX}/run/ops-11x"
-  chmod 0770 "${ROOT_PREFIX}/var/lib/ops-11x/state" "${ROOT_PREFIX}/run/ops-11x/deploy"
+  chmod 0770 "${ROOT_PREFIX}/var/lib/ops-11x/state" "${ROOT_PREFIX}/var/lib/ops-11x/staging" "${ROOT_PREFIX}/run/ops-11x/deploy"
   chmod 0700 "${ROOT_PREFIX}/etc/ops-11x/secrets" "${ROOT_PREFIX}/var/cache/ops-11x-restic" "${ROOT_PREFIX}/run/ops-11x/backup"
 
+  # Migrate legacy /home/ops-deploy/.ssh/authorized_keys to /etc/ops-11x/ops-deploy.authorized_keys on upgrade.
+  local legacy_auth="${ROOT_PREFIX}/home/ops-deploy/.ssh/authorized_keys"
+  local target_auth="${ROOT_PREFIX}/etc/ops-11x/ops-deploy.authorized_keys"
+  if [ -f "${legacy_auth}" ] && [ ! -L "${legacy_auth}" ] && [ ! -e "${target_auth}" ] && [ ! -L "${target_auth}" ]; then
+    install -m 0640 "${legacy_auth}" "${target_auth}"
+  fi
+
   if [ "${SKIP_USERADD}" != "1" ]; then
-    chown root:ops-deploy "${ROOT_PREFIX}/etc/ops-11x" "${ROOT_PREFIX}/etc/ops-11x/apps.d" "${ROOT_PREFIX}/var/log/ops-11x" "${ROOT_PREFIX}/var/lib/ops-11x/state" "${ROOT_PREFIX}/var/lib/ops-11x/backups" "${ROOT_PREFIX}/run/ops-11x/deploy"
+    chown root:ops-deploy "${ROOT_PREFIX}/etc/ops-11x" "${ROOT_PREFIX}/etc/ops-11x/apps.d" "${ROOT_PREFIX}/var/log/ops-11x" "${ROOT_PREFIX}/var/lib/ops-11x" "${ROOT_PREFIX}/var/lib/ops-11x/state" "${ROOT_PREFIX}/var/lib/ops-11x/staging" "${ROOT_PREFIX}/var/lib/ops-11x/backups" "${ROOT_PREFIX}/run/ops-11x/deploy"
     if [ -f "${ROOT_PREFIX}/etc/ops-11x/authorized_keys.template" ]; then
       chown root:ops-deploy "${ROOT_PREFIX}/etc/ops-11x/authorized_keys.template"
       chmod 0640 "${ROOT_PREFIX}/etc/ops-11x/authorized_keys.template"
     fi
+    if [ -f "${target_auth}" ] && [ ! -L "${target_auth}" ]; then
+      chown root:ops-deploy "${target_auth}"
+      chmod 0640 "${target_auth}"
+    fi
     touch "${ROOT_PREFIX}/var/log/ops-11x/deploy-gate.jsonl"
     chown root:ops-deploy "${ROOT_PREFIX}/var/log/ops-11x/deploy-gate.jsonl"
     chmod 0660 "${ROOT_PREFIX}/var/log/ops-11x/deploy-gate.jsonl"
-    chown ops-deploy:ops-deploy "${ROOT_PREFIX}/home/ops-deploy/.ssh"
   fi
 
-  local bin_path=""
-  for bin_path in \
-    "${ROOT_PREFIX}/usr/local/lib/ops-11x/deploy-gate" \
-    "${ROOT_PREFIX}/usr/local/lib/ops-11x/deploy-gate-exec" \
-    "${ROOT_PREFIX}/usr/local/lib/ops-11x/ops-11x-restic-backup" \
-    "${ROOT_PREFIX}/usr/bin/ops-11x-host-init"; do
-    if [ -f "${bin_path}" ]; then
-      chmod 0755 "${bin_path}"
+  local helper=""
+  for helper in deploy-gate deploy-gate-exec ops-11x-restic-backup; do
+    if [ -f "${ROOT_PREFIX}/usr/lib/ops-11x/${helper}" ]; then
+      chmod 0755 "${ROOT_PREFIX}/usr/lib/ops-11x/${helper}"
+      if [ ! -e "${ROOT_PREFIX}/usr/local/lib/ops-11x/${helper}" ] || [ -L "${ROOT_PREFIX}/usr/local/lib/ops-11x/${helper}" ]; then
+        ln -snf "/usr/lib/ops-11x/${helper}" "${ROOT_PREFIX}/usr/local/lib/ops-11x/${helper}"
+      fi
     fi
   done
+  if [ -f "${ROOT_PREFIX}/usr/bin/ops-11x-host-init" ]; then
+    chmod 0755 "${ROOT_PREFIX}/usr/bin/ops-11x-host-init"
+  fi
 
   if [ -f "${ROOT_PREFIX}/etc/sudoers.d/90-ops-11x-deploy-gate" ]; then
     chmod 0440 "${ROOT_PREFIX}/etc/sudoers.d/90-ops-11x-deploy-gate"
   fi
 
-  if [ -f "${ROOT_PREFIX}/usr/local/lib/ops-11x/deploy-gate" ] && [ ! -L "${ROOT_PREFIX}/usr/bin/ops-11x-deploy-gate" ] && [ ! -e "${ROOT_PREFIX}/usr/bin/ops-11x-deploy-gate" ]; then
-    ln -s /usr/local/lib/ops-11x/deploy-gate "${ROOT_PREFIX}/usr/bin/ops-11x-deploy-gate"
+  if [ -f "${ROOT_PREFIX}/usr/lib/ops-11x/deploy-gate" ]; then
+    if [ ! -e "${ROOT_PREFIX}/usr/bin/ops-11x-deploy-gate" ] || [ -L "${ROOT_PREFIX}/usr/bin/ops-11x-deploy-gate" ]; then
+      ln -snf /usr/lib/ops-11x/deploy-gate "${ROOT_PREFIX}/usr/bin/ops-11x-deploy-gate"
+    fi
   fi
 
   if [ ! -f "${ROOT_PREFIX}/etc/docker/daemon.json" ] && [ -f "${ROOT_PREFIX}/etc/docker/daemon.json.ops11x" ]; then
